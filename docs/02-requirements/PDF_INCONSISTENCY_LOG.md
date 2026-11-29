@@ -34,3 +34,4 @@ Weaker items: typos (p.10 heading, p.29 "SLAS", p.30 "OPENAI" for OpenAPI); p.18
 ## Shortlist for ERROR_DETECTION.md (provisional)
 
 Rows 1, 2, 3, 4 and 8 or 9, subject to a second full read and the checks above. If fewer than five hold up, ERROR_DETECTION.md will say so.
+Resolution used in this submission: the p.30 convention with a fraud. prefix (for example fraud.transactions.raw). The graph.updates topic (p.7) is not used; graph-analysis consumes the enriched topic directly (p.34).
