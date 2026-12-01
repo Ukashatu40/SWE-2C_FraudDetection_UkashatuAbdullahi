@@ -1,0 +1,136 @@
+syntax = "proto3";
+
+package fraud.common.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.shieldpay.fraud.common.v1";
+
+// Shared kernel types (see docs/03-architecture/bounded-contexts.md).
+// Data classification tags in comments: [PCI] cardholder data, [PII] personal data,
+// [PSEUDONYM] hashed or tokenised identifier, [NONE] no personal data.
+
+// Money in minor units (for example paise) to avoid floating point errors.
+message Money {
+  int64 amount_minor = 1;
+  string currency = 2; // ISO 4217, for example INR
+}
+
+enum Channel {
+  CHANNEL_UNSPECIFIED = 0;
+  CHANNEL_POS = 1;
+  CHANNEL_ECOMMERCE = 2;
+  CHANNEL_MOBILE_WALLET = 3;
+  CHANNEL_ATM = 4;
+  CHANNEL_UPI = 5;
+}
+
+enum EntryMode {
+  ENTRY_MODE_UNSPECIFIED = 0;
+  ENTRY_MODE_CHIP = 1;
+  ENTRY_MODE_MAGNETIC_STRIPE = 2;
+  ENTRY_MODE_CONTACTLESS = 3;
+  ENTRY_MODE_MANUAL = 4;
+  ENTRY_MODE_ONLINE = 5;
+}
+
+// Score bands: 0-199, 200-599, 600-799, 800-1000 (configurable thresholds).
+enum DecisionAction {
+  DECISION_ACTION_UNSPECIFIED = 0;
+  DECISION_ACTION_AUTO_APPROVE = 1;
+  DECISION_ACTION_STEP_UP_AUTH = 2;
+  DECISION_ACTION_MANUAL_REVIEW = 3;
+  DECISION_ACTION_AUTO_DECLINE = 4;
+}
+
+enum Severity {
+  SEVERITY_UNSPECIFIED = 0;
+  SEVERITY_LOW = 1;
+  SEVERITY_MEDIUM = 2;
+  SEVERITY_HIGH = 3;
+  SEVERITY_CRITICAL = 4;
+}
+
+message MerchantRef {
+  string merchant_id = 1;
+  string name = 2;
+  string mcc = 3; // four digits
+  string country = 4; // ISO 3166-1 alpha-2
+  string city = 5;
+  string terminal_id = 6; // empty when not applicable
+}
+
+message UpiDetails {
+  string payer_vpa_hash = 1; // [PSEUDONYM]
+  string payee_vpa_hash = 2; // [PSEUDONYM]
+  bool is_collect_request = 3;
+}
+
+// Business content of a transaction. Contains no PAN.
+message TransactionCore {
+  string transaction_id = 1; // assigned by transaction-ingestion (UUID)
+  string channel_reference = 2; // the channel's own id; idempotency input
+  string card_number_hash = 3; // [PSEUDONYM] HMAC-SHA-256 of PAN or token; Kafka key
+  string card_bin = 4; // first 6 to 8 digits
+  Money amount = 5;
+  Channel channel = 6;
+  EntryMode entry_mode = 7;
+  MerchantRef merchant = 8;
+  google.protobuf.Timestamp transaction_time = 9; // time at the channel
+  google.protobuf.Timestamp received_at = 10; // time at transaction-ingestion
+  string market = 11; // ISO 3166-1 alpha-2 of the issuing market
+  bool is_card_on_file = 12; // tokenised card-on-file transaction
+  string device_fingerprint_hash = 13; // [PSEUDONYM]
+  optional UpiDetails upi = 14;
+}
+
+// Profile data attached to a transaction at enrichment time.
+message ProfileSummary {
+  string customer_hash = 1; // [PSEUDONYM]
+  string account_hash = 2; // [PSEUDONYM]
+  string risk_tier = 3;
+  string home_country = 4;
+  int64 avg_amount_90d_minor = 5;
+  int64 stddev_amount_90d_minor = 6;
+  repeated string top_mcc = 7; // preferred categories, up to 10
+  repeated uint32 usual_hours = 8; // 0 to 23
+  int32 card_age_days = 9;
+  bool is_default_profile = 10; // true when the lookup failed and defaults were used
+}
+
+message DeviceEnrichment {
+  float fingerprint_match_score = 1; // 0 to 1
+  bool is_new_device = 2;
+  bool is_rooted_or_jailbroken = 3;
+  string os = 4;
+  string browser = 5;
+  bool lookup_skipped = 6; // device-risk lookup timed out or failed
+}
+
+message IpEnrichment {
+  string ip_hash = 1; // [PSEUDONYM]
+  string country = 2;
+  string city = 3;
+  bool is_vpn = 4;
+  bool is_proxy = 5;
+  bool is_tor = 6;
+}
+
+message CardEnrichment {
+  string issuer = 1;
+  string network = 2; // VISA, MASTERCARD, RUPAY
+  string product_type = 3;
+  string issuing_country = 4;
+  bool is_international = 5; // issuing country differs from merchant country
+}
+
+// The enriched transaction. Also the request body for risk scoring (docs/adr/ADR-004).
+message EnrichedTransaction {
+  TransactionCore core = 1;
+  ProfileSummary profile = 2;
+  DeviceEnrichment device = 3;
+  IpEnrichment ip = 4;
+  CardEnrichment card = 5;
+  repeated string degraded_components = 6; // for example "profile", "device_risk", "geo"
+}

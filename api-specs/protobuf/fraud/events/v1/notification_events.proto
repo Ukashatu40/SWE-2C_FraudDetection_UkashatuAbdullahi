@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package fraud.events.v1;
+
+import "fraud/events/v1/envelope.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.shieldpay.fraud.events.v1";
+
+enum RecipientType {
+  RECIPIENT_TYPE_UNSPECIFIED = 0;
+  RECIPIENT_TYPE_CARDHOLDER = 1;
+  RECIPIENT_TYPE_MERCHANT = 2;
+  RECIPIENT_TYPE_INTERNAL_TEAM = 3;
+}
+
+enum NotificationChannel {
+  NOTIFICATION_CHANNEL_UNSPECIFIED = 0;
+  NOTIFICATION_CHANNEL_SMS = 1;
+  NOTIFICATION_CHANNEL_EMAIL = 2;
+  NOTIFICATION_CHANNEL_PUSH = 3;
+  NOTIFICATION_CHANNEL_IN_APP = 4;
+  NOTIFICATION_CHANNEL_WEBHOOK = 5;
+  NOTIFICATION_CHANNEL_SLACK = 6;
+  NOTIFICATION_CHANNEL_PAGERDUTY = 7;
+}
+
+enum NotificationReason {
+  NOTIFICATION_REASON_UNSPECIFIED = 0;
+  NOTIFICATION_REASON_DECLINE_ALERT = 1;
+  NOTIFICATION_REASON_STEP_UP = 2;
+  NOTIFICATION_REASON_REVIEW_PENDING = 3;
+  NOTIFICATION_REASON_CARD_FROZEN = 4;
+  NOTIFICATION_REASON_CARD_UNFROZEN = 5;
+  NOTIFICATION_REASON_CASE_UPDATE = 6;
+  NOTIFICATION_REASON_CORRECTION = 7;
+  NOTIFICATION_REASON_INTERNAL_ALERT = 8;
+}
+
+enum NotificationPriority {
+  NOTIFICATION_PRIORITY_UNSPECIFIED = 0;
+  NOTIFICATION_PRIORITY_LOW = 1;
+  NOTIFICATION_PRIORITY_NORMAL = 2;
+  NOTIFICATION_PRIORITY_URGENT = 3;
+}
+
+// Topic fraud.notifications. Key: card_number_hash.
+// Carries a recipient reference, not contact details. How the notification service
+// resolves the contact point is an open item (Day 6).
+message NotificationRequest {
+  EventHeader header = 1;
+  string notification_id = 2;
+  RecipientType recipient_type = 3;
+  string recipient_ref = 4; // [PSEUDONYM] customer_hash, merchant_id or team name
+  repeated NotificationChannel channels = 5; // in preference order
+  string template_id = 6;
+  string locale = 7; // BCP 47, for example hi-IN, en-IN, mr-IN, ta-IN
+  map<string, string> template_params = 8; // no full card number or contact details
+  NotificationReason reason = 9;
+  NotificationPriority priority = 10;
+  string transaction_id = 11;
+  string case_id = 12;
+  google.protobuf.Timestamp expires_at = 13;
+  string card_number_hash = 14; // [PSEUDONYM] Kafka key; empty for internal-team notifications
+}
+
+enum DeliveryStatus {
+  DELIVERY_STATUS_UNSPECIFIED = 0;
+  DELIVERY_STATUS_QUEUED = 1;
+  DELIVERY_STATUS_SENT = 2;
+  DELIVERY_STATUS_DELIVERED = 3;
+  DELIVERY_STATUS_FAILED = 4;
+  DELIVERY_STATUS_EXPIRED = 5;
+}
+
+// Topic fraud.notifications.status. Key: card_number_hash.
+message NotificationStatus {
+  EventHeader header = 1;
+  string notification_id = 2;
+  NotificationChannel channel = 3;
+  DeliveryStatus status = 4;
+  string provider = 5;
+  uint32 attempt = 6;
+  string failure_reason = 7;
+  google.protobuf.Timestamp status_at = 8;
+  string card_number_hash = 9; // [PSEUDONYM] Kafka key; empty for internal-team notifications
+}

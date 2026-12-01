@@ -1,0 +1,6 @@
+# Schema Registry compatibility per subject (Day 4).
+# [PDF p.30]: BACKWARD for most topics, FULL for audit events.
+# [ENH]: the transitive variants are used so a consumer that replays old retained data can read every earlier version.
+default: BACKWARD_TRANSITIVE
+subjects:
+  fraud.audit.events-value: FULL_TRANSITIVE

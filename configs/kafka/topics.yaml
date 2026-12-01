@@ -1,0 +1,291 @@
+# Kafka topic topology (Day 4). Single source of truth for topic design.
+# Provisional names follow the p.30 convention with a fraud. prefix.
+# Partition counts are checked against the sizing inputs by samples/kafka-sizing/kafka_sizing.py.
+
+sizing:
+  design_peak_tps: 3000 # ASSUMED (see docs/03-architecture/sla.md)
+  tx_per_day: 24000000 # ASSUMED: current 2.4M/day times 10 growth
+  target_utilisation: 0.5 # TARGET: headroom for rebalances and spikes
+  max_mb_per_partition_per_s: 5 # ASSUMED conservative per-partition ceiling
+  high_rate_threshold_per_s: 1000
+  partition_floor_low: 4
+  partition_floor_high: 8
+  replication_factor: { prod: 3, dev: 1 } # [PDF p.30]
+  min_insync_replicas: { prod: 2, dev: 1 }
+  dlq_partitions: 4
+  dlq_retention_days: 30 # ASSUMED
+
+dlq_topics: # one per consuming service, see docs/04-events/dlq-strategy.md
+  - fraud.dlq.transaction-ingestion
+  - fraud.dlq.rule-engine
+  - fraud.dlq.risk-scoring
+  - fraud.dlq.graph-analysis
+  - fraud.dlq.feature-store
+  - fraud.dlq.customer-profile
+  - fraud.dlq.case-management
+  - fraud.dlq.notification
+  - fraud.dlq.audit-compliance
+  - fraud.dlq.analytics
+
+copartition_groups:
+  card_events:
+    [fraud.transactions.raw, fraud.transactions.enriched, fraud.decisions]
+
+topics:
+  - name: fraud.transactions.raw
+    record: TransactionEvent
+    key: card_number_hash
+    partitions: 32
+    retention_days: 30 # [PDF p.30]
+    cleanup_policy: delete
+    fraction_of_tx: 1.0
+    size_kb: 1.5
+    producers: [transaction-ingestion]
+    consumers: [] # replay and forensics only
+
+  - name: fraud.transactions.enriched
+    record: EnrichedTransactionEvent
+    key: card_number_hash
+    partitions: 32
+    retention_days: 7
+    cleanup_policy: delete
+    fraction_of_tx: 1.0
+    size_kb: 3.0
+    producers: [transaction-ingestion]
+    consumers:
+      - {
+          service: graph-analysis,
+          group: graph-analysis.graph-updater,
+          t_proc_ms: 5,
+          concurrency: 1,
+        }
+      - {
+          service: feature-store,
+          group: feature-store.realtime-features,
+          t_proc_ms: 1,
+          concurrency: 1,
+        }
+      - {
+          service: rule-engine,
+          group: rule-engine.shadow-evaluator,
+          t_proc_ms: 2,
+          concurrency: 1,
+        }
+
+  - name: fraud.decisions
+    record: RiskDecision
+    key: card_number_hash
+    partitions: 32
+    retention_days: 14
+    cleanup_policy: delete
+    fraction_of_tx: 1.0
+    size_kb: 3.0
+    producers: [risk-scoring]
+    consumers:
+      - {
+          service: customer-profile,
+          group: customer-profile.profile-updater,
+          t_proc_ms: 3,
+          concurrency: 1,
+        }
+      - {
+          service: analytics,
+          group: analytics.decision-views,
+          t_proc_ms: 0.5,
+          concurrency: 1,
+        }
+
+  - name: fraud.alerts
+    record: RiskDecision
+    key: card_number_hash
+    partitions: 4
+    retention_days: 14
+    cleanup_policy: delete
+    fraction_of_tx: 0.01 # ASSUMED 1% of transactions
+    size_kb: 3.0
+    producers: [risk-scoring]
+    consumers:
+      - {
+          service: case-management,
+          group: case-management.case-creator,
+          t_proc_ms: 20,
+          concurrency: 1,
+        }
+
+  - name: fraud.rules.evaluations
+    record: RuleEvaluationResult
+    key: card_number_hash
+    partitions: 8
+    retention_days: 7
+    cleanup_policy: delete
+    fraction_of_tx: 1.0
+    size_kb: 2.0
+    producers: [rule-engine]
+    consumers:
+      - {
+          service: analytics,
+          group: analytics.rule-effectiveness,
+          t_proc_ms: 0.5,
+          concurrency: 1,
+        }
+
+  - name: fraud.ml.scores
+    record: AnomalyScore
+    key: card_number_hash
+    partitions: 8
+    retention_days: 7
+    cleanup_policy: delete
+    fraction_of_tx: 1.0
+    size_kb: 1.5
+    producers: [anomaly-detection]
+    consumers:
+      - {
+          service: analytics,
+          group: analytics.model-performance,
+          t_proc_ms: 0.5,
+          concurrency: 1,
+        }
+
+  - name: fraud.graph.signals
+    record: GraphSignals
+    key: card_number_hash
+    partitions: 8
+    retention_days: 7
+    cleanup_policy: delete
+    fraction_of_tx: 1.0
+    size_kb: 2.0
+    producers: [graph-analysis]
+    consumers:
+      - {
+          service: analytics,
+          group: analytics.graph-views,
+          t_proc_ms: 0.5,
+          concurrency: 1,
+        }
+
+  - name: fraud.cases.events
+    record: CaseEvent
+    key: case_id
+    partitions: 4
+    retention_days: 90 # ASSUMED
+    cleanup_policy: delete
+    fraction_of_tx: 0.05 # ASSUMED: about 5 lifecycle events per case
+    size_kb: 1.0
+    producers: [case-management]
+    consumers:
+      - {
+          service: customer-profile,
+          group: customer-profile.profile-updater,
+          t_proc_ms: 3,
+          concurrency: 1,
+        }
+      - {
+          service: graph-analysis,
+          group: graph-analysis.label-updater,
+          t_proc_ms: 5,
+          concurrency: 1,
+        }
+      - {
+          service: analytics,
+          group: analytics.case-backlog,
+          t_proc_ms: 0.5,
+          concurrency: 1,
+        }
+
+  - name: fraud.notifications
+    record: NotificationRequest
+    key: card_number_hash
+    partitions: 4
+    retention_days: 7 # [PDF p.30]
+    cleanup_policy: delete
+    fraction_of_tx: 0.03 # ASSUMED
+    size_kb: 1.0
+    producers: [case-management]
+    consumers:
+      - {
+          service: notification,
+          group: notification.dispatcher,
+          t_proc_ms: 100,
+          concurrency: 8,
+        }
+
+  - name: fraud.notifications.status
+    record: NotificationStatus
+    key: card_number_hash
+    partitions: 4
+    retention_days: 7
+    cleanup_policy: delete
+    fraction_of_tx: 0.03
+    size_kb: 0.5
+    producers: [notification]
+    consumers:
+      - {
+          service: case-management,
+          group: case-management.communication-history,
+          t_proc_ms: 5,
+          concurrency: 1,
+        }
+
+  - name: fraud.profiles.updates
+    record: CustomerProfileUpdated
+    key: customer_hash
+    partitions: 4
+    retention_days: 7
+    cleanup_policy: delete
+    fraction_of_tx: 0.10 # ASSUMED: 10% of decisions change the profile materially
+    size_kb: 1.0
+    producers: [customer-profile]
+    consumers:
+      - {
+          service: feature-store,
+          group: feature-store.profile-features,
+          t_proc_ms: 3,
+          concurrency: 1,
+        }
+
+  - name: fraud.reference.updates
+    record: ReferenceDataUpdated
+    key: list_id
+    partitions: 4
+    retention_days: infinite # compacted: latest version per list_id is kept
+    cleanup_policy: compact
+    peak_override_per_s: 1
+    avg_per_day_override: 1000
+    size_kb: 20.0 # ASSUMED: a list version or delta
+    producers: [reference-data]
+    consumers:
+      - { service: transaction-ingestion, group: null, mode: broadcast }
+      - { service: rule-engine, group: null, mode: broadcast }
+      - { service: risk-scoring, group: null, mode: broadcast }
+
+  - name: fraud.audit.events
+    record: AuditEvent
+    key: resource_id
+    partitions: 8
+    retention_days: infinite # [PDF p.30]
+    cleanup_policy: delete
+    tiered_storage: { local_retention_days: 3 } # infinite retention needs object-storage tiering
+    fraction_of_tx: 1.0 # ASSUMED: one decision-level audit event per transaction plus admin events
+    size_kb: 6.0
+    producers:
+      [
+        risk-scoring,
+        rule-engine,
+        anomaly-detection,
+        graph-analysis,
+        case-management,
+        notification,
+        customer-profile,
+        reference-data,
+        transaction-ingestion,
+        feature-store,
+        analytics,
+        audit-compliance,
+      ]
+    consumers:
+      - {
+          service: audit-compliance,
+          group: audit-compliance.audit-writer,
+          t_proc_ms: 0.3,
+          concurrency: 1,
+        }

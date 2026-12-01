@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+package fraud.events.v1;
+
+import "fraud/events/v1/envelope.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.shieldpay.fraud.events.v1";
+
+enum AuditEventType {
+  AUDIT_EVENT_TYPE_UNSPECIFIED = 0;
+  AUDIT_EVENT_TYPE_FRAUD_DECISION = 1;
+  AUDIT_EVENT_TYPE_RULE_CHANGE = 2;
+  AUDIT_EVENT_TYPE_MODEL_DEPLOYMENT = 3;
+  AUDIT_EVENT_TYPE_THRESHOLD_CHANGE = 4;
+  AUDIT_EVENT_TYPE_CARDHOLDER_DATA_ACCESS = 5;
+  AUDIT_EVENT_TYPE_CONFIGURATION_CHANGE = 6;
+  AUDIT_EVENT_TYPE_CASE_ACTION = 7;
+  AUDIT_EVENT_TYPE_ADMIN_ACTION = 8;
+}
+
+// Topic fraud.audit.events. Key: resource_id.
+// Covers the mandatory fields in the brief (p.26) except hash and previous_hash:
+// the chain is assigned by audit-compliance when it appends the entry (see AuditRecord),
+// because only the store knows the order.
+message AuditEvent {
+  EventHeader header = 1; // header.trace_id is the trace_id field of the brief
+  AuditEventType event_type = 2;
+  google.protobuf.Timestamp timestamp = 3;
+  string actor_id = 4;
+  string actor_role = 5;
+  string resource_type = 6;
+  string resource_id = 7;
+  string action = 8;
+  google.protobuf.Struct before_state = 9; // must not contain unprotected personal data
+  google.protobuf.Struct after_state = 10;
+  string justification = 11;
+  string jurisdiction = 12; // drives retention and pseudonymisation
+  repeated string subject_refs = 13; // [PSEUDONYM] data subjects, for erasure by pseudonymisation
+  bytes payload_digest = 14; // SHA-256 over the canonical form of fields 2 to 13, set by the producer
+}
+
+// Stored form, returned by the regulatory query API. Not published to Kafka.
+message AuditRecord {
+  AuditEvent event = 1;
+  uint64 sequence_number = 2; // position in its chain
+  string chain_id = 3;
+  bytes hash = 4; // SHA-256 over the event digest and previous_hash
+  bytes previous_hash = 5;
+  google.protobuf.Timestamp recorded_at = 6;
+  bool late_entry = 7; // appended after a gap was repaired
+}

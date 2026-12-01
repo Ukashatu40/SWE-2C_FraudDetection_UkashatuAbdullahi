@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package fraud.events.v1;
+
+import "fraud/common/v1/common.proto";
+import "fraud/events/v1/envelope.proto";
+
+option java_multiple_files = true;
+option java_package = "com.shieldpay.fraud.events.v1";
+
+// Topic fraud.transactions.raw. Key: card_number_hash.
+message TransactionEvent {
+  EventHeader header = 1;
+  fraud.common.v1.TransactionCore core = 2;
+  string ip_address = 3; // [PII] only on this topic; retained 30 days; encrypted at rest
+}
+
+// Topic fraud.transactions.enriched. Key: card_number_hash.
+message EnrichedTransactionEvent {
+  EventHeader header = 1;
+  fraud.common.v1.EnrichedTransaction transaction = 2;
+}

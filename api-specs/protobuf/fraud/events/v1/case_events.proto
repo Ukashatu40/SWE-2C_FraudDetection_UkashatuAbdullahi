@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package fraud.events.v1;
+
+import "fraud/events/v1/envelope.proto";
+
+option java_multiple_files = true;
+option java_package = "com.shieldpay.fraud.events.v1";
+
+enum CaseEventType {
+  CASE_EVENT_TYPE_UNSPECIFIED = 0;
+  CASE_EVENT_TYPE_CREATED = 1;
+  CASE_EVENT_TYPE_ASSIGNED = 2;
+  CASE_EVENT_TYPE_INVESTIGATION_STARTED = 3;
+  CASE_EVENT_TYPE_ESCALATED = 4;
+  CASE_EVENT_TYPE_CARD_ACTION_REQUESTED = 5;
+  CASE_EVENT_TYPE_CARD_ACTION_COMPLETED = 6;
+  CASE_EVENT_TYPE_RESOLVED = 7;
+  CASE_EVENT_TYPE_CHARGEBACK_INITIATED = 8;
+}
+
+enum CaseDisposition {
+  CASE_DISPOSITION_UNSPECIFIED = 0;
+  CASE_DISPOSITION_CONFIRMED_FRAUD = 1;
+  CASE_DISPOSITION_FALSE_POSITIVE = 2;
+  CASE_DISPOSITION_ESCALATED = 3;
+  CASE_DISPOSITION_INCONCLUSIVE = 4;
+}
+
+enum CasePriority {
+  CASE_PRIORITY_UNSPECIFIED = 0;
+  CASE_PRIORITY_LOW = 1;
+  CASE_PRIORITY_MEDIUM = 2;
+  CASE_PRIORITY_HIGH = 3;
+  CASE_PRIORITY_CRITICAL = 4;
+}
+
+enum CardActionType {
+  CARD_ACTION_TYPE_UNSPECIFIED = 0;
+  CARD_ACTION_TYPE_FREEZE = 1;
+  CARD_ACTION_TYPE_UNFREEZE = 2;
+  CARD_ACTION_TYPE_BLOCK = 3;
+  CARD_ACTION_TYPE_REISSUE = 4;
+}
+
+// Topic fraud.cases.events. Key: case_id.
+message CaseEvent {
+  EventHeader header = 1;
+  string case_id = 2;
+  CaseEventType event_type = 3;
+  string transaction_id = 4;
+  string card_number_hash = 5; // [PSEUDONYM]
+  string customer_hash = 6; // [PSEUDONYM]
+  CasePriority priority = 7;
+  string assignee_id = 8;
+  CaseDisposition disposition = 9; // set on RESOLVED
+  string justification = 10;
+  string saga_id = 11; // fraud investigation or card blocking saga instance
+  string saga_step = 12;
+  CardActionType card_action = 13;
+  bool compensation = 14; // true when this event undoes an earlier step
+}

@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package fraud.events.v1;
+
+import "fraud/events/v1/envelope.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.shieldpay.fraud.events.v1";
+
+enum ReferenceListType {
+  REFERENCE_LIST_TYPE_UNSPECIFIED = 0;
+  REFERENCE_LIST_TYPE_MCC = 1;
+  REFERENCE_LIST_TYPE_BIN = 2;
+  REFERENCE_LIST_TYPE_COUNTRY_RISK = 3;
+  REFERENCE_LIST_TYPE_FX_RATE = 4;
+  REFERENCE_LIST_TYPE_HOLIDAY_CALENDAR = 5;
+  REFERENCE_LIST_TYPE_WATCHLIST_CARD = 6;
+  REFERENCE_LIST_TYPE_WATCHLIST_MERCHANT = 7;
+  REFERENCE_LIST_TYPE_WATCHLIST_IP = 8;
+}
+
+enum UpdateMode {
+  UPDATE_MODE_UNSPECIFIED = 0;
+  UPDATE_MODE_FULL_SNAPSHOT = 1;
+  UPDATE_MODE_DELTA = 2;
+}
+
+message ReferenceEntry {
+  string key = 1;
+  map<string, string> attributes = 2;
+  bool removed = 3;
+}
+
+// Topic fraud.reference.updates. Key: list_id. Compacted.
+// Deltas travel inline (bounded size). Full snapshots travel by reference to object storage.
+message ReferenceDataUpdated {
+  EventHeader header = 1;
+  string list_id = 2;
+  ReferenceListType list_type = 3;
+  int64 version = 4;
+  UpdateMode mode = 5;
+  repeated ReferenceEntry entries = 6; // DELTA only
+  string snapshot_uri = 7; // FULL_SNAPSHOT only
+  string snapshot_sha256 = 8;
+  google.protobuf.Timestamp effective_from = 9;
+}

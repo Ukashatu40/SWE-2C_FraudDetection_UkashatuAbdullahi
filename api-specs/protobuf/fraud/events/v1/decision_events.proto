@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+package fraud.events.v1;
+
+import "fraud/common/v1/common.proto";
+import "fraud/events/v1/detection_events.proto";
+import "fraud/events/v1/envelope.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.shieldpay.fraud.events.v1";
+
+enum Engine {
+  ENGINE_UNSPECIFIED = 0;
+  ENGINE_RULES = 1;
+  ENGINE_ML = 2;
+  ENGINE_GRAPH = 3;
+}
+
+enum AggregationStrategy {
+  AGGREGATION_STRATEGY_UNSPECIFIED = 0;
+  AGGREGATION_STRATEGY_WEIGHTED_LINEAR = 1;
+  AGGREGATION_STRATEGY_MAX = 2;
+  AGGREGATION_STRATEGY_BAYESIAN = 3;
+}
+
+message EngineContribution {
+  Engine engine = 1;
+  int32 score = 2; // 0 to 1000
+  double weight = 3;
+  int32 weighted_contribution = 4;
+  bool available = 5; // false when the engine was skipped by a fallback
+}
+
+// Topics fraud.decisions and fraud.alerts. Key: card_number_hash.
+// The decision record carries everything needed to explain it (docs/09-risk-scoring).
+message RiskDecision {
+  EventHeader header = 1;
+  string transaction_id = 2;
+  string card_number_hash = 3; // [PSEUDONYM]
+  int32 risk_score = 4; // 0 to 1000
+  fraud.common.v1.DecisionAction action = 5;
+  AggregationStrategy strategy = 6;
+  repeated EngineContribution contributions = 7;
+  repeated string reason_codes = 8;
+  string threshold_profile_id = 9; // market, channel and card product configuration used
+  string market = 10;
+  fraud.common.v1.Channel channel = 11;
+  string card_product = 12;
+  repeated RuleResult triggered_rules = 13;
+  repeated FeatureContribution top_features = 14; // top 5
+  repeated SuspiciousRelationship graph_relationships = 15;
+  optional int32 hops_to_known_fraud = 16;
+  double community_suspicion_score = 17;
+  string model_version = 18;
+  string rule_set_version = 19;
+  bool degraded = 20;
+  repeated string degraded_components = 21;
+  int32 safety_margin_applied = 22; // score added by a fallback
+  uint32 decision_latency_micros = 23;
+  google.protobuf.Timestamp decided_at = 24;
+  string explanation_text = 25; // human-readable, contains no personal data
+}

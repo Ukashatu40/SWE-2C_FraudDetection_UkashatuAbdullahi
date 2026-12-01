@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package fraud.events.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.shieldpay.fraud.events.v1";
+
+// Common header. Field 1 of every event message.
+message EventHeader {
+  string event_id = 1; // UUID; idempotency key for consumers
+  string event_type = 2; // logical name, for example transaction_received
+  google.protobuf.Timestamp occurred_at = 3; // event time at the source
+  string producer = 4; // service name
+  string producer_version = 5;
+  string trace_id = 6; // W3C trace id
+  string correlation_id = 7; // transaction_id or case_id that groups related events
+  string causation_id = 8; // event_id of the event that caused this one
+  string market = 9; // ISO 3166-1 alpha-2
+}

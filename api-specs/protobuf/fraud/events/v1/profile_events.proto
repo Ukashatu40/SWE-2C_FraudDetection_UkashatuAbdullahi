@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package fraud.events.v1;
+
+import "fraud/common/v1/common.proto";
+import "fraud/events/v1/envelope.proto";
+
+option java_multiple_files = true;
+option java_package = "com.shieldpay.fraud.events.v1";
+
+// Topic fraud.profiles.updates. Key: customer_hash.
+message CustomerProfileUpdated {
+  EventHeader header = 1;
+  string customer_hash = 2; // [PSEUDONYM]
+  int64 profile_version = 3;
+  fraud.common.v1.ProfileSummary summary = 4;
+  repeated string changed_fields = 5;
+}

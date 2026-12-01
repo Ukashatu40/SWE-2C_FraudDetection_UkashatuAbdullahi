@@ -1,0 +1,111 @@
+syntax = "proto3";
+
+package fraud.events.v1;
+
+import "fraud/common/v1/common.proto";
+import "fraud/events/v1/envelope.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.shieldpay.fraud.events.v1";
+
+enum RuleActionType {
+  RULE_ACTION_TYPE_UNSPECIFIED = 0;
+  RULE_ACTION_TYPE_FLAG = 1;
+  RULE_ACTION_TYPE_BLOCK = 2;
+  RULE_ACTION_TYPE_SCORE_ADJUST = 3;
+  RULE_ACTION_TYPE_NOTIFY = 4;
+  RULE_ACTION_TYPE_STEP_UP_AUTH = 5;
+}
+
+message RuleResult {
+  string rule_id = 1;
+  uint32 rule_version = 2;
+  string rule_name = 3;
+  bool triggered = 4;
+  fraud.common.v1.Severity severity = 5;
+  RuleActionType action = 6;
+  int32 score_delta = 7;
+  map<string, string> matched_values = 8; // condition field to observed value
+  uint32 eval_micros = 9;
+  bool shadow = 10; // evaluated in shadow mode; does not affect the decision
+}
+
+// Topic fraud.rules.evaluations. Key: card_number_hash.
+// Lists triggered rules and shadow results only, to bound message size.
+message RuleEvaluationResult {
+  EventHeader header = 1;
+  string transaction_id = 2;
+  string card_number_hash = 3; // [PSEUDONYM]
+  string rule_set_version = 4;
+  repeated RuleResult results = 5;
+  uint32 rules_evaluated = 6;
+  int32 rule_score = 7; // 0 to 1000
+  bool short_circuited = 8;
+  uint32 total_eval_micros = 9;
+  bool degraded = 10;
+}
+
+enum ModelRole {
+  MODEL_ROLE_UNSPECIFIED = 0;
+  MODEL_ROLE_CHAMPION = 1;
+  MODEL_ROLE_CHALLENGER = 2;
+}
+
+message ModelScore {
+  string model_id = 1;
+  string model_version = 2;
+  string model_type = 3; // for example gradient_boosted_trees, isolation_forest
+  float score = 4; // 0 to 1
+  ModelRole role = 5;
+}
+
+message FeatureContribution {
+  string feature_name = 1;
+  string feature_value = 2; // string form of the value
+  double contribution = 3; // signed contribution to the score
+}
+
+// Topic fraud.ml.scores. Key: card_number_hash.
+message AnomalyScore {
+  EventHeader header = 1;
+  string transaction_id = 2;
+  string card_number_hash = 3; // [PSEUDONYM]
+  int32 ml_score = 4; // 0 to 1000, from the champion ensemble
+  repeated ModelScore model_scores = 5; // champion and shadow challengers
+  repeated FeatureContribution top_contributions = 6; // top 5
+  string explanation_method = 7; // SHAP, LIME or NONE
+  repeated string missing_features = 8;
+  uint32 inference_micros = 9;
+  bool degraded = 10;
+}
+
+message SuspiciousRelationship {
+  string from_type = 1; // for example Card
+  string relationship = 2; // for example SHARED_DEVICE
+  string to_type = 3;
+  string to_ref_hash = 4; // [PSEUDONYM]
+}
+
+message TopologyMatch {
+  string template_id = 1;
+  string template_name = 2;
+  double match_confidence = 3;
+}
+
+// Topic fraud.graph.signals. Key: card_number_hash.
+message GraphSignals {
+  EventHeader header = 1;
+  string transaction_id = 2;
+  string card_number_hash = 3; // [PSEUDONYM]
+  int32 graph_score = 4; // 0 to 1000
+  optional int32 hops_to_known_fraud = 5; // unset when no path found
+  double community_suspicion_score = 6;
+  string community_id = 7;
+  uint32 centrality_rank = 8;
+  int32 new_connections_7d = 9;
+  repeated TopologyMatch topology_matches = 10;
+  repeated SuspiciousRelationship relationships = 11;
+  google.protobuf.Timestamp graph_as_of = 12; // last graph update seen; exposes staleness
+  bool degraded = 13;
+}
