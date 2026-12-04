@@ -52,7 +52,7 @@ def header(event_type, producer, cause=""):
 
 
 core = common.TransactionCore(
-    transaction_id=TXN, channel_reference="PSP-88172", card_number_hash=CARD, card_bin="524181",
+    transaction_id=TXN, channel_reference="PSP-88172", card_number_hash=CARD, card_bin="524181", card_last4="4417",
     amount=common.Money(amount_minor=8_500_000, currency="INR"), channel=common.CHANNEL_ECOMMERCE,
     entry_mode=common.ENTRY_MODE_ONLINE,
     merchant=common.MerchantRef(merchant_id="M-90412", name="ExampleElectronics", mcc="5732", country="IN", city="Pune"),

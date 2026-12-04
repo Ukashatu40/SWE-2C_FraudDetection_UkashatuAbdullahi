@@ -1,0 +1,255 @@
+syntax = "proto3";
+
+package fraud.services.v1;
+
+import "fraud/common/v1/common.proto";
+import "fraud/events/v1/case_events.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.shieldpay.fraud.services.v1";
+
+// External-facing operations APIs for analysts, rule managers and dashboards.
+// Exposed as REST by the API gateway. Routes: configs/gateway/routes.yaml.
+
+// ---- Cases ----
+
+enum CaseStatus {
+  CASE_STATUS_UNSPECIFIED = 0;
+  CASE_STATUS_OPEN = 1;
+  CASE_STATUS_ASSIGNED = 2;
+  CASE_STATUS_IN_REVIEW = 3;
+  CASE_STATUS_ESCALATED = 4;
+  CASE_STATUS_RESOLVED = 5;
+}
+
+message Case {
+  string case_id = 1;
+  CaseStatus status = 2;
+  fraud.events.v1.CasePriority priority = 3;
+  string assignee_id = 4;
+  string transaction_id = 5;
+  string card_masked = 6; // first 6 and last 4 digits only, for example 524181******4417
+  fraud.common.v1.Money amount = 7;
+  string merchant_name = 8;
+  int32 risk_score = 9;
+  fraud.common.v1.DecisionAction action = 10;
+  google.protobuf.Timestamp created_at = 11;
+  google.protobuf.Timestamp sla_due_at = 12;
+  fraud.events.v1.CaseDisposition disposition = 13;
+  int64 version = 14; // for optimistic concurrency
+}
+
+service CaseService {
+  rpc ListCases(ListCasesRequest) returns (ListCasesResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/cases"
+    };
+  }
+  rpc DecideCase(DecideCaseRequest) returns (DecideCaseResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/cases/{case_id}/decision"
+      body: "*"
+    };
+  }
+}
+
+message ListCasesRequest {
+  int32 page_size = 1; // default 50, maximum 200
+  string page_token = 2;
+  repeated CaseStatus status = 3;
+  repeated fraud.events.v1.CasePriority priority = 4;
+  string assignee_id = 5;
+  google.protobuf.Timestamp created_after = 6;
+  google.protobuf.Timestamp created_before = 7;
+}
+
+message ListCasesResponse {
+  repeated Case cases = 1;
+  string next_page_token = 2;
+}
+
+message DecideCaseRequest {
+  string case_id = 1;
+  fraud.events.v1.CaseDisposition disposition = 2; // CONFIRMED_FRAUD, FALSE_POSITIVE or ESCALATED
+  string justification = 3; // required
+  int64 expected_version = 4; // required; ABORTED when the case changed since it was read
+}
+
+message DecideCaseResponse {
+  Case case = 1;
+}
+
+// ---- Rules ----
+
+enum RuleStatus {
+  RULE_STATUS_UNSPECIFIED = 0;
+  RULE_STATUS_DRAFT = 1;
+  RULE_STATUS_REVIEW = 2;
+  RULE_STATUS_APPROVED = 3;
+  RULE_STATUS_ACTIVE = 4;
+  RULE_STATUS_DEPRECATED = 5;
+  RULE_STATUS_RETIRED = 6;
+}
+
+message RuleSummary {
+  string rule_id = 1;
+  uint32 version = 2;
+  string name = 3;
+  string category = 4;
+  fraud.common.v1.Severity severity = 5;
+  RuleStatus status = 6;
+  string author = 7;
+  google.protobuf.Timestamp effective_date = 8;
+  google.protobuf.Timestamp expiry_date = 9;
+  google.protobuf.Timestamp updated_at = 10;
+}
+
+service RuleManagementService {
+  rpc ListRules(ListRulesRequest) returns (ListRulesResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/rules"
+    };
+  }
+  // Creates a rule in DRAFT. Activation goes through review and approval (lifecycle, Day 7).
+  rpc CreateRule(CreateRuleRequest) returns (CreateRuleResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/rules"
+      body: "*"
+    };
+  }
+}
+
+message ListRulesRequest {
+  int32 page_size = 1; // default 50, maximum 200
+  string page_token = 2;
+  string category = 3;
+  repeated RuleStatus status = 4;
+  fraud.common.v1.Severity severity = 5;
+}
+
+message ListRulesResponse {
+  repeated RuleSummary rules = 1;
+  string next_page_token = 2;
+}
+
+message CreateRuleRequest {
+  // Rule definition validated against the rule JSON Schema (Day 7).
+  google.protobuf.Struct definition = 1;
+  string comment = 2;
+}
+
+message CreateRuleResponse {
+  RuleSummary rule = 1;
+  repeated string warnings = 2;
+}
+
+// ---- Dashboard ----
+
+enum DashboardView {
+  DASHBOARD_VIEW_UNSPECIFIED = 0;
+  DASHBOARD_VIEW_FRAUD_STATISTICS = 1;
+  DASHBOARD_VIEW_GEO_HEATMAP = 2;
+  DASHBOARD_VIEW_RULE_EFFECTIVENESS = 3;
+  DASHBOARD_VIEW_MODEL_PERFORMANCE = 4;
+  DASHBOARD_VIEW_CASE_BACKLOG = 5;
+}
+
+enum Granularity {
+  GRANULARITY_UNSPECIFIED = 0;
+  GRANULARITY_HOUR = 1;
+  GRANULARITY_DAY = 2;
+}
+
+service DashboardService {
+  rpc GetDashboardMetrics(GetDashboardMetricsRequest) returns (GetDashboardMetricsResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/dashboard/metrics"
+    };
+  }
+}
+
+message GetDashboardMetricsRequest {
+  DashboardView view = 1; // required
+  google.protobuf.Timestamp start_time = 2;
+  google.protobuf.Timestamp end_time = 3;
+  Granularity granularity = 4;
+  string market = 5; // optional filter
+  fraud.common.v1.Channel channel = 6; // optional filter
+}
+
+message StatsBucket {
+  google.protobuf.Timestamp bucket_start = 1;
+  string market = 2;
+  fraud.common.v1.Channel channel = 3;
+  int64 processed = 4;
+  int64 approved = 5;
+  int64 step_up = 6;
+  int64 manual_review = 7;
+  int64 declined = 8;
+}
+
+message FraudStatistics {
+  repeated StatsBucket buckets = 1;
+}
+
+message GeoCell {
+  string region_code = 1;
+  int64 fraud_attempts = 2;
+}
+
+message GeoHeatmap {
+  repeated GeoCell cells = 1;
+}
+
+message RuleStat {
+  string rule_id = 1;
+  int64 trigger_count = 2;
+  int64 true_positives = 3;
+  int64 false_positives = 4;
+  double detection_rate = 5;
+  double false_positive_rate = 6;
+}
+
+message RuleEffectiveness {
+  repeated RuleStat rules = 1;
+}
+
+message ModelStat {
+  string model_id = 1;
+  string model_version = 2;
+  double auc = 3;
+  double precision = 4;
+  double recall = 5;
+  double f1 = 6;
+  google.protobuf.Timestamp computed_on = 7;
+}
+
+message ModelPerformance {
+  repeated ModelStat models = 1;
+}
+
+message BacklogRow {
+  fraud.events.v1.CasePriority priority = 1;
+  string assignee_id = 2;
+  int64 open_cases = 3;
+  int64 avg_resolution_seconds = 4;
+}
+
+message CaseBacklog {
+  repeated BacklogRow rows = 1;
+}
+
+message GetDashboardMetricsResponse {
+  DashboardView view = 1;
+  google.protobuf.Timestamp as_of = 2; // freshness of the read model
+  oneof metrics {
+    FraudStatistics fraud_statistics = 3;
+    GeoHeatmap geo_heatmap = 4;
+    RuleEffectiveness rule_effectiveness = 5;
+    ModelPerformance model_performance = 6;
+    CaseBacklog case_backlog = 7;
+  }
+}

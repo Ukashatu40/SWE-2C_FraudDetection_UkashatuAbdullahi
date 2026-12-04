@@ -1,0 +1,298 @@
+# Deadlines, retries and error codes for every RPC (Day 5).
+# Values are TARGET allocations taken from docs/03-architecture/latency-budget.md, not measurements.
+# Checked against the protobuf descriptors and the latency budget by samples/api-contracts/check_grpc_contracts.py.
+
+budget:
+  x_ceiling_ms: 100 # decision path p99 [PDF p.6]
+  y_ceiling_ms: 200 # end to end p99 [PDF p.15]
+  gateway_upstream_timeout_ms: 180
+  intake_p99_ms: 6
+  enrichment_deadline_ms: 15
+  riskscoring_pre_ms: 2
+  hop_ms: 3
+  aggregation_ms: 5
+  persist_deadline_ms: 20
+  engine_own_compute_p99_ms:
+    rule-engine: 5
+    anomaly-detection: 8
+    graph-analysis: 15
+
+retry_defaults:
+  none: &none { max_attempts: 1, retryable_codes: [] }
+  unavailable_once: &unavailable_once
+    max_attempts: 2
+    retryable_codes: [UNAVAILABLE]
+    initial_backoff_ms: 2
+    backoff_multiplier: 2
+    max_backoff_ms: 10
+    jitter: full
+  read_backoff: &read_backoff
+    max_attempts: 3
+    retryable_codes: [UNAVAILABLE]
+    initial_backoff_ms: 10
+    backoff_multiplier: 2
+    max_backoff_ms: 50
+    jitter: full
+
+rpcs:
+  # ---- Decision path (internal) ----
+  - rpc: fraud.services.v1.RiskScoringService/ComputeScore
+    exposure: internal
+    callers: [transaction-ingestion]
+    class: decision-path
+    deadline_ms: 70
+    idempotent: true
+    idempotency_key: transaction_id
+    retry: *unavailable_once
+    errors: [INVALID_ARGUMENT, UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL]
+    fallback: "Engine failures degrade inside risk-scoring and do not surface as errors. If risk-scoring itself fails, ingestion returns UNAVAILABLE (fail closed); stand-in processing is a business decision (Day 14)."
+
+  - rpc: fraud.services.v1.RuleEngineService/Evaluate
+    exposure: internal
+    callers: [risk-scoring]
+    class: decision-path
+    deadline_ms: 30
+    idempotent: true
+    idempotency_key: transaction_id
+    retry: *unavailable_once
+    errors: [INVALID_ARGUMENT, UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL]
+    fallback: "Skip rules; apply conservative thresholds; mark the decision degraded."
+
+  - rpc: fraud.services.v1.AnomalyDetectionService/Score
+    exposure: internal
+    callers: [risk-scoring]
+    class: decision-path
+    deadline_ms: 25
+    idempotent: true
+    idempotency_key: transaction_id
+    retry: *unavailable_once
+    errors: [INVALID_ARGUMENT, UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL]
+    fallback: "Rules-only scoring with a stricter approval threshold [PDF p.25]."
+
+  - rpc: fraud.services.v1.GraphAnalysisService/AnalyseRelationships
+    exposure: internal
+    callers: [risk-scoring]
+    class: decision-path
+    deadline_ms: 35
+    idempotent: true
+    idempotency_key: transaction_id
+    retry: *unavailable_once
+    errors: [INVALID_ARGUMENT, UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL]
+    fallback: "Proceed without graph signals and add a configurable score margin [PDF p.25]."
+
+  - rpc: fraud.services.v1.FeatureStoreService/GetFeatures
+    exposure: internal
+    callers: [rule-engine, anomaly-detection]
+    class: decision-path
+    deadline_ms: 10
+    idempotent: true
+    idempotency_key: transaction_id
+    retry: *unavailable_once
+    errors: [INVALID_ARGUMENT, UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL]
+    fallback: "Use population default feature values and report missing features [PDF p.25]."
+
+  - rpc: fraud.services.v1.CustomerProfileService/GetProfile
+    exposure: internal
+    callers: [transaction-ingestion]
+    class: decision-path
+    deadline_ms: 15
+    idempotent: true
+    idempotency_key: card_number_hash
+    retry: *unavailable_once
+    errors:
+      [INVALID_ARGUMENT, NOT_FOUND, UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL]
+    fallback: "NOT_FOUND or failure: use a default profile and set is_default_profile."
+
+  # ---- Internal, off the decision path ----
+  - rpc: fraud.services.v1.CustomerProfileService/UpdateProfile
+    exposure: internal
+    callers: [case-management]
+    class: admin
+    deadline_ms: 200
+    idempotent: true
+    idempotency_key: expected_version
+    retry:
+      {
+        max_attempts: 3,
+        retryable_codes: [UNAVAILABLE],
+        initial_backoff_ms: 50,
+        backoff_multiplier: 2,
+        max_backoff_ms: 500,
+        jitter: full,
+      }
+    errors:
+      [
+        INVALID_ARGUMENT,
+        NOT_FOUND,
+        ABORTED,
+        FAILED_PRECONDITION,
+        UNAVAILABLE,
+        DEADLINE_EXCEEDED,
+        INTERNAL,
+      ]
+    fallback: "ABORTED means a version conflict: re-read and decide again; never retried automatically."
+
+  - rpc: fraud.services.v1.ReferenceDataService/GetSnapshot
+    exposure: internal
+    callers: [transaction-ingestion, rule-engine, risk-scoring]
+    class: bootstrap
+    deadline_ms: 60000
+    idempotent: true
+    idempotency_key: list_id
+    retry:
+      {
+        max_attempts: 3,
+        retryable_codes: [UNAVAILABLE],
+        initial_backoff_ms: 500,
+        backoff_multiplier: 2,
+        max_backoff_ms: 10000,
+        jitter: full,
+      }
+    errors:
+      [INVALID_ARGUMENT, NOT_FOUND, UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL]
+    fallback: "Start with the last known version if one exists, otherwise stay not ready."
+
+  # ---- External (through the gateway) ----
+  - rpc: fraud.services.v1.TransactionIngestionService/SubmitTransaction
+    exposure: external
+    callers: [api-gateway]
+    class: decision-path
+    deadline_ms: 150
+    idempotent: true
+    idempotency_key: channel_reference
+    retry: *none
+    errors:
+      [
+        INVALID_ARGUMENT,
+        UNAUTHENTICATED,
+        PERMISSION_DENIED,
+        RESOURCE_EXHAUSTED,
+        UNAVAILABLE,
+        DEADLINE_EXCEEDED,
+        INTERNAL,
+      ]
+    fallback: "Gateway never retries POST. Clients may retry safely: a repeated channel_reference returns the stored decision with idempotentReplay true."
+
+  - rpc: fraud.services.v1.DecisionQueryService/GetRiskScore
+    exposure: external
+    callers: [api-gateway]
+    class: read
+    deadline_ms: 50
+    idempotent: true
+    idempotency_key: transaction_id
+    retry: *read_backoff
+    errors:
+      [
+        INVALID_ARGUMENT,
+        NOT_FOUND,
+        UNAUTHENTICATED,
+        PERMISSION_DENIED,
+        RESOURCE_EXHAUSTED,
+        UNAVAILABLE,
+        DEADLINE_EXCEEDED,
+        INTERNAL,
+      ]
+    fallback: "Gateway caches successful responses for 5 seconds [PDF p.14]."
+
+  - rpc: fraud.services.v1.CaseService/ListCases
+    exposure: external
+    callers: [api-gateway]
+    class: read
+    deadline_ms: 300
+    idempotent: true
+    idempotency_key: none
+    retry: *read_backoff
+    errors:
+      [
+        INVALID_ARGUMENT,
+        UNAUTHENTICATED,
+        PERMISSION_DENIED,
+        RESOURCE_EXHAUSTED,
+        UNAVAILABLE,
+        DEADLINE_EXCEEDED,
+        INTERNAL,
+      ]
+    fallback: "None. Non-critical service, 99.9% target."
+
+  - rpc: fraud.services.v1.CaseService/DecideCase
+    exposure: external
+    callers: [api-gateway]
+    class: admin
+    deadline_ms: 500
+    idempotent: true
+    idempotency_key: expected_version
+    retry: *none
+    errors:
+      [
+        INVALID_ARGUMENT,
+        NOT_FOUND,
+        UNAUTHENTICATED,
+        PERMISSION_DENIED,
+        ABORTED,
+        FAILED_PRECONDITION,
+        RESOURCE_EXHAUSTED,
+        UNAVAILABLE,
+        DEADLINE_EXCEEDED,
+        INTERNAL,
+      ]
+    fallback: "ABORTED: case changed since it was read. FAILED_PRECONDITION: case already resolved."
+
+  - rpc: fraud.services.v1.RuleManagementService/ListRules
+    exposure: external
+    callers: [api-gateway]
+    class: read
+    deadline_ms: 300
+    idempotent: true
+    idempotency_key: none
+    retry: *read_backoff
+    errors:
+      [
+        INVALID_ARGUMENT,
+        UNAUTHENTICATED,
+        PERMISSION_DENIED,
+        RESOURCE_EXHAUSTED,
+        UNAVAILABLE,
+        DEADLINE_EXCEEDED,
+        INTERNAL,
+      ]
+    fallback: "None."
+
+  - rpc: fraud.services.v1.RuleManagementService/CreateRule
+    exposure: external
+    callers: [api-gateway]
+    class: admin
+    deadline_ms: 500
+    idempotent: false
+    retry: *none
+    errors:
+      [
+        INVALID_ARGUMENT,
+        UNAUTHENTICATED,
+        PERMISSION_DENIED,
+        ALREADY_EXISTS,
+        RESOURCE_EXHAUSTED,
+        UNAVAILABLE,
+        DEADLINE_EXCEEDED,
+        INTERNAL,
+      ]
+    fallback: "INVALID_ARGUMENT carries the schema validation errors."
+
+  - rpc: fraud.services.v1.DashboardService/GetDashboardMetrics
+    exposure: external
+    callers: [api-gateway]
+    class: read
+    deadline_ms: 500
+    idempotent: true
+    idempotency_key: none
+    retry: *read_backoff
+    errors:
+      [
+        INVALID_ARGUMENT,
+        UNAUTHENTICATED,
+        PERMISSION_DENIED,
+        RESOURCE_EXHAUSTED,
+        UNAVAILABLE,
+        DEADLINE_EXCEEDED,
+        INTERNAL,
+      ]
+    fallback: "None. Response carries asOf so clients can see staleness."

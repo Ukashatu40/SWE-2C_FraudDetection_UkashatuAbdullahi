@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package fraud.services.v1;
+
+import "fraud/common/v1/common.proto";
+import "fraud/events/v1/decision_events.proto";
+import "fraud/events/v1/detection_events.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.shieldpay.fraud.services.v1";
+
+// Internal services on the decision path. Not exposed through the API gateway.
+// Deadlines, retries and error codes: configs/grpc/service-policies.yaml.
+// Caller identity is checked by the mesh (docs/10-security), not in these messages.
+
+// Deterministic rule evaluation. Called by risk-scoring.
+service RuleEngineService {
+  rpc Evaluate(EvaluateRequest) returns (EvaluateResponse);
+}
+
+message EvaluateRequest {
+  fraud.common.v1.EnrichedTransaction transaction = 1;
+}
+
+message EvaluateResponse {
+  int32 rule_score = 1; // 0 to 1000
+  repeated fraud.events.v1.RuleResult results = 2; // triggered and shadow rules only
+  uint32 rules_evaluated = 3;
+  string rule_set_version = 4;
+  bool short_circuited = 5;
+  uint32 total_eval_micros = 6;
+  bool block_requested = 7; // a triggered rule carries action BLOCK
+  bool step_up_requested = 8; // a triggered rule carries action STEP_UP_AUTH
+}
+
+// ML anomaly score. Called by risk-scoring.
+service AnomalyDetectionService {
+  rpc Score(ScoreRequest) returns (ScoreResponse);
+}
+
+message ScoreRequest {
+  fraud.common.v1.EnrichedTransaction transaction = 1;
+}
+
+message ScoreResponse {
+  int32 ml_score = 1; // 0 to 1000
+  repeated fraud.events.v1.ModelScore model_scores = 2;
+  repeated fraud.events.v1.FeatureContribution top_contributions = 3; // top 5
+  string explanation_method = 4; // SHAP, LIME or NONE
+  repeated string missing_features = 5;
+  uint32 inference_micros = 6;
+}
+
+// Bounded graph lookup (two hops, indexed, stored community and centrality scores).
+// Called by risk-scoring. Deep analytics run asynchronously.
+service GraphAnalysisService {
+  rpc AnalyseRelationships(AnalyseRelationshipsRequest) returns (AnalyseRelationshipsResponse);
+}
+
+message AnalyseRelationshipsRequest {
+  fraud.common.v1.EnrichedTransaction transaction = 1;
+}
+
+message AnalyseRelationshipsResponse {
+  int32 graph_score = 1; // 0 to 1000
+  optional int32 hops_to_known_fraud = 2; // unset when no path found
+  double community_suspicion_score = 3;
+  string community_id = 4;
+  uint32 centrality_rank = 5;
+  int32 new_connections_7d = 6;
+  repeated fraud.events.v1.TopologyMatch topology_matches = 7;
+  repeated fraud.events.v1.SuspiciousRelationship relationships = 8;
+  google.protobuf.Timestamp graph_as_of = 9; // exposes staleness of the graph
+}
+
+// Orchestrates the decision path (docs/adr/ADR-004). Called by transaction-ingestion.
+service RiskScoringService {
+  rpc ComputeScore(ComputeScoreRequest) returns (ComputeScoreResponse);
+}
+
+message ComputeScoreRequest {
+  fraud.common.v1.EnrichedTransaction transaction = 1;
+}
+
+message ComputeScoreResponse {
+  fraud.events.v1.RiskDecision decision = 1;
+}

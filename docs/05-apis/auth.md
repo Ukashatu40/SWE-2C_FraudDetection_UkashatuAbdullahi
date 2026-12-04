@@ -1,0 +1,84 @@
+# Authentication and authorisation (Day 5)
+
+Sources: p.14 (gateway authentication), pp.31-32 (roles in the rule lifecycle), p.26 (dual authorisation for the audit store). Labels: [PDF], [ENH], ASSUMED. This is a design, not a claim of compliance with any standard.
+
+## 1. Principals
+
+| Principal      | Examples                                                           | Authenticates with                                                      |
+| -------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| Machine client | Acquirers, issuer core systems                                     | OAuth 2.0 client credentials, JWT access token (RS256) [PDF p.14]       |
+| Person         | Fraud analyst, rule analyst, manager, director, compliance auditor | OpenID Connect, authorisation code with PKCE, JWT (RS256)               |
+| Legacy client  | Acquirer not yet migrated                                          | API key plus IP allowlist [PDF p.14], submit-transaction only (ASSUMED) |
+| Service        | Internal services                                                  | mTLS service identity and mesh policies (docs/10-security, Day 10)      |
+
+## 2. Token rules
+
+- Algorithm allowlist: RS256 only. Tokens with alg none or a symmetric algorithm are rejected.
+- Signature checked against the identity provider's JWKS (cached, refreshed on an unknown key id).
+- Required claims: iss, aud (the API gateway audience), sub, exp, iat, scope, and either client_id (machines) or roles (people).
+- `markets` claim: ISO country codes the principal may access, used for market-level isolation (RBI and GDPR jurisdictions).
+- Lifetimes (ASSUMED): machine access tokens 15 minutes; people 10 minutes with refresh through the identity provider session. Clock skew 60 seconds.
+- The gateway forwards the JWT. The mesh validates it again at each service (zero trust, Day 10).
+- Client authentication at the token endpoint: private_key_jwt or mTLS-bound tokens. Choice on Day 10.
+
+## 3. Scopes
+
+| Scope               | Grants                                                             | Route                                                                                     |
+| ------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| transactions:submit | Submit a transaction                                               | POST /api/v1/transactions                                                                 |
+| risk:read           | Read the risk score and action                                     | GET /api/v1/transactions/{id}/risk-score; also the riskScore field in the submit response |
+| risk:explain        | Read the full explanation                                          | includeExplanation=true on the same route                                                 |
+| cases:read          | List cases                                                         | GET /api/v1/cases                                                                         |
+| cases:decide        | Decide a case                                                      | PUT /api/v1/cases/{id}/decision                                                           |
+| rules:read          | List rules                                                         | GET /api/v1/rules                                                                         |
+| rules:write         | Create a draft rule                                                | POST /api/v1/rules                                                                        |
+| rules:review        | Reserved: move a rule from review to approved-for-director (Day 7) | none yet                                                                                  |
+| rules:approve       | Reserved: approve for activation (Day 7)                           | none yet                                                                                  |
+| dashboard:read      | Dashboard metrics                                                  | GET /api/v1/dashboard/metrics                                                             |
+| audit:read          | Reserved: regulatory queries (Day 6)                               | none yet                                                                                  |
+
+## 4. Roles to scopes
+
+Rule roles follow the lifecycle in the brief: analyst creates, manager reviews, director approves (p.32).
+
+| Role                         | Scopes                                                            |
+| ---------------------------- | ----------------------------------------------------------------- |
+| acquirer-client (machine)    | transactions:submit, risk:read (own transactions)                 |
+| issuer-core-system (machine) | risk:read                                                         |
+| legacy-client (API key)      | transactions:submit                                               |
+| fraud-analyst                | cases:read, cases:decide, risk:read, risk:explain, dashboard:read |
+| rule-analyst                 | rules:read, rules:write                                           |
+| rule-manager                 | rules:read, rules:review, dashboard:read                          |
+| risk-director                | rules:read, rules:approve, dashboard:read                         |
+| dashboard-viewer             | dashboard:read                                                    |
+| compliance-auditor           | audit:read, cases:read, dashboard:read                            |
+| platform-sre                 | no business scopes; operational tooling only, with masked data    |
+
+## 5. Where each rule is enforced
+
+| Layer        | Enforces                                                                                                                                                                                                                                              |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API gateway  | Authentication, scope per route, risk:explain when includeExplanation=true, rate limits keyed by client or user, OpenAPI request validation                                                                                                           |
+| Service mesh | Which service identity may call which service (least privilege), JWT re-validation                                                                                                                                                                    |
+| Service      | Resource rules: market vs the markets claim; an acquirer reads only its own transactions; case assignment; field-level visibility (riskScore needs risk:read, explanation needs risk:explain, cardMasked needs cases:read; the PAN is never returned) |
+
+Separation of duties: a rule's author, reviewer and approver must be three different people, enforced in rule-engine. Dual authorisation for audit-store maintenance is designed on Day 6 (p.26).
+
+## 6. Behaviour choices
+
+- GetRiskScore returns NOT_FOUND (404) for a transaction the caller does not own, so existence is not revealed.
+- The legacy API key is bound to one client, one scope and an IP allowlist; stored hashed; rotated every 90 days (ASSUMED); disabled when the client migrates.
+- Cache key for the 5 second risk score cache includes whether the caller holds risk:explain.
+- Rate limits: per client for machines, per user for people. The brief's per-IP example (50 per minute) applies to unauthenticated and UI traffic, not to authenticated acquirers (Day 11 confirms).
+
+## 7. Audit of access
+
+Written to fraud.audit.events: every authentication failure and authorisation denial (client id, no tokens), every explanation read (CARDHOLDER_DATA_ACCESS), every case decision (CASE_ACTION), every rule change (RULE_CHANGE).
+
+## 8. Open items
+
+- Whether the PAN is accepted on the public API at all (Day 10).
+- Client authentication method (Day 10).
+- Token lifetimes against the chosen identity provider; revocation approach (Day 10, Day 11).
+- How the markets claim is populated from the identity provider (Day 10).
+- Audit query scope and dual authorisation (Day 6).

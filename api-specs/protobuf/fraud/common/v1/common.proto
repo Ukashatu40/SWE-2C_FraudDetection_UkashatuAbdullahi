@@ -83,6 +83,7 @@ message TransactionCore {
   bool is_card_on_file = 12; // tokenised card-on-file transaction
   string device_fingerprint_hash = 13; // [PSEUDONYM]
   optional UpiDetails upi = 14;
+  string card_last4 = 15; // [PCI] truncated PAN suffix, allowed for display with card_bin
 }
 
 // Profile data attached to a transaction at enrichment time.

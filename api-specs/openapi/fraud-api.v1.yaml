@@ -1,0 +1,745 @@
+openapi: 3.0.3
+info:
+  title: ShieldPay Fraud Detection API
+  version: 1.0.0
+  description: |-
+    External REST API of the real-time fraud detection platform, served by the API gateway and transcoded to gRPC (docs/adr/ADR-006).
+
+    Conventions:
+    - JSON follows the proto3 mapping: lowerCamelCase names, 64-bit integers as strings, enums as their names, timestamps as RFC 3339.
+    - Fields with default values (0, false, empty) are omitted from responses; treat a missing field as its default.
+    - Errors are google.rpc.Status JSON with a gRPC status code. Every response carries X-Correlation-ID.
+    - Versioning: additive changes stay in /api/v1/. A breaking change creates /api/v2/ and v1 is kept during a migration window.
+    - Rate limits are shown per operation in requests per minute (x-rate-limit). Values marked ASSUMED are confirmed on Day 11.
+    - Authentication and roles: docs/05-apis/auth.md.
+servers:
+- url: https://api.fraud.shieldpay.example
+  description: Placeholder host
+tags:
+- name: Transactions
+- name: Cases
+- name: Rules
+- name: Dashboard
+paths:
+  /api/v1/transactions:
+    post:
+      operationId: SubmitTransaction
+      tags:
+      - Transactions
+      summary: Submit a transaction for a fraud decision
+      description: Submit a transaction and receive the fraud decision synchronously.
+      x-grpc-method: fraud.services.v1.TransactionIngestionService/SubmitTransaction
+      x-rate-limit: {unit: requests per minute, per_client_rpm: {large_acquirer: 60000, small_merchant: 6000}, basis: '1,000 and 100 TPS examples [PDF p.14]; contract tier decides'}
+      security: [{oauth2: ['transactions:submit']}, {apiKeyLegacy: []}]
+      x-idempotency: channelReference is unique per client. Repeating it returns the stored decision with idempotentReplay true. The gateway never retries this POST.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SubmitTransactionRequest'}
+            examples:
+              ecommerce_network_token:
+                summary: Tokenised e-commerce purchase
+                value: {channelReference: PSP-88172, networkToken: tok_9f2c71ab, amount: {amountMinor: '8500000', currency: INR}, channel: CHANNEL_ECOMMERCE, entryMode: ENTRY_MODE_ONLINE, merchant: {merchantId: M-90412, name: ExampleElectronics, mcc: '5732', country: IN, city: Pune}, transactionTime: '2026-11-30T10:15:29Z', market: IN, isCardOnFile: false, deviceFingerprintId: fp-7c2a91, ipAddress: 203.0.113.7}
+      responses:
+        '200':
+          description: Decision returned. Fields with default values are omitted in the JSON.
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/XCorrelationId'}, X-RateLimit-Limit: {$ref: '#/components/headers/XRateLimitLimit'}, X-RateLimit-Remaining: {$ref: '#/components/headers/XRateLimitRemaining'}, X-RateLimit-Reset: {$ref: '#/components/headers/XRateLimitReset'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SubmitTransactionResponse'}
+              examples:
+                manual_review:
+                  summary: Client holds risk:read
+                  value: {transactionId: 7d2f4c0e-3b1a-4f7e-9c55-1d0a2b3c4d5e, action: DECISION_ACTION_MANUAL_REVIEW, riskScore: 628, decidedAt: '2026-11-30T10:15:30Z'}
+                approve_replay:
+                  summary: Repeat of an earlier submission
+                  value: {transactionId: 1c5e8a04-6f0d-4b52-8f0e-2a7d9a1b6c33, action: DECISION_ACTION_AUTO_APPROVE, decidedAt: '2026-11-30T10:15:30Z', idempotentReplay: true}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/PermissionDenied'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '504': {$ref: '#/components/responses/GatewayTimeout'}
+  /api/v1/transactions/{transaction_id}/risk-score:
+    get:
+      operationId: GetRiskScore
+      tags:
+      - Transactions
+      summary: Get the risk score of a transaction
+      description: Risk score inquiry. Explanation is returned only to clients holding scope risk:explain.
+      x-grpc-method: fraud.services.v1.DecisionQueryService/GetRiskScore
+      x-rate-limit: {unit: requests per minute, per_client_rpm: 6000, basis: 'ASSUMED; responses cached 5 s [PDF p.14]'}
+      security: [{oauth2: ['risk:read']}, {oidc: ['risk:read']}]
+      x-extra-scope-when: {query: includeExplanation=true, scope: 'risk:explain'}
+      parameters:
+      - {name: transaction_id, in: path, required: true, description: Transaction id returned by the submission., schema: {type: string, format: uuid}}
+      - {name: includeExplanation, in: query, required: false, description: 'Include the full decision explanation. Requires scope risk:explain.', schema: {type: boolean, default: false}}
+      responses:
+        '200':
+          description: Risk score and action.
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/XCorrelationId'}, X-RateLimit-Limit: {$ref: '#/components/headers/XRateLimitLimit'}, X-RateLimit-Remaining: {$ref: '#/components/headers/XRateLimitRemaining'}, X-RateLimit-Reset: {$ref: '#/components/headers/XRateLimitReset'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GetRiskScoreResponse'}
+              examples:
+                summary_only:
+                  value: {transactionId: 7d2f4c0e-3b1a-4f7e-9c55-1d0a2b3c4d5e, riskScore: 628, action: DECISION_ACTION_MANUAL_REVIEW, decidedAt: '2026-11-30T10:15:30Z'}
+                with_explanation:
+                  summary: includeExplanation=true with risk:explain
+                  value: {transactionId: 7d2f4c0e-3b1a-4f7e-9c55-1d0a2b3c4d5e, riskScore: 628, action: DECISION_ACTION_MANUAL_REVIEW, decidedAt: '2026-11-30T10:15:30Z', explanation: {header: {eventId: 118f7bfc3b9f9f9418ce3b61e2c27f53, eventType: risk_decision_made, occurredAt: '2026-11-30T10:15:30Z', producer: risk-scoring, producerVersion: 0.1.0, traceId: 4bf92f3577b34da6a3ce929d0e0e4736, correlationId: 7d2f4c0e-3b1a-4f7e-9c55-1d0a2b3c4d5e, market: IN}, transactionId: 7d2f4c0e-3b1a-4f7e-9c55-1d0a2b3c4d5e, cardNumberHash: cc1881fa81ac3492474b10407703190689aec0021501ccf05fdc7bf2c0158bf2, riskScore: 628, action: DECISION_ACTION_MANUAL_REVIEW, strategy: AGGREGATION_STRATEGY_WEIGHTED_LINEAR, contributions: [{engine: ENGINE_RULES, score: 520, weight: 0.4, weightedContribution: 208, available: true}, {engine: ENGINE_ML, score: 640, weight: 0.3, weightedContribution: 192, available: true}, {engine: ENGINE_GRAPH, score: 760, weight: 0.3, weightedContribution: 228, available: true}], reasonCodes: [VELOCITY_BURST, NEW_DEVICE_HIGH_AMOUNT, DEVICE_LINKED_TO_FRAUD], thresholdProfileId: IN-ECOM-PLATINUM-v3, market: IN, channel: CHANNEL_ECOMMERCE, cardProduct: PLATINUM, triggeredRules: [{ruleId: VEL-001, ruleVersion: 3, ruleName: More than 5 transactions in 10 minutes, triggered: true, severity: SEVERITY_HIGH, action: RULE_ACTION_TYPE_SCORE_ADJUST, scoreDelta: 250, matchedValues: {txn_count_10m: '6'}, evalMicros: 310}, {ruleId: DEV-001, ruleVersion: 2, ruleName: New device with amount far above average, triggered: true, severity: SEVERITY_HIGH, action: RULE_ACTION_TYPE_STEP_UP_AUTH, scoreDelta: 270, matchedValues: {is_new_device: 'true', amount_zscore_90d: '4.8'}, evalMicros: 280}], topFeatures: [{featureName: amount_zscore_90d, featureValue: '4.8', contribution: 0.21}, {featureName: is_new_device, featureValue: 'true', contribution: 0.17}, {featureName: txn_count_10m, featureValue: '6', contribution: 0.14}, {featureName: is_vpn, featureValue: 'true', contribution: 0.08}, {featureName: mcc_first_time, featureValue: 'true', contribution: 0.05}], graphRelationships: [{fromType: Card, relationship: SHARED_DEVICE, toType: Card, toRefHash: 3958135e8f64bb1de2d30a1737a1150a680901df05490bc022679bcb80c7d406}], hopsToKnownFraud: 2, communitySuspicionScore: 0.71, modelVersion: '12', ruleSetVersion: 2026-11-29.4, decisionLatencyMicros: 41000, decidedAt: '2026-11-30T10:15:30Z', explanationText: 'Score 628 of 1000, manual review. Weighted linear: rules 520 (weight 0.40), ML 640 (0.30), graph 760 (0.30). Rules VEL-001 and DEV-001 triggered. Top ML features: amount_zscore_90d, is_new_device, txn_count_10m. The card is two hops from a confirmed-fraud card through a shared device.'}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/PermissionDenied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '504': {$ref: '#/components/responses/GatewayTimeout'}
+  /api/v1/cases:
+    get:
+      operationId: ListCases
+      tags:
+      - Cases
+      summary: List fraud cases
+      description: ''
+      x-grpc-method: fraud.services.v1.CaseService/ListCases
+      x-rate-limit: {unit: requests per minute, per_user_rpm: 120, basis: ASSUMED}
+      security: [{oidc: ['cases:read']}]
+      parameters:
+      - {name: pageSize, in: query, required: false, description: 'Page size, default 50, maximum 200.', schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      - {name: pageToken, in: query, required: false, description: Token from nextPageToken of the previous page., schema: {type: string}}
+      - {name: status, in: query, required: false, description: Filter by status. Repeat the parameter for several values., schema: {type: array, items: {$ref: '#/components/schemas/CaseStatus'}}}
+      - {name: priority, in: query, required: false, description: Filter by priority., schema: {type: array, items: {$ref: '#/components/schemas/CasePriority'}}}
+      - {name: assigneeId, in: query, required: false, description: Filter by assignee., schema: {type: string}}
+      - {name: createdAfter, in: query, required: false, description: Created at or after., schema: {type: string, format: date-time}}
+      - {name: createdBefore, in: query, required: false, description: Created before., schema: {type: string, format: date-time}}
+      responses:
+        '200':
+          description: A page of cases.
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/XCorrelationId'}, X-RateLimit-Limit: {$ref: '#/components/headers/XRateLimitLimit'}, X-RateLimit-Remaining: {$ref: '#/components/headers/XRateLimitRemaining'}, X-RateLimit-Reset: {$ref: '#/components/headers/XRateLimitReset'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ListCasesResponse'}
+              examples:
+                page:
+                  value: {cases: [{caseId: CASE-10031, status: CASE_STATUS_ASSIGNED, priority: CASE_PRIORITY_HIGH, assigneeId: u-3310, transactionId: 7d2f4c0e-3b1a-4f7e-9c55-1d0a2b3c4d5e, cardMasked: 524181******4417, amount: {amountMinor: '8500000', currency: INR}, merchantName: ExampleElectronics, riskScore: 628, action: DECISION_ACTION_MANUAL_REVIEW, createdAt: '2026-11-30T10:15:30Z', slaDueAt: '2026-11-30T14:15:30Z', version: '3'}], nextPageToken: eyJvIjo1MH0}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/PermissionDenied'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '504': {$ref: '#/components/responses/GatewayTimeout'}
+  /api/v1/cases/{case_id}/decision:
+    put:
+      operationId: DecideCase
+      tags:
+      - Cases
+      summary: Record the analyst decision on a case
+      description: ''
+      x-grpc-method: fraud.services.v1.CaseService/DecideCase
+      x-rate-limit: {unit: requests per minute, per_user_rpm: 60, basis: ASSUMED}
+      security: [{oidc: ['cases:decide']}]
+      x-concurrency: expectedVersion must equal the case version last read, otherwise 409 (ABORTED).
+      parameters:
+      - {name: case_id, in: path, required: true, description: Case id., schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DecideCaseRequest'}
+            examples:
+              false_positive:
+                value: {disposition: CASE_DISPOSITION_FALSE_POSITIVE, justification: Customer confirmed the purchase by phone, expectedVersion: '3'}
+      responses:
+        '200':
+          description: The updated case.
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/XCorrelationId'}, X-RateLimit-Limit: {$ref: '#/components/headers/XRateLimitLimit'}, X-RateLimit-Remaining: {$ref: '#/components/headers/XRateLimitRemaining'}, X-RateLimit-Reset: {$ref: '#/components/headers/XRateLimitReset'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DecideCaseResponse'}
+              examples:
+                resolved:
+                  value: {case: {caseId: CASE-10031, status: CASE_STATUS_RESOLVED, priority: CASE_PRIORITY_HIGH, assigneeId: u-3310, transactionId: 7d2f4c0e-3b1a-4f7e-9c55-1d0a2b3c4d5e, cardMasked: 524181******4417, amount: {amountMinor: '8500000', currency: INR}, merchantName: ExampleElectronics, riskScore: 628, action: DECISION_ACTION_MANUAL_REVIEW, createdAt: '2026-11-30T10:15:30Z', slaDueAt: '2026-11-30T14:15:30Z', version: '4', disposition: CASE_DISPOSITION_FALSE_POSITIVE}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/PermissionDenied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '504': {$ref: '#/components/responses/GatewayTimeout'}
+  /api/v1/rules:
+    get:
+      operationId: ListRules
+      tags:
+      - Rules
+      summary: List fraud detection rules
+      description: ''
+      x-grpc-method: fraud.services.v1.RuleManagementService/ListRules
+      x-rate-limit: {unit: requests per minute, per_user_rpm: 120, basis: ASSUMED}
+      security: [{oidc: ['rules:read']}]
+      parameters:
+      - {name: pageSize, in: query, required: false, description: 'Page size, default 50, maximum 200.', schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      - {name: pageToken, in: query, required: false, description: Token from nextPageToken of the previous page., schema: {type: string}}
+      - {name: category, in: query, required: false, description: 'Filter by category, for example velocity.', schema: {type: string}}
+      - {name: status, in: query, required: false, description: Filter by lifecycle status., schema: {type: array, items: {$ref: '#/components/schemas/RuleStatus'}}}
+      - {name: severity, in: query, required: false, description: Filter by severity., schema: {$ref: '#/components/schemas/Severity'}}
+      responses:
+        '200':
+          description: A page of rules.
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/XCorrelationId'}, X-RateLimit-Limit: {$ref: '#/components/headers/XRateLimitLimit'}, X-RateLimit-Remaining: {$ref: '#/components/headers/XRateLimitRemaining'}, X-RateLimit-Reset: {$ref: '#/components/headers/XRateLimitReset'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ListRulesResponse'}
+              examples:
+                page:
+                  value: {rules: [{ruleId: VEL-001, version: 1, name: More than 5 transactions in 10 minutes, category: velocity, severity: SEVERITY_HIGH, status: RULE_STATUS_DRAFT, author: u-2291, effectiveDate: '2026-12-01T00:00:00Z', updatedAt: '2026-11-30T10:15:30Z'}], nextPageToken: ''}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/PermissionDenied'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '504': {$ref: '#/components/responses/GatewayTimeout'}
+    post:
+      operationId: CreateRule
+      tags:
+      - Rules
+      summary: Create a rule in draft
+      description: Creates a rule in DRAFT. Activation goes through review and approval (lifecycle, Day 7).
+      x-grpc-method: fraud.services.v1.RuleManagementService/CreateRule
+      x-rate-limit: {unit: requests per minute, per_user_rpm: 20, basis: ASSUMED}
+      security: [{oidc: ['rules:write']}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateRuleRequest'}
+            examples:
+              velocity_rule:
+                value: {definition: {ruleId: VEL-001, name: More than 5 transactions in 10 minutes, category: velocity, severity: high, scope: cardholder, condition: {field: transactions, operator: gt, value: 5, temporalWindow: {aggregate: count, duration: 10m}}, action: {type: flag}}, comment: Initial version. Illustrative definition; the schema is fixed on Day 7.}
+      responses:
+        '200':
+          description: The created draft rule.
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/XCorrelationId'}, X-RateLimit-Limit: {$ref: '#/components/headers/XRateLimitLimit'}, X-RateLimit-Remaining: {$ref: '#/components/headers/XRateLimitRemaining'}, X-RateLimit-Reset: {$ref: '#/components/headers/XRateLimitReset'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreateRuleResponse'}
+              examples:
+                draft:
+                  value: {rule: {ruleId: VEL-001, version: 1, name: More than 5 transactions in 10 minutes, category: velocity, severity: SEVERITY_HIGH, status: RULE_STATUS_DRAFT, author: u-2291, effectiveDate: '2026-12-01T00:00:00Z', updatedAt: '2026-11-30T10:15:30Z'}, warnings: []}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/PermissionDenied'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '504': {$ref: '#/components/responses/GatewayTimeout'}
+  /api/v1/dashboard/metrics:
+    get:
+      operationId: GetDashboardMetrics
+      tags:
+      - Dashboard
+      summary: Get aggregated dashboard statistics
+      description: ''
+      x-grpc-method: fraud.services.v1.DashboardService/GetDashboardMetrics
+      x-rate-limit: {unit: requests per minute, per_user_rpm: 60, basis: ASSUMED}
+      security: [{oidc: ['dashboard:read']}]
+      parameters:
+      - {name: view, in: query, required: true, description: Which read model to return., schema: {$ref: '#/components/schemas/DashboardView'}}
+      - {name: startTime, in: query, required: false, description: Start of the period., schema: {type: string, format: date-time}}
+      - {name: endTime, in: query, required: false, description: End of the period., schema: {type: string, format: date-time}}
+      - {name: granularity, in: query, required: false, description: Bucket size., schema: {$ref: '#/components/schemas/Granularity'}}
+      - {name: market, in: query, required: false, description: Optional market filter., schema: {type: string}}
+      - {name: channel, in: query, required: false, description: Optional channel filter., schema: {$ref: '#/components/schemas/Channel'}}
+      responses:
+        '200':
+          description: Metrics for the requested view. Check asOf for freshness.
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/XCorrelationId'}, X-RateLimit-Limit: {$ref: '#/components/headers/XRateLimitLimit'}, X-RateLimit-Remaining: {$ref: '#/components/headers/XRateLimitRemaining'}, X-RateLimit-Reset: {$ref: '#/components/headers/XRateLimitReset'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GetDashboardMetricsResponse'}
+              examples:
+                fraud_statistics:
+                  value: {view: DASHBOARD_VIEW_FRAUD_STATISTICS, asOf: '2026-11-30T10:15:30Z', fraudStatistics: {buckets: [{bucketStart: '2026-11-30T09:00:00Z', market: IN, channel: CHANNEL_ECOMMERCE, processed: '41800', approved: '40950', stepUp: '610', manualReview: '95', declined: '145'}, {bucketStart: '2026-11-30T10:00:00Z', market: IN, channel: CHANNEL_ECOMMERCE, processed: '43120', approved: '42210', stepUp: '640', manualReview: '102', declined: '168'}]}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/PermissionDenied'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '504': {$ref: '#/components/responses/GatewayTimeout'}
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      description: Machine clients (acquirers, issuer systems). Access tokens are JWTs signed with RS256.
+      flows:
+        clientCredentials:
+          tokenUrl: https://auth.shieldpay.example/oauth2/token
+          scopes:
+            transactions:submit: Submit transactions
+            risk:read: Read risk scores
+            risk:explain: Read decision explanations
+    oidc:
+      type: openIdConnect
+      openIdConnectUrl: https://idp.shieldpay.example/.well-known/openid-configuration
+      description: 'People (analysts, rule managers, viewers) sign in with OpenID Connect, authorisation code with PKCE. Scopes: cases:read, cases:decide, rules:read, rules:write, dashboard:read, risk:read, risk:explain. Tokens are JWTs signed with RS256.'
+    apiKeyLegacy:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Legacy integrations only, on POST /api/v1/transactions. Bound to a client, scope and IP allowlist.
+  headers:
+    XCorrelationId: {description: Correlation id; echoed from the request or generated by the gateway., schema: {type: string}}
+    XRateLimitLimit: {description: Requests allowed in the current window., schema: {type: integer}}
+    XRateLimitRemaining: {description: Requests remaining in the current window., schema: {type: integer}}
+    XRateLimitReset: {description: Seconds until the window resets., schema: {type: integer}}
+    RetryAfter: {description: Seconds to wait before retrying., schema: {type: integer}}
+  responses:
+    BadRequest:
+      description: Invalid argument or failed precondition (gRPC INVALID_ARGUMENT, FAILED_PRECONDITION).
+      headers: {X-Correlation-ID: {$ref: '#/components/headers/XCorrelationId'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            BadRequest:
+              value: {code: 3, message: amount.amountMinor must be greater than zero, details: [{'@type': type.googleapis.com/google.rpc.BadRequest, fieldViolations: [{field: amount.amountMinor, description: must be greater than zero}]}]}
+    Unauthenticated:
+      description: Missing or invalid credentials (UNAUTHENTICATED).
+      headers: {X-Correlation-ID: {$ref: '#/components/headers/XCorrelationId'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            Unauthenticated:
+              value: {code: 16, message: token expired}
+    PermissionDenied:
+      description: Authenticated but not allowed (PERMISSION_DENIED).
+      headers: {X-Correlation-ID: {$ref: '#/components/headers/XCorrelationId'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            PermissionDenied:
+              value: {code: 7, message: 'scope risk:explain is required when includeExplanation is true'}
+    NotFound:
+      description: Resource not found (NOT_FOUND).
+      headers: {X-Correlation-ID: {$ref: '#/components/headers/XCorrelationId'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            NotFound:
+              value: {code: 5, message: transaction not found}
+    Conflict:
+      description: Already exists or version conflict (ALREADY_EXISTS, ABORTED).
+      headers: {X-Correlation-ID: {$ref: '#/components/headers/XCorrelationId'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            Conflict:
+              value: {code: 10, message: case changed since it was read; reload and retry with the new version}
+    TooManyRequests:
+      description: Rate limit exceeded (RESOURCE_EXHAUSTED).
+      headers: {X-Correlation-ID: {$ref: '#/components/headers/XCorrelationId'}, Retry-After: {$ref: '#/components/headers/RetryAfter'}, X-RateLimit-Limit: {$ref: '#/components/headers/XRateLimitLimit'}, X-RateLimit-Remaining: {$ref: '#/components/headers/XRateLimitRemaining'}, X-RateLimit-Reset: {$ref: '#/components/headers/XRateLimitReset'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            TooManyRequests:
+              value: {code: 8, message: rate limit exceeded for client}
+    InternalError:
+      description: Unexpected server error (INTERNAL).
+      headers: {X-Correlation-ID: {$ref: '#/components/headers/XCorrelationId'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            InternalError:
+              value: {code: 13, message: internal error}
+    Unavailable:
+      description: Service or dependency unavailable (UNAVAILABLE). Safe to retry with the same channelReference.
+      headers: {X-Correlation-ID: {$ref: '#/components/headers/XCorrelationId'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            Unavailable:
+              value: {code: 14, message: decision service unavailable}
+    GatewayTimeout:
+      description: Deadline exceeded (DEADLINE_EXCEEDED).
+      headers: {X-Correlation-ID: {$ref: '#/components/headers/XCorrelationId'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            GatewayTimeout:
+              value: {code: 4, message: deadline exceeded}
+  schemas:
+    ListCasesResponse:
+      type: object
+      properties:
+        cases: {type: array, items: {$ref: '#/components/schemas/Case'}}
+        nextPageToken: {type: string}
+      x-proto-message: fraud.services.v1.ListCasesResponse
+    DecideCaseResponse:
+      type: object
+      properties:
+        case: {$ref: '#/components/schemas/Case'}
+      x-proto-message: fraud.services.v1.DecideCaseResponse
+    ListRulesResponse:
+      type: object
+      properties:
+        rules: {type: array, items: {$ref: '#/components/schemas/RuleSummary'}}
+        nextPageToken: {type: string}
+      x-proto-message: fraud.services.v1.ListRulesResponse
+    CreateRuleResponse:
+      type: object
+      properties:
+        rule: {$ref: '#/components/schemas/RuleSummary'}
+        warnings: {type: array, items: {type: string}}
+      x-proto-message: fraud.services.v1.CreateRuleResponse
+    GetDashboardMetricsResponse:
+      type: object
+      properties:
+        view: {$ref: '#/components/schemas/DashboardView'}
+        asOf: {type: string, format: date-time, description: freshness of the read model}
+        fraudStatistics: {$ref: '#/components/schemas/FraudStatistics'}
+        geoHeatmap: {$ref: '#/components/schemas/GeoHeatmap'}
+        ruleEffectiveness: {$ref: '#/components/schemas/RuleEffectiveness'}
+        modelPerformance: {$ref: '#/components/schemas/ModelPerformance'}
+        caseBacklog: {$ref: '#/components/schemas/CaseBacklog'}
+      x-proto-message: fraud.services.v1.GetDashboardMetricsResponse
+    SubmitTransactionResponse:
+      type: object
+      properties:
+        transactionId: {type: string}
+        action: {$ref: '#/components/schemas/DecisionAction'}
+        stepUpMethod: {type: string, description: 'OTP, BIOMETRIC or CHALLENGE_QUESTION when action is step-up'}
+        riskScore: {type: integer, format: int32, description: 'only for clients holding scope risk:read'}
+        decidedAt: {type: string, format: date-time}
+        idempotentReplay: {type: boolean, description: true when this is the stored result of an earlier identical submission}
+      x-proto-message: fraud.services.v1.SubmitTransactionResponse
+    GetRiskScoreResponse:
+      type: object
+      properties:
+        transactionId: {type: string}
+        riskScore: {type: integer, format: int32}
+        action: {$ref: '#/components/schemas/DecisionAction'}
+        decidedAt: {type: string, format: date-time}
+        explanation: {$ref: '#/components/schemas/RiskDecision'}
+      x-proto-message: fraud.services.v1.GetRiskScoreResponse
+    SubmitTransactionRequest:
+      type: object
+      properties:
+        channelReference: {type: string, description: required; unique per client; idempotency key}
+        networkToken: {type: string, description: '[PCI]'}
+        pan: {type: string, description: '[PCI]'}
+        amount: {$ref: '#/components/schemas/Money', description: required}
+        channel: {$ref: '#/components/schemas/Channel', description: required}
+        entryMode: {$ref: '#/components/schemas/EntryMode'}
+        merchant: {$ref: '#/components/schemas/MerchantRef', description: required}
+        transactionTime: {type: string, format: date-time, description: required}
+        market: {type: string, description: ISO 3166-1 alpha-2; required}
+        isCardOnFile: {type: boolean}
+        deviceFingerprintId: {type: string, description: opaque id from the fingerprint provider}
+        ipAddress: {type: string, description: '[PII] of the end user''s device'}
+        upi: {$ref: '#/components/schemas/UpiPayload'}
+      required: [channelReference, amount, channel, merchant, transactionTime, market]
+      oneOf: [{required: [networkToken]}, {required: [pan]}]
+      x-proto-message: fraud.services.v1.SubmitTransactionRequest
+    DecideCaseRequest:
+      type: object
+      properties:
+        disposition: {$ref: '#/components/schemas/CaseDisposition', description: 'CONFIRMED_FRAUD, FALSE_POSITIVE or ESCALATED'}
+        justification: {type: string, description: required}
+        expectedVersion: {type: string, format: int64, description: required; ABORTED when the case changed since it was read}
+      required: [disposition, justification, expectedVersion]
+      x-proto-message: fraud.services.v1.DecideCaseRequest
+      x-proto-exclude: [caseId]
+    CreateRuleRequest:
+      type: object
+      properties:
+        definition: {type: object, additionalProperties: true, description: Rule definition validated against the rule JSON Schema (Day 7).}
+        comment: {type: string}
+      required: [definition]
+      x-proto-message: fraud.services.v1.CreateRuleRequest
+    BacklogRow:
+      type: object
+      properties:
+        priority: {$ref: '#/components/schemas/CasePriority'}
+        assigneeId: {type: string}
+        openCases: {type: string, format: int64}
+        avgResolutionSeconds: {type: string, format: int64}
+      x-proto-message: fraud.services.v1.BacklogRow
+    Case:
+      type: object
+      properties:
+        caseId: {type: string}
+        status: {$ref: '#/components/schemas/CaseStatus'}
+        priority: {$ref: '#/components/schemas/CasePriority'}
+        assigneeId: {type: string}
+        transactionId: {type: string}
+        cardMasked: {type: string, description: 'first 6 and last 4 digits only, for example 524181******4417'}
+        amount: {$ref: '#/components/schemas/Money'}
+        merchantName: {type: string}
+        riskScore: {type: integer, format: int32}
+        action: {$ref: '#/components/schemas/DecisionAction'}
+        createdAt: {type: string, format: date-time}
+        slaDueAt: {type: string, format: date-time}
+        disposition: {$ref: '#/components/schemas/CaseDisposition'}
+        version: {type: string, format: int64, description: for optimistic concurrency}
+      x-proto-message: fraud.services.v1.Case
+    CaseBacklog:
+      type: object
+      properties:
+        rows: {type: array, items: {$ref: '#/components/schemas/BacklogRow'}}
+      x-proto-message: fraud.services.v1.CaseBacklog
+    EngineContribution:
+      type: object
+      properties:
+        engine: {$ref: '#/components/schemas/Engine'}
+        score: {type: integer, format: int32, description: 0 to 1000}
+        weight: {type: number, format: double}
+        weightedContribution: {type: integer, format: int32}
+        available: {type: boolean, description: false when the engine was skipped by a fallback}
+      x-proto-message: fraud.events.v1.EngineContribution
+    EventHeader:
+      type: object
+      description: Common header. Field 1 of every event message.
+      properties:
+        eventId: {type: string, description: UUID; idempotency key for consumers}
+        eventType: {type: string, description: 'logical name, for example transaction_received'}
+        occurredAt: {type: string, format: date-time, description: event time at the source}
+        producer: {type: string, description: service name}
+        producerVersion: {type: string}
+        traceId: {type: string, description: W3C trace id}
+        correlationId: {type: string, description: transaction_id or case_id that groups related events}
+        causationId: {type: string, description: event_id of the event that caused this one}
+        market: {type: string, description: ISO 3166-1 alpha-2}
+      x-proto-message: fraud.events.v1.EventHeader
+    FeatureContribution:
+      type: object
+      properties:
+        featureName: {type: string}
+        featureValue: {type: string, description: string form of the value}
+        contribution: {type: number, format: double, description: signed contribution to the score}
+      x-proto-message: fraud.events.v1.FeatureContribution
+    FraudStatistics:
+      type: object
+      properties:
+        buckets: {type: array, items: {$ref: '#/components/schemas/StatsBucket'}}
+      x-proto-message: fraud.services.v1.FraudStatistics
+    GeoCell:
+      type: object
+      properties:
+        regionCode: {type: string}
+        fraudAttempts: {type: string, format: int64}
+      x-proto-message: fraud.services.v1.GeoCell
+    GeoHeatmap:
+      type: object
+      properties:
+        cells: {type: array, items: {$ref: '#/components/schemas/GeoCell'}}
+      x-proto-message: fraud.services.v1.GeoHeatmap
+    MerchantRef:
+      type: object
+      properties:
+        merchantId: {type: string}
+        name: {type: string}
+        mcc: {type: string, description: four digits}
+        country: {type: string, description: ISO 3166-1 alpha-2}
+        city: {type: string}
+        terminalId: {type: string, description: empty when not applicable}
+      x-proto-message: fraud.common.v1.MerchantRef
+    ModelPerformance:
+      type: object
+      properties:
+        models: {type: array, items: {$ref: '#/components/schemas/ModelStat'}}
+      x-proto-message: fraud.services.v1.ModelPerformance
+    ModelStat:
+      type: object
+      properties:
+        modelId: {type: string}
+        modelVersion: {type: string}
+        auc: {type: number, format: double}
+        precision: {type: number, format: double}
+        recall: {type: number, format: double}
+        f1: {type: number, format: double}
+        computedOn: {type: string, format: date-time}
+      x-proto-message: fraud.services.v1.ModelStat
+    Money:
+      type: object
+      description: Money in minor units (for example paise) to avoid floating point errors.
+      properties:
+        amountMinor: {type: string, format: int64}
+        currency: {type: string, description: 'ISO 4217, for example INR'}
+      x-proto-message: fraud.common.v1.Money
+    RiskDecision:
+      type: object
+      description: 'Topics fraud.decisions and fraud.alerts. Key: card_number_hash.  The decision record carries everything needed to explain it (docs/09-risk-scoring).'
+      properties:
+        header: {$ref: '#/components/schemas/EventHeader'}
+        transactionId: {type: string}
+        cardNumberHash: {type: string, description: '[PSEUDONYM]'}
+        riskScore: {type: integer, format: int32, description: 0 to 1000}
+        action: {$ref: '#/components/schemas/DecisionAction'}
+        strategy: {$ref: '#/components/schemas/AggregationStrategy'}
+        contributions: {type: array, items: {$ref: '#/components/schemas/EngineContribution'}}
+        reasonCodes: {type: array, items: {type: string}}
+        thresholdProfileId: {type: string, description: 'market, channel and card product configuration used'}
+        market: {type: string}
+        channel: {$ref: '#/components/schemas/Channel'}
+        cardProduct: {type: string}
+        triggeredRules: {type: array, items: {$ref: '#/components/schemas/RuleResult'}}
+        topFeatures: {type: array, items: {$ref: '#/components/schemas/FeatureContribution'}, description: top 5}
+        graphRelationships: {type: array, items: {$ref: '#/components/schemas/SuspiciousRelationship'}}
+        hopsToKnownFraud: {type: integer, format: int32}
+        communitySuspicionScore: {type: number, format: double}
+        modelVersion: {type: string}
+        ruleSetVersion: {type: string}
+        degraded: {type: boolean}
+        degradedComponents: {type: array, items: {type: string}}
+        safetyMarginApplied: {type: integer, format: int32, description: score added by a fallback}
+        decisionLatencyMicros: {type: integer, format: int64, minimum: 0}
+        decidedAt: {type: string, format: date-time}
+        explanationText: {type: string, description: 'human-readable, contains no personal data'}
+      x-proto-message: fraud.events.v1.RiskDecision
+    RuleEffectiveness:
+      type: object
+      properties:
+        rules: {type: array, items: {$ref: '#/components/schemas/RuleStat'}}
+      x-proto-message: fraud.services.v1.RuleEffectiveness
+    RuleResult:
+      type: object
+      properties:
+        ruleId: {type: string}
+        ruleVersion: {type: integer, format: int64, minimum: 0}
+        ruleName: {type: string}
+        triggered: {type: boolean}
+        severity: {$ref: '#/components/schemas/Severity'}
+        action: {$ref: '#/components/schemas/RuleActionType'}
+        scoreDelta: {type: integer, format: int32}
+        matchedValues: {type: object, additionalProperties: {type: string}, description: condition field to observed value}
+        evalMicros: {type: integer, format: int64, minimum: 0}
+        shadow: {type: boolean, description: evaluated in shadow mode; does not affect the decision}
+      x-proto-message: fraud.events.v1.RuleResult
+    RuleStat:
+      type: object
+      properties:
+        ruleId: {type: string}
+        triggerCount: {type: string, format: int64}
+        truePositives: {type: string, format: int64}
+        falsePositives: {type: string, format: int64}
+        detectionRate: {type: number, format: double}
+        falsePositiveRate: {type: number, format: double}
+      x-proto-message: fraud.services.v1.RuleStat
+    RuleSummary:
+      type: object
+      properties:
+        ruleId: {type: string}
+        version: {type: integer, format: int64, minimum: 0}
+        name: {type: string}
+        category: {type: string}
+        severity: {$ref: '#/components/schemas/Severity'}
+        status: {$ref: '#/components/schemas/RuleStatus'}
+        author: {type: string}
+        effectiveDate: {type: string, format: date-time}
+        expiryDate: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+      x-proto-message: fraud.services.v1.RuleSummary
+    StatsBucket:
+      type: object
+      properties:
+        bucketStart: {type: string, format: date-time}
+        market: {type: string}
+        channel: {$ref: '#/components/schemas/Channel'}
+        processed: {type: string, format: int64}
+        approved: {type: string, format: int64}
+        stepUp: {type: string, format: int64}
+        manualReview: {type: string, format: int64}
+        declined: {type: string, format: int64}
+      x-proto-message: fraud.services.v1.StatsBucket
+    SuspiciousRelationship:
+      type: object
+      properties:
+        fromType: {type: string, description: for example Card}
+        relationship: {type: string, description: for example SHARED_DEVICE}
+        toType: {type: string}
+        toRefHash: {type: string, description: '[PSEUDONYM]'}
+      x-proto-message: fraud.events.v1.SuspiciousRelationship
+    UpiPayload:
+      type: object
+      description: Raw VPAs as sent by the client; they are hashed on receipt and never stored in clear.
+      properties:
+        payerVpa: {type: string, description: '[PII]'}
+        payeeVpa: {type: string, description: '[PII]'}
+        isCollectRequest: {type: boolean}
+      x-proto-message: fraud.services.v1.UpiPayload
+    AggregationStrategy:
+      type: string
+      enum: [AGGREGATION_STRATEGY_WEIGHTED_LINEAR, AGGREGATION_STRATEGY_MAX, AGGREGATION_STRATEGY_BAYESIAN]
+      x-proto-enum: fraud.events.v1.AggregationStrategy
+    CaseDisposition:
+      type: string
+      enum: [CASE_DISPOSITION_CONFIRMED_FRAUD, CASE_DISPOSITION_FALSE_POSITIVE, CASE_DISPOSITION_ESCALATED, CASE_DISPOSITION_INCONCLUSIVE]
+      x-proto-enum: fraud.events.v1.CaseDisposition
+    CasePriority:
+      type: string
+      enum: [CASE_PRIORITY_LOW, CASE_PRIORITY_MEDIUM, CASE_PRIORITY_HIGH, CASE_PRIORITY_CRITICAL]
+      x-proto-enum: fraud.events.v1.CasePriority
+    CaseStatus:
+      type: string
+      enum: [CASE_STATUS_OPEN, CASE_STATUS_ASSIGNED, CASE_STATUS_IN_REVIEW, CASE_STATUS_ESCALATED, CASE_STATUS_RESOLVED]
+      x-proto-enum: fraud.services.v1.CaseStatus
+    Channel:
+      type: string
+      enum: [CHANNEL_POS, CHANNEL_ECOMMERCE, CHANNEL_MOBILE_WALLET, CHANNEL_ATM, CHANNEL_UPI]
+      x-proto-enum: fraud.common.v1.Channel
+    DashboardView:
+      type: string
+      enum: [DASHBOARD_VIEW_FRAUD_STATISTICS, DASHBOARD_VIEW_GEO_HEATMAP, DASHBOARD_VIEW_RULE_EFFECTIVENESS, DASHBOARD_VIEW_MODEL_PERFORMANCE, DASHBOARD_VIEW_CASE_BACKLOG]
+      x-proto-enum: fraud.services.v1.DashboardView
+    DecisionAction:
+      type: string
+      enum: [DECISION_ACTION_AUTO_APPROVE, DECISION_ACTION_STEP_UP_AUTH, DECISION_ACTION_MANUAL_REVIEW, DECISION_ACTION_AUTO_DECLINE]
+      x-proto-enum: fraud.common.v1.DecisionAction
+    Engine:
+      type: string
+      enum: [ENGINE_RULES, ENGINE_ML, ENGINE_GRAPH]
+      x-proto-enum: fraud.events.v1.Engine
+    EntryMode:
+      type: string
+      enum: [ENTRY_MODE_CHIP, ENTRY_MODE_MAGNETIC_STRIPE, ENTRY_MODE_CONTACTLESS, ENTRY_MODE_MANUAL, ENTRY_MODE_ONLINE]
+      x-proto-enum: fraud.common.v1.EntryMode
+    Granularity:
+      type: string
+      enum: [GRANULARITY_HOUR, GRANULARITY_DAY]
+      x-proto-enum: fraud.services.v1.Granularity
+    RuleActionType:
+      type: string
+      enum: [RULE_ACTION_TYPE_FLAG, RULE_ACTION_TYPE_BLOCK, RULE_ACTION_TYPE_SCORE_ADJUST, RULE_ACTION_TYPE_NOTIFY, RULE_ACTION_TYPE_STEP_UP_AUTH]
+      x-proto-enum: fraud.events.v1.RuleActionType
+    RuleStatus:
+      type: string
+      enum: [RULE_STATUS_DRAFT, RULE_STATUS_REVIEW, RULE_STATUS_APPROVED, RULE_STATUS_ACTIVE, RULE_STATUS_DEPRECATED, RULE_STATUS_RETIRED]
+      x-proto-enum: fraud.services.v1.RuleStatus
+    Severity:
+      type: string
+      enum: [SEVERITY_LOW, SEVERITY_MEDIUM, SEVERITY_HIGH, SEVERITY_CRITICAL]
+      x-proto-enum: fraud.common.v1.Severity
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      description: google.rpc.Status as JSON. code is the gRPC status code.
+      properties:
+        code: {type: integer, format: int32, description: 'gRPC status code, for example 3 for INVALID_ARGUMENT'}
+        message: {type: string}
+        details: {type: array, items: {type: object, additionalProperties: true, description: 'Typed detail with an @type field, for example google.rpc.ErrorInfo or google.rpc.BadRequest'}}

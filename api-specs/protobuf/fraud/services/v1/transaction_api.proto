@@ -1,0 +1,83 @@
+syntax = "proto3";
+
+package fraud.services.v1;
+
+import "fraud/common/v1/common.proto";
+import "fraud/events/v1/decision_events.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.shieldpay.fraud.services.v1";
+
+// External-facing services, exposed as REST by the API gateway (gRPC-JSON transcoding).
+// Routes: configs/gateway/routes.yaml. Authorisation: docs/05-apis/auth.md.
+// JSON names are the standard proto3 lowerCamelCase; 64-bit integers are JSON strings.
+
+service TransactionIngestionService {
+  // Submit a transaction and receive the fraud decision synchronously.
+  rpc SubmitTransaction(SubmitTransactionRequest) returns (SubmitTransactionResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/transactions"
+      body: "*"
+    };
+  }
+}
+
+// Raw VPAs as sent by the client; they are hashed on receipt and never stored in clear.
+message UpiPayload {
+  string payer_vpa = 1; // [PII]
+  string payee_vpa = 2; // [PII]
+  bool is_collect_request = 3;
+}
+
+message SubmitTransactionRequest {
+  string channel_reference = 1; // required; unique per client; idempotency key
+  // Exactly one of the two. Network token preferred; PAN only from clients assessed for PCI DSS.
+  // The PAN is hashed and discarded in memory; never stored or logged. Final rule on Day 10.
+  oneof card {
+    string network_token = 2; // [PCI]
+    string pan = 3; // [PCI]
+  }
+  fraud.common.v1.Money amount = 4; // required
+  fraud.common.v1.Channel channel = 5; // required
+  fraud.common.v1.EntryMode entry_mode = 6;
+  fraud.common.v1.MerchantRef merchant = 7; // required
+  google.protobuf.Timestamp transaction_time = 8; // required
+  string market = 9; // ISO 3166-1 alpha-2; required
+  bool is_card_on_file = 10;
+  string device_fingerprint_id = 11; // opaque id from the fingerprint provider
+  string ip_address = 12; // [PII] of the end user's device
+  optional UpiPayload upi = 13;
+}
+
+message SubmitTransactionResponse {
+  string transaction_id = 1;
+  fraud.common.v1.DecisionAction action = 2;
+  string step_up_method = 3; // OTP, BIOMETRIC or CHALLENGE_QUESTION when action is step-up
+  optional int32 risk_score = 4; // only for clients holding scope risk:read
+  google.protobuf.Timestamp decided_at = 5;
+  bool idempotent_replay = 6; // true when this is the stored result of an earlier identical submission
+}
+
+service DecisionQueryService {
+  // Risk score inquiry. Explanation is returned only to clients holding scope risk:explain.
+  rpc GetRiskScore(GetRiskScoreRequest) returns (GetRiskScoreResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/transactions/{transaction_id}/risk-score"
+    };
+  }
+}
+
+message GetRiskScoreRequest {
+  string transaction_id = 1;
+  bool include_explanation = 2; // query parameter
+}
+
+message GetRiskScoreResponse {
+  string transaction_id = 1;
+  int32 risk_score = 2;
+  fraud.common.v1.DecisionAction action = 3;
+  google.protobuf.Timestamp decided_at = 4;
+  optional fraud.events.v1.RiskDecision explanation = 5;
+}

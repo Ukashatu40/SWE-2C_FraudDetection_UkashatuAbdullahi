@@ -1,0 +1,91 @@
+syntax = "proto3";
+
+package fraud.services.v1;
+
+import "fraud/common/v1/common.proto";
+import "fraud/events/v1/reference_events.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.shieldpay.fraud.services.v1";
+
+// Internal data services. Not exposed through the API gateway.
+
+service CustomerProfileService {
+  // Unknown card: returns NOT_FOUND; the caller uses a default profile.
+  rpc GetProfile(GetProfileRequest) returns (GetProfileResponse);
+  // Partial update with optimistic concurrency.
+  rpc UpdateProfile(UpdateProfileRequest) returns (UpdateProfileResponse);
+}
+
+message GetProfileRequest {
+  string card_number_hash = 1; // [PSEUDONYM]
+}
+
+message GetProfileResponse {
+  fraud.common.v1.ProfileSummary profile = 1;
+  int64 profile_version = 2;
+}
+
+message UpdateProfileRequest {
+  string customer_hash = 1; // [PSEUDONYM]
+  int64 expected_version = 2; // ABORTED when the stored version differs
+  fraud.common.v1.ProfileSummary profile = 3;
+  google.protobuf.FieldMask update_mask = 4; // fields of profile to apply
+}
+
+message UpdateProfileResponse {
+  int64 profile_version = 1;
+}
+
+service FeatureStoreService {
+  rpc GetFeatures(GetFeaturesRequest) returns (GetFeaturesResponse);
+}
+
+message GetFeaturesRequest {
+  string card_number_hash = 1; // [PSEUDONYM]
+  string customer_hash = 2; // [PSEUDONYM]
+  string device_fingerprint_hash = 3; // [PSEUDONYM]
+  repeated string feature_names = 4; // empty means the default set of the consumer
+  string consumer = 5; // calling service, for example rule-engine
+  string transaction_id = 6;
+  // When true, windowed counters are updated idempotently per transaction_id before reading
+  // (read-your-writes for velocity rules). Which caller sets this is decided on Days 7 and 8.
+  bool record_transaction = 7;
+}
+
+message FeatureValue {
+  oneof value {
+    double double_value = 1;
+    int64 int_value = 2;
+    string string_value = 3;
+    bool bool_value = 4;
+  }
+  google.protobuf.Timestamp computed_at = 5;
+}
+
+message GetFeaturesResponse {
+  map<string, FeatureValue> features = 1;
+  repeated string missing = 2;
+  google.protobuf.Timestamp as_of = 3;
+  bool defaults_used = 4; // true when population defaults replaced personalised values
+}
+
+// Cache bootstrap and rebuild for services that hold reference data in memory.
+// Steady-state changes arrive on fraud.reference.updates.
+service ReferenceDataService {
+  rpc GetSnapshot(GetSnapshotRequest) returns (stream GetSnapshotResponse);
+}
+
+message GetSnapshotRequest {
+  string list_id = 1;
+  int64 min_version = 2;
+}
+
+message GetSnapshotResponse {
+  string list_id = 1;
+  int64 version = 2;
+  repeated fraud.events.v1.ReferenceEntry entries = 3;
+  bool last_chunk = 4;
+}

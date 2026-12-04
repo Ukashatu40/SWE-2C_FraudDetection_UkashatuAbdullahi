@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Run every Day 4 contract check from the repository root.
-# Needs: pip install grpcio-tools protobuf pyyaml ; buf is optional (brew install bufbuild/buf/buf).
+# Run every contract check (Days 4 and 5) from the repository root.
+# Needs: pip install grpcio-tools protobuf pyyaml googleapis-common-protos jsonschema openapi-spec-validator
+# buf is optional (brew install bufbuild/buf/buf).
 set -euo pipefail
 PROTO=api-specs/protobuf
 DESC=$(mktemp -t events.XXXXXX.desc)
@@ -13,7 +14,7 @@ fi
 
 echo "== protoc compile =="
 python -m grpc_tools.protoc -I "$PROTO" --include_imports --descriptor_set_out="$DESC" \
-  $PROTO/fraud/common/v1/*.proto $PROTO/fraud/events/v1/*.proto && echo "protoc OK"
+  $PROTO/fraud/*/v1/*.proto && echo "protoc OK"
 
 echo "== topology sizing and config checks =="
 python samples/kafka-sizing/kafka_sizing.py configs/kafka/topics.yaml configs/kafka/schema-compatibility.yaml | tail -2
@@ -21,6 +22,12 @@ python samples/kafka-sizing/kafka_sizing.py configs/kafka/topics.yaml configs/ka
 echo "== schema to topic cross-check =="
 python samples/event-contracts/check_schemas.py "$DESC" configs/kafka/topics.yaml
 
+echo "== gRPC contracts, deadlines and gateway routes =="
+python samples/api-contracts/check_grpc_contracts.py "$DESC" configs/grpc/service-policies.yaml configs/gateway/routes.yaml
+
+echo "== OpenAPI against routes, policies and protos =="
+python -W ignore samples/api-contracts/check_openapi.py "$DESC" api-specs/openapi/fraud-api.v1.yaml configs/gateway/routes.yaml configs/grpc/service-policies.yaml
+
 echo "== round trip and decision checks =="
 python samples/event-contracts/event_roundtrip.py | tail -2
-echo "ALL DAY 4 CHECKS PASSED"
+echo "ALL CONTRACT CHECKS PASSED"
