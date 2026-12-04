@@ -67,12 +67,12 @@ flowchart TB
   RMC --> GW
   GW --- REDISB
 
-  GW -->|"REST POST /api/v1/transactions"| TI
-  GW -->|"REST GET /api/v1/transactions/{id}/risk-score"| RS
-  GW -->|"REST /api/v1/rules"| RE
-  GW -->|"REST /api/v1/cases"| CM
-  GW -->|"REST GET /api/v1/dashboard/metrics"| AN
-  GW -->|"REST regulatory queries"| AU
+  GW -->|"TransactionIngestionService.SubmitTransaction"| TI
+  GW -->|"DecisionQueryService.GetRiskScore"| RS
+  GW -->|"RuleManagementService.ListRules, CreateRule"| RE
+  GW -->|"CaseService.ListCases, DecideCase"| CM
+  GW -->|"DashboardService.GetDashboardMetrics"| AN
+  GW -->|"audit query service, designed Day 6"| AU
 
   TI -->|"CustomerProfileService.GetProfile"| CP
   TI -->|"RiskScoringService.ComputeScore"| RS
@@ -80,6 +80,10 @@ flowchart TB
   RS -->|"AnomalyDetectionService.Score"| AD
   RS -->|"GraphAnalysisService.AnalyseRelationships"| GA
   RE -->|"FeatureStoreService.GetFeatures"| FS
+  CM ---|"CustomerProfileService.UpdateProfile"| CP
+  TI ---|"ReferenceDataService.GetSnapshot"| RD
+  RE ---|"ReferenceDataService.GetSnapshot"| RD
+  RS ---|"ReferenceDataService.GetSnapshot"| RD
   AD -->|"FeatureStoreService.GetFeatures"| FS
 
   TI -->|"HTTPS device-risk lookup"| TPE
@@ -107,6 +111,7 @@ flowchart TB
   TI -.->|"publishes fraud.transactions.raw, fraud.transactions.enriched"| KAFKA
   RE -.->|"publishes fraud.rules.evaluations"| KAFKA
   AD -.->|"publishes fraud.ml.scores"| KAFKA
+  GA -.->|"publishes fraud.graph.signals"| KAFKA
   RS -.->|"publishes fraud.decisions, fraud.alerts"| KAFKA
   CP -.->|"publishes fraud.profiles.updates"| KAFKA
   RD -.->|"publishes fraud.reference.updates"| KAFKA
@@ -120,10 +125,10 @@ flowchart TB
   KAFKA -.->|"fraud.transactions.enriched, fraud.profiles.updates"| FS
   KAFKA -.->|"fraud.decisions, fraud.cases.events"| CP
   KAFKA -.->|"fraud.reference.updates"| RS
-  KAFKA -.->|"fraud.alerts"| CM
+  KAFKA -.->|"fraud.alerts, fraud.notifications.status"| CM
   KAFKA -.->|"fraud.notifications"| NT
   KAFKA -.->|"fraud.audit.events"| AU
-  KAFKA -.->|"fraud.decisions, fraud.rules.evaluations, fraud.ml.scores, fraud.cases.events"| AN
+  KAFKA -.->|"fraud.decisions, fraud.rules.evaluations, fraud.ml.scores, fraud.graph.signals, fraud.cases.events"| AN
 
   MESH -.-|"sidecar on every service"| SVC
   OBS -.-|"metrics, logs, traces"| SVC

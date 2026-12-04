@@ -19,7 +19,7 @@ flowchart TB
 
   subgraph API["API handlers"]
     SG["RiskScoringGrpcService<br/>RiskScoringService.ComputeScore"]
-    SC["RiskScoreController<br/>REST GET /api/v1/transactions/{id}/risk-score"]
+    SC["DecisionQueryGrpcService<br/>GetRiskScore"]
   end
 
   subgraph DOM["Domain service layer"]

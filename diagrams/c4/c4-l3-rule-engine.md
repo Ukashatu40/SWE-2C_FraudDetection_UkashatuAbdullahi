@@ -17,7 +17,7 @@ flowchart TB
 
   subgraph API["API handlers"]
     EG["RuleEvaluationGrpcService<br/>RuleEngineService.Evaluate"]
-    RM["RuleManagementController<br/>REST /api/v1/rules"]
+    RM["RuleManagementGrpcService<br/>ListRules, CreateRule"]
   end
 
   subgraph DOM["Domain service layer"]

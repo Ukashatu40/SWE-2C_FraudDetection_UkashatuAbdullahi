@@ -18,7 +18,7 @@ flowchart TB
   DB[("PostgreSQL")]:::store
 
   subgraph API["API handlers"]
-    TC["TransactionController<br/>REST POST /api/v1/transactions"]
+    TC["TransactionGrpcService<br/>SubmitTransaction, called by the gateway"]
     CA["Channel adapters<br/>POS, e-commerce, mobile wallet, ATM, UPI"]
   end
 
