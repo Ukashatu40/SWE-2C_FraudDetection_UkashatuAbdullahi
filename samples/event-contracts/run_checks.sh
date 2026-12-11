@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Run every contract check (Days 4 and 5) from the repository root.
+# Run every contract check (Days 4 to 6) from the repository root.
 # Needs: pip install grpcio-tools protobuf pyyaml googleapis-common-protos jsonschema openapi-spec-validator
-# buf is optional (brew install bufbuild/buf/buf).
+# buf is optional (brew install bufbuild/buf/buf). The Mermaid check needs: npm install --no-save mermaid jsdom
 set -euo pipefail
 PROTO=api-specs/protobuf
 DESC=$(mktemp -t events.XXXXXX.desc)
@@ -22,6 +22,9 @@ python samples/kafka-sizing/kafka_sizing.py configs/kafka/topics.yaml configs/ka
 echo "== schema to topic cross-check =="
 python samples/event-contracts/check_schemas.py "$DESC" configs/kafka/topics.yaml
 
+echo "== event model against topics and schemas =="
+python samples/event-model/check_event_model.py configs/events/event-model.yaml configs/kafka/topics.yaml "$DESC"
+
 echo "== gRPC contracts, deadlines and gateway routes =="
 python samples/api-contracts/check_grpc_contracts.py "$DESC" configs/grpc/service-policies.yaml configs/gateway/routes.yaml
 
@@ -30,4 +33,11 @@ python -W ignore samples/api-contracts/check_openapi.py "$DESC" api-specs/openap
 
 echo "== round trip and decision checks =="
 python samples/event-contracts/event_roundtrip.py | tail -2
+
+if [ -d node_modules/mermaid ] && command -v node >/dev/null 2>&1; then
+  echo "== Mermaid syntax of every diagram =="
+  node samples/event-model/check_mermaid.mjs diagrams
+else
+  echo "== Mermaid check skipped (npm install --no-save mermaid jsdom to enable) =="
+fi
 echo "ALL CONTRACT CHECKS PASSED"

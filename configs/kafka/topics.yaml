@@ -71,6 +71,12 @@ topics:
           t_proc_ms: 2,
           concurrency: 1,
         }
+      - {
+          service: analytics,
+          group: analytics.geo-heatmap,
+          t_proc_ms: 0.5,
+          concurrency: 1,
+        }
 
   - name: fraud.decisions
     record: RiskDecision
@@ -109,6 +115,12 @@ topics:
           service: case-management,
           group: case-management.case-creator,
           t_proc_ms: 20,
+          concurrency: 1,
+        }
+      - {
+          service: analytics,
+          group: analytics.rule-attribution,
+          t_proc_ms: 0.5,
           concurrency: 1,
         }
 
@@ -155,13 +167,7 @@ topics:
     fraction_of_tx: 1.0
     size_kb: 2.0
     producers: [graph-analysis]
-    consumers:
-      - {
-          service: analytics,
-          group: analytics.graph-views,
-          t_proc_ms: 0.5,
-          concurrency: 1,
-        }
+    consumers: [] # replay and offline analysis only; the signals are embedded in each decision
 
   - name: fraud.cases.events
     record: CaseEvent
@@ -191,6 +197,18 @@ topics:
           t_proc_ms: 0.5,
           concurrency: 1,
         }
+      - {
+          service: analytics,
+          group: analytics.rule-attribution,
+          t_proc_ms: 0.5,
+          concurrency: 1,
+        }
+      - {
+          service: analytics,
+          group: analytics.model-labels,
+          t_proc_ms: 0.5,
+          concurrency: 1,
+        }
 
   - name: fraud.notifications
     record: NotificationRequest
@@ -200,7 +218,7 @@ topics:
     cleanup_policy: delete
     fraction_of_tx: 0.03 # ASSUMED
     size_kb: 1.0
-    producers: [case-management]
+    producers: [risk-scoring, case-management]
     consumers:
       - {
           service: notification,

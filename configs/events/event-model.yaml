@@ -1,0 +1,1632 @@
+# Event model (Day 6): the single source of truth for the event-driven architecture [PDF p.31].
+# Events, commands, aggregates, policies, read models and external systems.
+# Checked by samples/event-model/check_event_model.py against the topics, the protobuf schemas and the service list.
+# Diagrams and the catalogue are generated from this file by samples/event-model/generate_event_docs.py.
+#
+# Event keys: name, aggregate, command, stage, kafka (topic), enum ("Message.field=VALUE" checked in protobuf),
+#   audit (AuditEventType), ext (external systems), saga (consumed by a saga step), terminal (informational),
+#   service (override when several services publish the same event: a list, or "any").
+# An event must be consumed by a policy, a read model, a saga, the audit chain, or be marked terminal.
+
+version: 1
+
+services:
+  [
+    transaction-ingestion,
+    rule-engine,
+    anomaly-detection,
+    graph-analysis,
+    risk-scoring,
+    feature-store,
+    customer-profile,
+    reference-data,
+    case-management,
+    notification,
+    audit-compliance,
+    analytics,
+    api-gateway,
+  ]
+
+roles:
+  [
+    acquirer-client,
+    issuer-core-system,
+    fraud-analyst,
+    rule-analyst,
+    rule-manager,
+    risk-director,
+    dashboard-viewer,
+    compliance-auditor,
+    platform-sre,
+    ml-engineer,
+    reference-data-steward,
+  ]
+
+other_triggers: [scheduler, system]
+
+external_systems:
+  [
+    card-network,
+    core-banking,
+    mobile-app,
+    third-party-enrichment,
+    regulatory-reporting,
+    legacy-monolith,
+    chargeback-systems,
+    issuer-card-system,
+    messaging-providers,
+  ]
+
+required_audit_types: [
+    FRAUD_DECISION,
+    RULE_CHANGE,
+    MODEL_DEPLOYMENT,
+    THRESHOLD_CHANGE,
+    CARDHOLDER_DATA_ACCESS,
+    CONFIGURATION_CHANGE,
+  ] # p.26
+
+aggregates:
+  Transaction: transaction-ingestion
+  LegacyBridge: transaction-ingestion
+  RuleEvaluation: rule-engine
+  Rule: rule-engine
+  ModelScoring: anomaly-detection
+  Model: anomaly-detection
+  FraudGraph: graph-analysis
+  FeatureSet: feature-store
+  RiskDecision: risk-scoring
+  ThresholdProfile: risk-scoring
+  StepUpChallenge: risk-scoring
+  CustomerProfile: customer-profile
+  ReferenceList: reference-data
+  FraudCase: case-management
+  CardAction: case-management
+  Chargeback: case-management
+  FraudInvestigationSaga: case-management
+  CardBlockingSaga: case-management
+  Notification: notification
+  AuditChain: audit-compliance
+  RegulatoryReport: audit-compliance
+  DataSubject: audit-compliance
+  ModelPerformanceReport: analytics
+  ApiClient: api-gateway
+
+read_models:
+  - {
+      id: RM-FRAUD-STATS,
+      name: Real-time fraud statistics,
+      owner: analytics,
+      refresh: continuous,
+      fed_by: [risk_decision_made],
+    }
+  - {
+      id: RM-GEO-HEATMAP,
+      name: Geographic heat map,
+      owner: analytics,
+      refresh: every minute,
+      fed_by: [risk_decision_made, transaction_enriched],
+    }
+  - {
+      id: RM-RULE-EFFECTIVENESS,
+      name: Rule effectiveness,
+      owner: analytics,
+      refresh: continuous,
+      fed_by:
+        [
+          rule_evaluated,
+          fraud_alert_raised,
+          case_resolved,
+          chargeback_outcome_received,
+        ],
+    }
+  - {
+      id: RM-MODEL-PERFORMANCE,
+      name: Model performance,
+      owner: analytics,
+      refresh: daily,
+      fed_by:
+        [
+          ml_scored,
+          challenger_scored,
+          case_resolved,
+          chargeback_outcome_received,
+          model_performance_computed,
+          challenger_evaluation_completed,
+        ],
+    }
+  - {
+      id: RM-CASE-BACKLOG,
+      name: Case management backlog,
+      owner: analytics,
+      refresh: continuous,
+      fed_by:
+        [
+          case_created,
+          case_assigned,
+          case_escalated,
+          case_resolved,
+          case_reopened,
+        ],
+    }
+  - {
+      id: RM-CASE-TIMELINE,
+      name: Case investigation timeline,
+      owner: case-management,
+      refresh: continuous,
+      fed_by:
+        [
+          fraud_alert_raised,
+          case_created,
+          case_assigned,
+          case_investigation_started,
+          case_escalated,
+          case_resolved,
+          account_status_retrieved,
+          card_frozen,
+          card_unfrozen,
+          card_blocked,
+          notification_sent,
+          notification_delivered,
+          notification_failed,
+        ],
+    }
+
+commands:
+  # ingestion
+  - {
+      name: SubmitTransaction,
+      aggregate: Transaction,
+      trigger: { actor: acquirer-client },
+    }
+  - {
+      name: EnrichTransaction,
+      aggregate: Transaction,
+      trigger: { system: transaction-ingestion },
+    }
+  - {
+      name: ReturnDecision,
+      aggregate: Transaction,
+      trigger: { system: transaction-ingestion },
+    }
+  - {
+      name: ForwardToLegacy,
+      aggregate: LegacyBridge,
+      trigger: { policy: [PO-LEGACY-PARALLEL] },
+    }
+  - {
+      name: CompareWithLegacyDecision,
+      aggregate: LegacyBridge,
+      trigger: { external: legacy-monolith },
+    }
+  # detection
+  - {
+      name: EvaluateRules,
+      aggregate: RuleEvaluation,
+      trigger: { system: risk-scoring },
+    }
+  - {
+      name: EvaluateShadowRules,
+      aggregate: RuleEvaluation,
+      trigger: { policy: [PO-SHADOW] },
+    }
+  - {
+      name: ScoreTransaction,
+      aggregate: ModelScoring,
+      trigger: { system: risk-scoring },
+    }
+  - {
+      name: ScoreWithChallenger,
+      aggregate: ModelScoring,
+      trigger: { system: risk-scoring },
+    }
+  - {
+      name: UpdateGraph,
+      aggregate: FraudGraph,
+      trigger: { policy: [PO-GRAPH-UPDATE] },
+    }
+  - {
+      name: AnalyseRelationships,
+      aggregate: FraudGraph,
+      trigger: { system: risk-scoring },
+    }
+  - {
+      name: RefreshCommunityScores,
+      aggregate: FraudGraph,
+      trigger: { scheduler: nightly },
+    }
+  - {
+      name: ApplyFraudLabel,
+      aggregate: FraudGraph,
+      trigger: { policy: [PO-GRAPH-LABEL, PO-GRAPH-LABEL-CB] },
+    }
+  - {
+      name: UpdateRealtimeFeatures,
+      aggregate: FeatureSet,
+      trigger: { policy: [PO-FEATURES] },
+    }
+  - {
+      name: RefreshProfileFeatures,
+      aggregate: FeatureSet,
+      trigger: { policy: [PO-FEATURE-PROFILE] },
+    }
+  - {
+      name: LoadBatchFeatures,
+      aggregate: FeatureSet,
+      trigger: { scheduler: midnight },
+    }
+  # decision
+  - {
+      name: ComputeScore,
+      aggregate: RiskDecision,
+      trigger: { system: transaction-ingestion },
+    }
+  - {
+      name: RaiseFraudAlert,
+      aggregate: RiskDecision,
+      trigger: { policy: [PO-ALERT-RAISE] },
+    }
+  - {
+      name: RequestDecisionNotice,
+      aggregate: RiskDecision,
+      trigger: { policy: [PO-DECLINE-NOTICE, PO-STEPUP-FAIL-NOTICE] },
+    }
+  - {
+      name: ExplainDecision,
+      aggregate: RiskDecision,
+      trigger: { actor: fraud-analyst },
+    }
+  - {
+      name: ChangeThresholdProfile,
+      aggregate: ThresholdProfile,
+      trigger: { actor: risk-director },
+    }
+  # step-up
+  - {
+      name: RequestStepUp,
+      aggregate: StepUpChallenge,
+      trigger: { policy: [PO-STEPUP] },
+    }
+  - {
+      name: RecordStepUpResult,
+      aggregate: StepUpChallenge,
+      trigger: { external: mobile-app },
+    }
+  - {
+      name: ExpireStepUp,
+      aggregate: StepUpChallenge,
+      trigger: { scheduler: per challenge },
+    }
+  # cases
+  - {
+      name: CreateCase,
+      aggregate: FraudCase,
+      trigger: { saga: FraudInvestigationSaga },
+    }
+  - {
+      name: AssignCase,
+      aggregate: FraudCase,
+      trigger: { saga: FraudInvestigationSaga },
+    }
+  - {
+      name: StartInvestigation,
+      aggregate: FraudCase,
+      trigger: { actor: fraud-analyst },
+    }
+  - {
+      name: CheckAccountStatus,
+      aggregate: FraudCase,
+      trigger: { actor: fraud-analyst },
+    }
+  - {
+      name: CheckCaseSla,
+      aggregate: FraudCase,
+      trigger: { scheduler: every minute },
+    }
+  - {
+      name: EscalateCase,
+      aggregate: FraudCase,
+      trigger: { policy: [PO-ESCALATE] },
+    }
+  - {
+      name: ResolveCase,
+      aggregate: FraudCase,
+      trigger: { actor: fraud-analyst },
+    }
+  - {
+      name: ReopenCase,
+      aggregate: FraudCase,
+      trigger: { actor: fraud-analyst },
+    }
+  - {
+      name: RequestCaseNotice,
+      aggregate: FraudCase,
+      trigger: { saga: FraudInvestigationSaga },
+    }
+  - {
+      name: RecordCommunication,
+      aggregate: FraudCase,
+      trigger: { policy: [PO-COMMS-HISTORY] },
+    }
+  # card actions
+  - {
+      name: RequestCardFreeze,
+      aggregate: CardAction,
+      trigger: { saga: FraudInvestigationSaga },
+    }
+  - {
+      name: RequestCardUnfreeze,
+      aggregate: CardAction,
+      trigger: { saga: FraudInvestigationSaga },
+    }
+  - {
+      name: RequestCardBlock,
+      aggregate: CardAction,
+      trigger: { saga: CardBlockingSaga },
+    }
+  - {
+      name: RequestCardReplacement,
+      aggregate: CardAction,
+      trigger: { saga: CardBlockingSaga },
+    }
+  - {
+      name: RecordCardActionResult,
+      aggregate: CardAction,
+      trigger: { external: issuer-card-system },
+    }
+  # chargebacks
+  - {
+      name: InitiateChargeback,
+      aggregate: Chargeback,
+      trigger: { saga: FraudInvestigationSaga },
+    }
+  - {
+      name: RecordChargebackOutcome,
+      aggregate: Chargeback,
+      trigger: { external: chargeback-systems },
+    }
+  # saga lifecycle
+  - {
+      name: StartInvestigationSaga,
+      aggregate: FraudInvestigationSaga,
+      trigger: { policy: [PO-ALERT-TO-SAGA] },
+    }
+  - {
+      name: FinishInvestigationSaga,
+      aggregate: FraudInvestigationSaga,
+      trigger: { system: case-management },
+    }
+  - {
+      name: CompensateInvestigationSaga,
+      aggregate: FraudInvestigationSaga,
+      trigger: { system: case-management },
+    }
+  - {
+      name: StartCardBlockingSaga,
+      aggregate: CardBlockingSaga,
+      trigger: { saga: FraudInvestigationSaga },
+    }
+  - {
+      name: FinishCardBlockingSaga,
+      aggregate: CardBlockingSaga,
+      trigger: { system: case-management },
+    }
+  - {
+      name: CompensateCardBlockingSaga,
+      aggregate: CardBlockingSaga,
+      trigger: { system: case-management },
+    }
+  # notification
+  - {
+      name: SendNotification,
+      aggregate: Notification,
+      trigger: { policy: [PO-NOTIFY-DECISION, PO-NOTIFY-CASE] },
+    }
+  - {
+      name: ResolveContactPoint,
+      aggregate: Notification,
+      trigger: { system: notification },
+    }
+  - {
+      name: RecordDeliveryReceipt,
+      aggregate: Notification,
+      trigger: { external: messaging-providers },
+    }
+  - {
+      name: RecordDeliveryFailure,
+      aggregate: Notification,
+      trigger: { external: messaging-providers },
+    }
+  - {
+      name: ExpireNotification,
+      aggregate: Notification,
+      trigger: { scheduler: per notification },
+    }
+  # profile
+  - {
+      name: UpdateCustomerProfile,
+      aggregate: CustomerProfile,
+      trigger: { policy: [PO-PROFILE-DECISION, PO-PROFILE-CASE] },
+    }
+  - {
+      name: RegisterDevice,
+      aggregate: CustomerProfile,
+      trigger: { policy: [PO-DEVICE] },
+    }
+  - {
+      name: CorrectCustomerProfile,
+      aggregate: CustomerProfile,
+      trigger: { system: case-management },
+    }
+  # reference data
+  - {
+      name: PublishReferenceUpdate,
+      aggregate: ReferenceList,
+      trigger: { actor: reference-data-steward, policy: [PO-WATCHLIST] },
+    }
+  - {
+      name: AddWatchlistEntry,
+      aggregate: ReferenceList,
+      trigger: { external: card-network },
+    }
+  - {
+      name: RefreshReferenceCacheIngestion,
+      service: transaction-ingestion,
+      silent: true,
+      trigger: { policy: [PO-REF-INGESTION] },
+    }
+  - {
+      name: RefreshReferenceCacheRules,
+      service: rule-engine,
+      silent: true,
+      trigger: { policy: [PO-REF-RULES] },
+    }
+  - {
+      name: RefreshReferenceCacheRisk,
+      service: risk-scoring,
+      silent: true,
+      trigger: { policy: [PO-REF-RISK] },
+    }
+  # rule lifecycle
+  - { name: CreateRule, aggregate: Rule, trigger: { actor: rule-analyst } }
+  - {
+      name: SubmitRuleForReview,
+      aggregate: Rule,
+      trigger: { actor: rule-analyst },
+    }
+  - { name: ReviewRule, aggregate: Rule, trigger: { actor: rule-manager } }
+  - { name: ApproveRule, aggregate: Rule, trigger: { actor: risk-director } }
+  - { name: ActivateRule, aggregate: Rule, trigger: { policy: [PO-ACTIVATE] } }
+  - { name: DeprecateRule, aggregate: Rule, trigger: { actor: rule-manager } }
+  - { name: RetireRule, aggregate: Rule, trigger: { scheduler: expiry date } }
+  - { name: RollbackRule, aggregate: Rule, trigger: { actor: risk-director } }
+  - { name: SimulateRule, aggregate: Rule, trigger: { actor: rule-analyst } }
+  # model lifecycle
+  - { name: DetectDataDrift, aggregate: Model, trigger: { scheduler: hourly } }
+  - {
+      name: DetectPredictionDrift,
+      aggregate: Model,
+      trigger: { scheduler: hourly },
+    }
+  - {
+      name: TriggerRetraining,
+      aggregate: Model,
+      trigger: { policy: [PO-DRIFT-RETRAIN], scheduler: every 90 days },
+    }
+  - { name: RegisterModel, aggregate: Model, trigger: { actor: ml-engineer } }
+  - {
+      name: ValidateModel,
+      aggregate: Model,
+      trigger: { policy: [PO-VALIDATE] },
+    }
+  - {
+      name: DeployChallenger,
+      aggregate: Model,
+      trigger: { policy: [PO-CHALLENGER] },
+    }
+  - {
+      name: ApproveModelPromotion,
+      aggregate: Model,
+      trigger: { actor: risk-director },
+    }
+  - {
+      name: PromoteModelToCanary,
+      aggregate: Model,
+      trigger: { policy: [PO-PROMOTE-CANARY] },
+    }
+  - {
+      name: PromoteModelToChampion,
+      aggregate: Model,
+      trigger: { policy: [PO-PROMOTE-CHAMPION] },
+    }
+  - { name: RollbackModel, aggregate: Model, trigger: { actor: risk-director } }
+  - {
+      name: ComputeModelPerformance,
+      aggregate: ModelPerformanceReport,
+      trigger: { scheduler: daily },
+    }
+  - {
+      name: EvaluateChallenger,
+      aggregate: ModelPerformanceReport,
+      trigger: { scheduler: after 7 days },
+    }
+  # audit and compliance
+  - {
+      name: AppendAuditEntry,
+      aggregate: AuditChain,
+      trigger: { policy: [PO-AUDIT-APPEND] },
+    }
+  - {
+      name: VerifyAuditChain,
+      aggregate: AuditChain,
+      trigger: { scheduler: hourly },
+    }
+  - {
+      name: DetectAuditGap,
+      aggregate: AuditChain,
+      trigger: { system: audit-compliance },
+    }
+  - {
+      name: RaiseAuditIntegrityAlert,
+      aggregate: AuditChain,
+      trigger: { policy: [PO-AUDIT-GAP] },
+    }
+  - {
+      name: GenerateRegulatoryReport,
+      aggregate: RegulatoryReport,
+      trigger: { scheduler: reporting calendar },
+    }
+  - {
+      name: SubmitRegulatoryReport,
+      aggregate: RegulatoryReport,
+      trigger: { actor: compliance-auditor },
+    }
+  - {
+      name: ReceiveErasureRequest,
+      aggregate: DataSubject,
+      trigger: { actor: compliance-auditor },
+    }
+  - {
+      name: ExpireRetention,
+      aggregate: DataSubject,
+      trigger: { scheduler: daily },
+    }
+  - {
+      name: PseudonymiseSubject,
+      aggregate: DataSubject,
+      trigger: { policy: [PO-RETENTION, PO-ERASURE] },
+    }
+  # security
+  - {
+      name: AuthenticateClient,
+      aggregate: ApiClient,
+      trigger: { actor: acquirer-client },
+    }
+  - {
+      name: AuthoriseRequest,
+      aggregate: ApiClient,
+      trigger: { system: api-gateway },
+    }
+  - { name: LimitRate, aggregate: ApiClient, trigger: { system: api-gateway } }
+  - {
+      name: TightenRateLimits,
+      aggregate: ApiClient,
+      trigger: { system: alert automation on fraud rate above 5% },
+    }
+
+events:
+  # ---- ingestion ----
+  - {
+      name: transaction_received,
+      aggregate: Transaction,
+      command: SubmitTransaction,
+      stage: ingestion,
+      kafka: fraud.transactions.raw,
+      ext: [card-network],
+    }
+  - {
+      name: transaction_rejected,
+      aggregate: Transaction,
+      command: SubmitTransaction,
+      stage: ingestion,
+      terminal: "invalid input returned to the client",
+    }
+  - {
+      name: duplicate_submission_replayed,
+      aggregate: Transaction,
+      command: SubmitTransaction,
+      stage: ingestion,
+      terminal: "stored decision returned",
+    }
+  - {
+      name: transaction_enriched,
+      aggregate: Transaction,
+      command: EnrichTransaction,
+      stage: ingestion,
+      kafka: fraud.transactions.enriched,
+      ext: [third-party-enrichment],
+    }
+  - {
+      name: enrichment_degraded,
+      aggregate: Transaction,
+      command: EnrichTransaction,
+      stage: ingestion,
+      terminal: "counted in metrics and flagged on the decision",
+    }
+  - {
+      name: transaction_decision_returned,
+      aggregate: Transaction,
+      command: ReturnDecision,
+      stage: ingestion,
+      terminal: "response sent to the channel",
+    }
+  - {
+      name: legacy_transaction_forwarded,
+      aggregate: LegacyBridge,
+      command: ForwardToLegacy,
+      stage: ingestion,
+      ext: [legacy-monolith],
+      terminal: "parallel run during migration",
+    }
+  - {
+      name: legacy_decision_compared,
+      aggregate: LegacyBridge,
+      command: CompareWithLegacyDecision,
+      stage: ingestion,
+      ext: [legacy-monolith],
+      terminal: "mismatch metric for the migration",
+    }
+  # ---- detection ----
+  - {
+      name: rule_evaluated,
+      aggregate: RuleEvaluation,
+      command: EvaluateRules,
+      stage: detection,
+      kafka: fraud.rules.evaluations,
+    }
+  - {
+      name: rule_shadow_evaluated,
+      aggregate: RuleEvaluation,
+      command: EvaluateShadowRules,
+      stage: detection,
+      kafka: fraud.rules.evaluations,
+      terminal: "shadow results are compared in simulation reports",
+    }
+  - {
+      name: ml_scored,
+      aggregate: ModelScoring,
+      command: ScoreTransaction,
+      stage: detection,
+      kafka: fraud.ml.scores,
+    }
+  - {
+      name: challenger_scored,
+      aggregate: ModelScoring,
+      command: ScoreWithChallenger,
+      stage: detection,
+      kafka: fraud.ml.scores,
+      enum: ["ModelScore.role=MODEL_ROLE_CHALLENGER"],
+    }
+  - {
+      name: graph_updated,
+      aggregate: FraudGraph,
+      command: UpdateGraph,
+      stage: detection,
+      terminal: "graph state change",
+    }
+  - {
+      name: graph_signals_computed,
+      aggregate: FraudGraph,
+      command: AnalyseRelationships,
+      stage: detection,
+      kafka: fraud.graph.signals,
+      terminal: "signals are embedded in the decision; the topic is kept for replay and offline analysis",
+    }
+  - {
+      name: community_scores_refreshed,
+      aggregate: FraudGraph,
+      command: RefreshCommunityScores,
+      stage: detection,
+      terminal: "nightly deep analytics on the read replica",
+    }
+  - {
+      name: fraud_label_applied,
+      aggregate: FraudGraph,
+      command: ApplyFraudLabel,
+      stage: detection,
+      terminal: "label stored on graph nodes",
+    }
+  - {
+      name: realtime_features_updated,
+      aggregate: FeatureSet,
+      command: UpdateRealtimeFeatures,
+      stage: detection,
+      terminal: "online store write",
+    }
+  - {
+      name: profile_features_refreshed,
+      aggregate: FeatureSet,
+      command: RefreshProfileFeatures,
+      stage: detection,
+      terminal: "online store write",
+    }
+  - {
+      name: batch_features_loaded,
+      aggregate: FeatureSet,
+      command: LoadBatchFeatures,
+      stage: detection,
+      terminal: "midnight sync to the online store",
+    }
+  # ---- decision ----
+  - {
+      name: risk_decision_made,
+      aggregate: RiskDecision,
+      command: ComputeScore,
+      stage: decision,
+      kafka: fraud.decisions,
+      audit: FRAUD_DECISION,
+    }
+  - {
+      name: decision_degraded,
+      aggregate: RiskDecision,
+      command: ComputeScore,
+      stage: decision,
+      terminal: "counted and alerted (decision_degraded_total)",
+    }
+  - {
+      name: fraud_alert_raised,
+      aggregate: RiskDecision,
+      command: RaiseFraudAlert,
+      stage: decision,
+      kafka: fraud.alerts,
+    }
+  - {
+      name: decision_notice_requested,
+      aggregate: RiskDecision,
+      command: RequestDecisionNotice,
+      stage: decision,
+      kafka: fraud.notifications,
+      enum: ["NotificationRequest.reason=NOTIFICATION_REASON_DECLINE_ALERT"],
+    }
+  - {
+      name: risk_explanation_accessed,
+      aggregate: RiskDecision,
+      command: ExplainDecision,
+      stage: decision,
+      audit: CARDHOLDER_DATA_ACCESS,
+    }
+  - {
+      name: threshold_profile_changed,
+      aggregate: ThresholdProfile,
+      command: ChangeThresholdProfile,
+      stage: decision,
+      audit: THRESHOLD_CHANGE,
+    }
+  # ---- step-up ----
+  - {
+      name: step_up_requested,
+      aggregate: StepUpChallenge,
+      command: RequestStepUp,
+      stage: stepup,
+      ext: [mobile-app],
+      terminal: "challenge issued through the channel",
+    }
+  - {
+      name: step_up_succeeded,
+      aggregate: StepUpChallenge,
+      command: RecordStepUpResult,
+      stage: stepup,
+      ext: [mobile-app],
+      terminal: "transaction proceeds at the issuer",
+    }
+  - {
+      name: step_up_failed,
+      aggregate: StepUpChallenge,
+      command: RecordStepUpResult,
+      stage: stepup,
+      ext: [mobile-app],
+    }
+  - {
+      name: step_up_timed_out,
+      aggregate: StepUpChallenge,
+      command: ExpireStepUp,
+      stage: stepup,
+    }
+  # ---- cases ----
+  - {
+      name: case_created,
+      aggregate: FraudCase,
+      command: CreateCase,
+      stage: case,
+      kafka: fraud.cases.events,
+      enum: ["CaseEvent.event_type=CASE_EVENT_TYPE_CREATED"],
+      saga: FraudInvestigationSaga,
+    }
+  - {
+      name: case_assigned,
+      aggregate: FraudCase,
+      command: AssignCase,
+      stage: case,
+      kafka: fraud.cases.events,
+      enum: ["CaseEvent.event_type=CASE_EVENT_TYPE_ASSIGNED"],
+      saga: FraudInvestigationSaga,
+    }
+  - {
+      name: case_investigation_started,
+      aggregate: FraudCase,
+      command: StartInvestigation,
+      stage: case,
+      kafka: fraud.cases.events,
+      enum: ["CaseEvent.event_type=CASE_EVENT_TYPE_INVESTIGATION_STARTED"],
+    }
+  - {
+      name: account_status_retrieved,
+      aggregate: FraudCase,
+      command: CheckAccountStatus,
+      stage: case,
+      ext: [core-banking],
+    }
+  - {
+      name: case_sla_breached,
+      aggregate: FraudCase,
+      command: CheckCaseSla,
+      stage: case,
+    }
+  - {
+      name: case_escalated,
+      aggregate: FraudCase,
+      command: EscalateCase,
+      stage: case,
+      kafka: fraud.cases.events,
+      enum: ["CaseEvent.event_type=CASE_EVENT_TYPE_ESCALATED"],
+    }
+  - {
+      name: case_resolved,
+      aggregate: FraudCase,
+      command: ResolveCase,
+      stage: case,
+      kafka: fraud.cases.events,
+      enum: ["CaseEvent.event_type=CASE_EVENT_TYPE_RESOLVED"],
+      audit: CASE_ACTION,
+      saga: FraudInvestigationSaga,
+    }
+  - {
+      name: case_reopened,
+      aggregate: FraudCase,
+      command: ReopenCase,
+      stage: case,
+      kafka: fraud.cases.events,
+      enum: ["CaseEvent.event_type=CASE_EVENT_TYPE_REOPENED"],
+    }
+  - {
+      name: case_notice_requested,
+      aggregate: FraudCase,
+      command: RequestCaseNotice,
+      stage: case,
+      kafka: fraud.notifications,
+      enum: ["NotificationRequest.reason=NOTIFICATION_REASON_CASE_UPDATE"],
+    }
+  - {
+      name: communication_recorded,
+      aggregate: FraudCase,
+      command: RecordCommunication,
+      stage: case,
+      terminal: "entry added to the case timeline",
+    }
+  # ---- card actions ----
+  - {
+      name: card_freeze_requested,
+      aggregate: CardAction,
+      command: RequestCardFreeze,
+      stage: card,
+      kafka: fraud.cases.events,
+      ext: [issuer-card-system],
+      enum:
+        [
+          "CaseEvent.event_type=CASE_EVENT_TYPE_CARD_ACTION_REQUESTED",
+          "CaseEvent.card_action=CARD_ACTION_TYPE_FREEZE",
+        ],
+      saga: FraudInvestigationSaga,
+    }
+  - {
+      name: card_frozen,
+      aggregate: CardAction,
+      command: RecordCardActionResult,
+      stage: card,
+      kafka: fraud.cases.events,
+      ext: [issuer-card-system],
+      enum:
+        [
+          "CaseEvent.event_type=CASE_EVENT_TYPE_CARD_ACTION_COMPLETED",
+          "CaseEvent.card_action=CARD_ACTION_TYPE_FREEZE",
+        ],
+      audit: CASE_ACTION,
+      saga: FraudInvestigationSaga,
+    }
+  - {
+      name: card_freeze_failed,
+      aggregate: CardAction,
+      command: RecordCardActionResult,
+      stage: card,
+      ext: [issuer-card-system],
+      saga: FraudInvestigationSaga,
+    }
+  - {
+      name: card_unfreeze_requested,
+      aggregate: CardAction,
+      command: RequestCardUnfreeze,
+      stage: card,
+      kafka: fraud.cases.events,
+      ext: [issuer-card-system],
+      enum:
+        [
+          "CaseEvent.event_type=CASE_EVENT_TYPE_CARD_ACTION_REQUESTED",
+          "CaseEvent.card_action=CARD_ACTION_TYPE_UNFREEZE",
+        ],
+      saga: FraudInvestigationSaga,
+    }
+  - {
+      name: card_unfrozen,
+      aggregate: CardAction,
+      command: RecordCardActionResult,
+      stage: card,
+      kafka: fraud.cases.events,
+      ext: [issuer-card-system],
+      enum:
+        [
+          "CaseEvent.event_type=CASE_EVENT_TYPE_CARD_ACTION_COMPLETED",
+          "CaseEvent.card_action=CARD_ACTION_TYPE_UNFREEZE",
+        ],
+      audit: CASE_ACTION,
+      saga: FraudInvestigationSaga,
+    }
+  - {
+      name: card_block_requested,
+      aggregate: CardAction,
+      command: RequestCardBlock,
+      stage: card,
+      kafka: fraud.cases.events,
+      ext: [issuer-card-system],
+      enum:
+        [
+          "CaseEvent.event_type=CASE_EVENT_TYPE_CARD_ACTION_REQUESTED",
+          "CaseEvent.card_action=CARD_ACTION_TYPE_BLOCK",
+        ],
+      saga: CardBlockingSaga,
+    }
+  - {
+      name: card_blocked,
+      aggregate: CardAction,
+      command: RecordCardActionResult,
+      stage: card,
+      kafka: fraud.cases.events,
+      ext: [issuer-card-system],
+      enum:
+        [
+          "CaseEvent.event_type=CASE_EVENT_TYPE_CARD_ACTION_COMPLETED",
+          "CaseEvent.card_action=CARD_ACTION_TYPE_BLOCK",
+        ],
+      audit: CASE_ACTION,
+      saga: CardBlockingSaga,
+    }
+  - {
+      name: card_replacement_requested,
+      aggregate: CardAction,
+      command: RequestCardReplacement,
+      stage: card,
+      kafka: fraud.cases.events,
+      ext: [issuer-card-system],
+      enum:
+        [
+          "CaseEvent.event_type=CASE_EVENT_TYPE_CARD_ACTION_REQUESTED",
+          "CaseEvent.card_action=CARD_ACTION_TYPE_REISSUE",
+        ],
+      saga: CardBlockingSaga,
+    }
+  - {
+      name: card_replacement_issued,
+      aggregate: CardAction,
+      command: RecordCardActionResult,
+      stage: card,
+      kafka: fraud.cases.events,
+      ext: [issuer-card-system],
+      enum:
+        [
+          "CaseEvent.event_type=CASE_EVENT_TYPE_CARD_ACTION_COMPLETED",
+          "CaseEvent.card_action=CARD_ACTION_TYPE_REISSUE",
+        ],
+      audit: CASE_ACTION,
+      saga: CardBlockingSaga,
+    }
+  # ---- chargebacks ----
+  - {
+      name: chargeback_initiated,
+      aggregate: Chargeback,
+      command: InitiateChargeback,
+      stage: chargeback,
+      kafka: fraud.cases.events,
+      ext: [chargeback-systems],
+      enum: ["CaseEvent.event_type=CASE_EVENT_TYPE_CHARGEBACK_INITIATED"],
+      audit: CASE_ACTION,
+      saga: FraudInvestigationSaga,
+    }
+  - {
+      name: chargeback_outcome_received,
+      aggregate: Chargeback,
+      command: RecordChargebackOutcome,
+      stage: chargeback,
+      kafka: fraud.cases.events,
+      ext: [chargeback-systems],
+      enum:
+        ["CaseEvent.event_type=CASE_EVENT_TYPE_CHARGEBACK_OUTCOME_RECEIVED"],
+    }
+  # ---- sagas ----
+  - {
+      name: investigation_saga_started,
+      aggregate: FraudInvestigationSaga,
+      command: StartInvestigationSaga,
+      stage: saga,
+      terminal: "saga state",
+    }
+  - {
+      name: investigation_saga_completed,
+      aggregate: FraudInvestigationSaga,
+      command: FinishInvestigationSaga,
+      stage: saga,
+      terminal: "saga state",
+    }
+  - {
+      name: investigation_saga_compensated,
+      aggregate: FraudInvestigationSaga,
+      command: CompensateInvestigationSaga,
+      stage: saga,
+      terminal: "saga state",
+      audit: CASE_ACTION,
+    }
+  - {
+      name: card_blocking_saga_started,
+      aggregate: CardBlockingSaga,
+      command: StartCardBlockingSaga,
+      stage: saga,
+      terminal: "saga state",
+    }
+  - {
+      name: card_blocking_saga_completed,
+      aggregate: CardBlockingSaga,
+      command: FinishCardBlockingSaga,
+      stage: saga,
+      terminal: "saga state",
+    }
+  - {
+      name: card_blocking_saga_compensated,
+      aggregate: CardBlockingSaga,
+      command: CompensateCardBlockingSaga,
+      stage: saga,
+      terminal: "saga state",
+      audit: CASE_ACTION,
+    }
+  # ---- notification ----
+  - {
+      name: contact_point_resolved,
+      aggregate: Notification,
+      command: ResolveContactPoint,
+      stage: notification,
+      terminal: "contact resolved from the profile, never published",
+    }
+  - {
+      name: notification_sent,
+      aggregate: Notification,
+      command: SendNotification,
+      stage: notification,
+      kafka: fraud.notifications.status,
+      ext: [messaging-providers, mobile-app],
+      enum: ["NotificationStatus.status=DELIVERY_STATUS_SENT"],
+    }
+  - {
+      name: notification_delivered,
+      aggregate: Notification,
+      command: RecordDeliveryReceipt,
+      stage: notification,
+      kafka: fraud.notifications.status,
+      ext: [messaging-providers],
+      enum: ["NotificationStatus.status=DELIVERY_STATUS_DELIVERED"],
+    }
+  - {
+      name: notification_failed,
+      aggregate: Notification,
+      command: RecordDeliveryFailure,
+      stage: notification,
+      kafka: fraud.notifications.status,
+      ext: [messaging-providers],
+      enum: ["NotificationStatus.status=DELIVERY_STATUS_FAILED"],
+    }
+  - {
+      name: notification_expired,
+      aggregate: Notification,
+      command: ExpireNotification,
+      stage: notification,
+      kafka: fraud.notifications.status,
+      enum: ["NotificationStatus.status=DELIVERY_STATUS_EXPIRED"],
+      terminal: "undelivered past its expiry",
+    }
+  # ---- profile ----
+  - {
+      name: customer_profile_updated,
+      aggregate: CustomerProfile,
+      command: UpdateCustomerProfile,
+      stage: profile,
+      kafka: fraud.profiles.updates,
+    }
+  - {
+      name: device_registered,
+      aggregate: CustomerProfile,
+      command: RegisterDevice,
+      stage: profile,
+      terminal: "device inventory change",
+    }
+  - {
+      name: customer_profile_corrected,
+      aggregate: CustomerProfile,
+      command: CorrectCustomerProfile,
+      stage: profile,
+      audit: ADMIN_ACTION,
+    }
+  # ---- reference data ----
+  - {
+      name: reference_data_updated,
+      aggregate: ReferenceList,
+      command: PublishReferenceUpdate,
+      stage: reference,
+      kafka: fraud.reference.updates,
+      audit: CONFIGURATION_CHANGE,
+    }
+  - {
+      name: watchlist_entry_added,
+      aggregate: ReferenceList,
+      command: AddWatchlistEntry,
+      stage: reference,
+      ext: [card-network],
+    }
+  # ---- rule lifecycle ----
+  - {
+      name: rule_drafted,
+      aggregate: Rule,
+      command: CreateRule,
+      stage: rules,
+      audit: RULE_CHANGE,
+    }
+  - {
+      name: rule_submitted_for_review,
+      aggregate: Rule,
+      command: SubmitRuleForReview,
+      stage: rules,
+      audit: RULE_CHANGE,
+    }
+  - {
+      name: rule_review_passed,
+      aggregate: Rule,
+      command: ReviewRule,
+      stage: rules,
+      audit: RULE_CHANGE,
+    }
+  - {
+      name: rule_approved,
+      aggregate: Rule,
+      command: ApproveRule,
+      stage: rules,
+      audit: RULE_CHANGE,
+    }
+  - {
+      name: rule_activated,
+      aggregate: Rule,
+      command: ActivateRule,
+      stage: rules,
+      audit: RULE_CHANGE,
+    }
+  - {
+      name: rule_deprecated,
+      aggregate: Rule,
+      command: DeprecateRule,
+      stage: rules,
+      audit: RULE_CHANGE,
+    }
+  - {
+      name: rule_retired,
+      aggregate: Rule,
+      command: RetireRule,
+      stage: rules,
+      audit: RULE_CHANGE,
+    }
+  - {
+      name: rule_rolled_back,
+      aggregate: Rule,
+      command: RollbackRule,
+      stage: rules,
+      audit: RULE_CHANGE,
+    }
+  - {
+      name: rule_simulation_completed,
+      aggregate: Rule,
+      command: SimulateRule,
+      stage: rules,
+      terminal: "30-day backtest report for the author",
+    }
+  # ---- model lifecycle ----
+  - {
+      name: data_drift_detected,
+      aggregate: Model,
+      command: DetectDataDrift,
+      stage: models,
+    }
+  - {
+      name: prediction_drift_detected,
+      aggregate: Model,
+      command: DetectPredictionDrift,
+      stage: models,
+      terminal: "alert P3 [PDF p.15]",
+    }
+  - {
+      name: retraining_triggered,
+      aggregate: Model,
+      command: TriggerRetraining,
+      stage: models,
+      terminal: "starts the offline training pipeline",
+    }
+  - {
+      name: model_registered,
+      aggregate: Model,
+      command: RegisterModel,
+      stage: models,
+    }
+  - {
+      name: model_validated,
+      aggregate: Model,
+      command: ValidateModel,
+      stage: models,
+    }
+  - {
+      name: challenger_deployed,
+      aggregate: Model,
+      command: DeployChallenger,
+      stage: models,
+      audit: MODEL_DEPLOYMENT,
+    }
+  - {
+      name: model_promotion_approved,
+      aggregate: Model,
+      command: ApproveModelPromotion,
+      stage: models,
+      audit: MODEL_DEPLOYMENT,
+    }
+  - {
+      name: model_promoted_to_canary,
+      aggregate: Model,
+      command: PromoteModelToCanary,
+      stage: models,
+      audit: MODEL_DEPLOYMENT,
+    }
+  - {
+      name: model_promoted_to_champion,
+      aggregate: Model,
+      command: PromoteModelToChampion,
+      stage: models,
+      audit: MODEL_DEPLOYMENT,
+    }
+  - {
+      name: model_rolled_back,
+      aggregate: Model,
+      command: RollbackModel,
+      stage: models,
+      audit: MODEL_DEPLOYMENT,
+    }
+  - {
+      name: model_performance_computed,
+      aggregate: ModelPerformanceReport,
+      command: ComputeModelPerformance,
+      stage: models,
+    }
+  - {
+      name: challenger_evaluation_completed,
+      aggregate: ModelPerformanceReport,
+      command: EvaluateChallenger,
+      stage: models,
+    }
+  # ---- audit and compliance ----
+  - {
+      name: audit_event_recorded,
+      aggregate: AuditChain,
+      command: AppendAuditEntry,
+      stage: audit,
+      kafka: fraud.audit.events,
+      service: any,
+    }
+  - {
+      name: audit_entry_appended,
+      aggregate: AuditChain,
+      command: AppendAuditEntry,
+      stage: audit,
+      terminal: "chain state",
+    }
+  - {
+      name: audit_gap_detected,
+      aggregate: AuditChain,
+      command: DetectAuditGap,
+      stage: audit,
+    }
+  - {
+      name: audit_integrity_alert_raised,
+      aggregate: AuditChain,
+      command: RaiseAuditIntegrityAlert,
+      stage: audit,
+      terminal: "P2 alert",
+    }
+  - {
+      name: audit_chain_verified,
+      aggregate: AuditChain,
+      command: VerifyAuditChain,
+      stage: audit,
+      terminal: "verification result for regulators",
+    }
+  - {
+      name: regulatory_report_generated,
+      aggregate: RegulatoryReport,
+      command: GenerateRegulatoryReport,
+      stage: audit,
+      terminal: "awaits approval",
+    }
+  - {
+      name: regulatory_report_submitted,
+      aggregate: RegulatoryReport,
+      command: SubmitRegulatoryReport,
+      stage: audit,
+      ext: [regulatory-reporting],
+      audit: ADMIN_ACTION,
+    }
+  - {
+      name: erasure_request_received,
+      aggregate: DataSubject,
+      command: ReceiveErasureRequest,
+      stage: audit,
+    }
+  - {
+      name: retention_period_expired,
+      aggregate: DataSubject,
+      command: ExpireRetention,
+      stage: audit,
+    }
+  - {
+      name: subject_pseudonymised,
+      aggregate: DataSubject,
+      command: PseudonymiseSubject,
+      stage: audit,
+      audit: ADMIN_ACTION,
+    }
+  # ---- security ----
+  - {
+      name: client_authentication_failed,
+      aggregate: ApiClient,
+      command: AuthenticateClient,
+      stage: security,
+      terminal: "security log, alert rules on Day 12",
+    }
+  - {
+      name: access_denied,
+      aggregate: ApiClient,
+      command: AuthoriseRequest,
+      stage: security,
+      terminal: "security log, alert rules on Day 12",
+    }
+  - {
+      name: rate_limit_exceeded,
+      aggregate: ApiClient,
+      command: LimitRate,
+      stage: security,
+      terminal: "security log, alert rules on Day 12",
+    }
+  - {
+      name: adaptive_rate_limit_tightened,
+      aggregate: ApiClient,
+      command: TightenRateLimits,
+      stage: security,
+      audit: CONFIGURATION_CHANGE,
+    }
+
+policies:
+  - {
+      id: PO-LEGACY-PARALLEL,
+      when: [transaction_received],
+      then: ForwardToLegacy,
+      note: "during migration, shadow the legacy monolith",
+    }
+  - {
+      id: PO-SHADOW,
+      when: [transaction_enriched],
+      then: EvaluateShadowRules,
+      note: "rules in shadow mode",
+    }
+  - {
+      id: PO-GRAPH-UPDATE,
+      when: [transaction_enriched],
+      then: UpdateGraph,
+      note: "graph is updated asynchronously, 1-5 s staleness [PDF p.12]",
+    }
+  - {
+      id: PO-FEATURES,
+      when: [transaction_enriched],
+      then: UpdateRealtimeFeatures,
+      note: "real-time feature tier",
+    }
+  - {
+      id: PO-ALERT-RAISE,
+      when: [risk_decision_made],
+      then: RaiseFraudAlert,
+      note: "when action is manual review or decline",
+    }
+  - {
+      id: PO-DECLINE-NOTICE,
+      when: [risk_decision_made],
+      then: RequestDecisionNotice,
+      note: "when action is auto-decline, alert the cardholder [PDF p.12]",
+    }
+  - {
+      id: PO-STEPUP,
+      when: [risk_decision_made],
+      then: RequestStepUp,
+      note: "when action is step-up",
+    }
+  - {
+      id: PO-STEPUP-FAIL-NOTICE,
+      when: [step_up_failed, step_up_timed_out],
+      then: RequestDecisionNotice,
+      note: "failed challenge ends in a decline notice",
+    }
+  - {
+      id: PO-ALERT-TO-SAGA,
+      when: [fraud_alert_raised],
+      then: StartInvestigationSaga,
+      note: "alert starts the Fraud Investigation Saga",
+    }
+  - {
+      id: PO-PROFILE-DECISION,
+      when: [risk_decision_made],
+      then: UpdateCustomerProfile,
+      note: "incremental profile update",
+    }
+  - {
+      id: PO-DEVICE,
+      when: [risk_decision_made],
+      then: RegisterDevice,
+      note: "device seen on an approved decision joins the inventory",
+    }
+  - {
+      id: PO-PROFILE-CASE,
+      when: [case_resolved],
+      then: UpdateCustomerProfile,
+      note: "fraud outcomes update the profile",
+    }
+  - {
+      id: PO-GRAPH-LABEL,
+      when: [case_resolved],
+      then: ApplyFraudLabel,
+      note: "confirmed fraud marks graph nodes",
+    }
+  - {
+      id: PO-GRAPH-LABEL-CB,
+      when: [chargeback_outcome_received],
+      then: ApplyFraudLabel,
+      note: "late labels from chargebacks, 30-90 days",
+    }
+  - {
+      id: PO-NOTIFY-DECISION,
+      when: [decision_notice_requested],
+      then: SendNotification,
+      note: "notification conforms to the risk scoring schema [PDF p.5]",
+    }
+  - {
+      id: PO-NOTIFY-CASE,
+      when: [case_notice_requested],
+      then: SendNotification,
+      note: "case and card action notices",
+    }
+  - {
+      id: PO-COMMS-HISTORY,
+      when: [notification_sent, notification_delivered, notification_failed],
+      then: RecordCommunication,
+      note: "customer communication history on the case timeline [PDF p.4]",
+    }
+  - {
+      id: PO-FEATURE-PROFILE,
+      when: [customer_profile_updated],
+      then: RefreshProfileFeatures,
+      note: "profile changes feed the feature store, one-way dependency",
+    }
+  - {
+      id: PO-ESCALATE,
+      when: [case_sla_breached],
+      then: EscalateCase,
+      note: "manual review SLA is 4 hours [PDF p.12]",
+    }
+  - {
+      id: PO-WATCHLIST,
+      when: [watchlist_entry_added],
+      then: PublishReferenceUpdate,
+      note: "a new watchlist entry becomes a reference update for all consumers",
+    }
+  - {
+      id: PO-REF-INGESTION,
+      when: [reference_data_updated],
+      then: RefreshReferenceCacheIngestion,
+      note: "broadcast consumer",
+    }
+  - {
+      id: PO-REF-RULES,
+      when: [reference_data_updated],
+      then: RefreshReferenceCacheRules,
+      note: "broadcast consumer",
+    }
+  - {
+      id: PO-REF-RISK,
+      when: [reference_data_updated],
+      then: RefreshReferenceCacheRisk,
+      note: "broadcast consumer",
+    }
+  - {
+      id: PO-ACTIVATE,
+      when: [rule_approved],
+      then: ActivateRule,
+      note: "activation at the effective date as an atomic rule set swap [PDF p.17]",
+    }
+  - {
+      id: PO-DRIFT-RETRAIN,
+      when: [data_drift_detected],
+      then: TriggerRetraining,
+      note: "PSI above 0.25 [PDF p.33]",
+    }
+  - {
+      id: PO-VALIDATE,
+      when: [model_registered],
+      then: ValidateModel,
+      note: "holdout validation",
+    }
+  - {
+      id: PO-CHALLENGER,
+      when: [model_validated],
+      then: DeployChallenger,
+      note: "shadow for at least 7 days [PDF p.33]",
+    }
+  - {
+      id: PO-PROMOTE-CANARY,
+      when: [model_promotion_approved],
+      then: PromoteModelToCanary,
+      note: "5% canary [PDF p.33]; human approval is the governance gate",
+    }
+  - {
+      id: PO-PROMOTE-CHAMPION,
+      when: [model_promoted_to_canary],
+      then: PromoteModelToChampion,
+      note: "after the canary window with no regression",
+    }
+  - {
+      id: PO-AUDIT-APPEND,
+      when: [audit_event_recorded],
+      then: AppendAuditEntry,
+      note: "chain order assigned by the audit store",
+    }
+  - {
+      id: PO-AUDIT-GAP,
+      when: [audit_gap_detected],
+      then: RaiseAuditIntegrityAlert,
+      note: "missing event or broken chain",
+    }
+  - {
+      id: PO-RETENTION,
+      when: [retention_period_expired],
+      then: PseudonymiseSubject,
+      note: "pseudonymise after the retention period",
+    }
+  - {
+      id: PO-ERASURE,
+      when: [erasure_request_received],
+      then: PseudonymiseSubject,
+      note: "right to erasure, subject to the legal retention period by jurisdiction",
+    }

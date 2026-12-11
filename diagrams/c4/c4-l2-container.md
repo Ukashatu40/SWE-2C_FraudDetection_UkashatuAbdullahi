@@ -112,7 +112,7 @@ flowchart TB
   RE -.->|"publishes fraud.rules.evaluations"| KAFKA
   AD -.->|"publishes fraud.ml.scores"| KAFKA
   GA -.->|"publishes fraud.graph.signals"| KAFKA
-  RS -.->|"publishes fraud.decisions, fraud.alerts"| KAFKA
+  RS -.->|"publishes fraud.decisions, fraud.alerts, fraud.notifications"| KAFKA
   CP -.->|"publishes fraud.profiles.updates"| KAFKA
   RD -.->|"publishes fraud.reference.updates"| KAFKA
   CM -.->|"publishes fraud.cases.events, fraud.notifications"| KAFKA
@@ -128,7 +128,7 @@ flowchart TB
   KAFKA -.->|"fraud.alerts, fraud.notifications.status"| CM
   KAFKA -.->|"fraud.notifications"| NT
   KAFKA -.->|"fraud.audit.events"| AU
-  KAFKA -.->|"fraud.decisions, fraud.rules.evaluations, fraud.ml.scores, fraud.graph.signals, fraud.cases.events"| AN
+  KAFKA -.->|"fraud.decisions, fraud.transactions.enriched, fraud.alerts, fraud.rules.evaluations, fraud.ml.scores, fraud.cases.events"| AN
 
   MESH -.-|"sidecar on every service"| SVC
   OBS -.-|"metrics, logs, traces"| SVC
