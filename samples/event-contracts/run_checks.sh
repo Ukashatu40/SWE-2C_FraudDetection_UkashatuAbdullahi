@@ -28,6 +28,9 @@ python samples/event-model/check_event_model.py configs/events/event-model.yaml 
 echo "== sagas against the event model and policies =="
 python samples/event-model/check_sagas.py configs/events/event-model.yaml configs/events/sagas.yaml configs/grpc/service-policies.yaml
 
+echo "== CQRS read models and consistency register =="
+python samples/event-model/check_read_models.py configs/events/event-model.yaml configs/kafka/topics.yaml configs/events/read-models.yaml
+
 echo "== gRPC contracts, deadlines and gateway routes =="
 python samples/api-contracts/check_grpc_contracts.py "$DESC" configs/grpc/service-policies.yaml configs/gateway/routes.yaml
 
