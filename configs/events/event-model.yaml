@@ -87,6 +87,7 @@ aggregates:
   CardBlockingSaga: case-management
   Notification: notification
   AuditChain: audit-compliance
+  AuditMaintenance: audit-compliance
   RegulatoryReport: audit-compliance
   DataSubject: audit-compliance
   ModelPerformanceReport: analytics
@@ -606,7 +607,7 @@ commands:
   - {
       name: PseudonymiseSubject,
       aggregate: DataSubject,
-      trigger: { policy: [PO-RETENTION, PO-ERASURE] },
+      trigger: { policy: [PO-RETENTION, PO-ERASURE-CLEARED]},
     }
   # security
   - {
@@ -629,6 +630,12 @@ commands:
   - {name: AbortInvestigation, aggregate: FraudInvestigationSaga, trigger: {actor: fraud-analyst}}
   - {name: FlagInvestigationSagaForAttention, aggregate: FraudInvestigationSaga, trigger: {system: case-management}}
   - {name: FlagCardBlockingSagaForAttention, aggregate: CardBlockingSaga, trigger: {system: case-management}}
+  - {name: QueryAudit, aggregate: AuditChain, trigger: {actor: compliance-auditor}}
+  - {name: RequestAuditMaintenance, aggregate: AuditMaintenance, trigger: {actor: platform-sre}}
+  - {name: ApproveAuditMaintenance, aggregate: AuditMaintenance, trigger: {actor: compliance-auditor}}
+  - {name: ExecuteAuditMaintenance, aggregate: AuditMaintenance, trigger: {policy: [PO-AUDIT-MAINT-EXECUTE]}}
+  - {name: ExpireAuditMaintenance, aggregate: AuditMaintenance, trigger: {scheduler: approval expiry}}
+  - {name: AssessErasureRequest, aggregate: DataSubject, trigger: {policy: [PO-ERASURE]}}
 
 events:
   # ---- ingestion ----
@@ -1459,6 +1466,13 @@ events:
   - {name: investigation_aborted, aggregate: FraudInvestigationSaga, command: AbortInvestigation, stage: saga, audit: CASE_ACTION, saga: FraudInvestigationSaga}
   - {name: investigation_saga_needs_attention, aggregate: FraudInvestigationSaga, command: FlagInvestigationSagaForAttention, stage: saga, terminal: "operations alert, P1 when a customer is locked out or a fraud card is still active, otherwise P2"}
   - {name: card_blocking_saga_needs_attention, aggregate: CardBlockingSaga, command: FlagCardBlockingSagaForAttention, stage: saga, terminal: "operations alert, P1 when the confirmed-fraud card is still active, otherwise P2", saga: FraudInvestigationSaga}
+  - {name: audit_queried, aggregate: AuditChain, command: QueryAudit, stage: audit, audit: CARDHOLDER_DATA_ACCESS}
+  - {name: audit_maintenance_requested, aggregate: AuditMaintenance, command: RequestAuditMaintenance, stage: audit, audit: CONFIGURATION_CHANGE}
+  - {name: audit_maintenance_approved, aggregate: AuditMaintenance, command: ApproveAuditMaintenance, stage: audit, audit: CONFIGURATION_CHANGE}
+  - {name: audit_maintenance_executed, aggregate: AuditMaintenance, command: ExecuteAuditMaintenance, stage: audit, audit: CONFIGURATION_CHANGE}
+  - {name: audit_maintenance_expired, aggregate: AuditMaintenance, command: ExpireAuditMaintenance, stage: audit, audit: CONFIGURATION_CHANGE}
+  - {name: erasure_request_deferred, aggregate: DataSubject, command: AssessErasureRequest, stage: audit, audit: ADMIN_ACTION}
+  - {name: erasure_request_cleared, aggregate: DataSubject, command: AssessErasureRequest, stage: audit, audit: ADMIN_ACTION}
 
 policies:
   - {
@@ -1653,9 +1667,6 @@ policies:
       then: PseudonymiseSubject,
       note: "pseudonymise after the retention period",
     }
-  - {
-      id: PO-ERASURE,
-      when: [erasure_request_received],
-      then: PseudonymiseSubject,
-      note: "right to erasure, subject to the legal retention period by jurisdiction",
-    }
+  - {id: PO-ERASURE, when: [erasure_request_received], then: AssessErasureRequest, note: "assess against the legal retention period; a deferred request is completed by PO-RETENTION at expiry"}
+  - {id: PO-ERASURE-CLEARED, when: [erasure_request_cleared], then: PseudonymiseSubject, note: "no retention duty remains, so the subject can be pseudonymised now"}
+  - {id: PO-AUDIT-MAINT-EXECUTE, when: [audit_maintenance_approved], then: ExecuteAuditMaintenance, note: "execution is automatic after the second approval, never a manual step"}

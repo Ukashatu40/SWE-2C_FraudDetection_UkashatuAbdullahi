@@ -6,10 +6,10 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 
 | Item | Count |
 |---|---:|
-| Domain events | 109 |
-| Commands | 98 |
-| Policies | 33 |
-| Aggregates | 24 |
+| Domain events | 116 |
+| Commands | 104 |
+| Policies | 35 |
+| Aggregates | 25 |
 | Read models | 6 |
 | Events published to Kafka | 35 |
 | External systems | 9 |
@@ -176,7 +176,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | model_performance_computed | ModelPerformanceReport | analytics | ComputeModelPerformance |  |  | RM-MODEL-PERFORMANCE |
 | challenger_evaluation_completed | ModelPerformanceReport | analytics | EvaluateChallenger |  |  | RM-MODEL-PERFORMANCE |
 
-### Audit and compliance (10)
+### Audit and compliance (17)
 
 | Event | Aggregate | Service | Command | Kafka topic | Audit type | Consumed by |
 |---|---|---|---|---|---|---|
@@ -190,6 +190,13 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | erasure_request_received | DataSubject | audit-compliance | ReceiveErasureRequest |  |  | PO-ERASURE |
 | retention_period_expired | DataSubject | audit-compliance | ExpireRetention |  |  | PO-RETENTION |
 | subject_pseudonymised | DataSubject | audit-compliance | PseudonymiseSubject |  | ADMIN_ACTION | audit chain |
+| audit_queried | AuditChain | audit-compliance | QueryAudit |  | CARDHOLDER_DATA_ACCESS | audit chain |
+| audit_maintenance_requested | AuditMaintenance | audit-compliance | RequestAuditMaintenance |  | CONFIGURATION_CHANGE | audit chain |
+| audit_maintenance_approved | AuditMaintenance | audit-compliance | ApproveAuditMaintenance |  | CONFIGURATION_CHANGE | PO-AUDIT-MAINT-EXECUTE; audit chain |
+| audit_maintenance_executed | AuditMaintenance | audit-compliance | ExecuteAuditMaintenance |  | CONFIGURATION_CHANGE | audit chain |
+| audit_maintenance_expired | AuditMaintenance | audit-compliance | ExpireAuditMaintenance |  | CONFIGURATION_CHANGE | audit chain |
+| erasure_request_deferred | DataSubject | audit-compliance | AssessErasureRequest |  | ADMIN_ACTION | audit chain |
+| erasure_request_cleared | DataSubject | audit-compliance | AssessErasureRequest |  | ADMIN_ACTION | PO-ERASURE-CLEARED; audit chain |
 
 ### API security (4)
 
@@ -293,7 +300,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | SubmitRegulatoryReport | RegulatoryReport | actor: compliance-auditor |
 | ReceiveErasureRequest | DataSubject | actor: compliance-auditor |
 | ExpireRetention | DataSubject | scheduler: daily |
-| PseudonymiseSubject | DataSubject | policy: PO-RETENTION, PO-ERASURE |
+| PseudonymiseSubject | DataSubject | policy: PO-RETENTION, PO-ERASURE-CLEARED |
 | AuthenticateClient | ApiClient | actor: acquirer-client |
 | AuthoriseRequest | ApiClient | system: api-gateway |
 | LimitRate | ApiClient | system: api-gateway |
@@ -302,6 +309,12 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | AbortInvestigation | FraudInvestigationSaga | actor: fraud-analyst |
 | FlagInvestigationSagaForAttention | FraudInvestigationSaga | system: case-management |
 | FlagCardBlockingSagaForAttention | CardBlockingSaga | system: case-management |
+| QueryAudit | AuditChain | actor: compliance-auditor |
+| RequestAuditMaintenance | AuditMaintenance | actor: platform-sre |
+| ApproveAuditMaintenance | AuditMaintenance | actor: compliance-auditor |
+| ExecuteAuditMaintenance | AuditMaintenance | policy: PO-AUDIT-MAINT-EXECUTE |
+| ExpireAuditMaintenance | AuditMaintenance | scheduler: approval expiry |
+| AssessErasureRequest | DataSubject | policy: PO-ERASURE |
 
 ## Policies (whenever event, then command)
 
@@ -339,7 +352,9 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | PO-AUDIT-APPEND | audit_event_recorded | AppendAuditEntry | chain order assigned by the audit store |
 | PO-AUDIT-GAP | audit_gap_detected | RaiseAuditIntegrityAlert | missing event or broken chain |
 | PO-RETENTION | retention_period_expired | PseudonymiseSubject | pseudonymise after the retention period |
-| PO-ERASURE | erasure_request_received | PseudonymiseSubject | right to erasure, subject to the legal retention period by jurisdiction |
+| PO-ERASURE | erasure_request_received | AssessErasureRequest | assess against the legal retention period; a deferred request is completed by PO-RETENTION at expiry |
+| PO-ERASURE-CLEARED | erasure_request_cleared | PseudonymiseSubject | no retention duty remains, so the subject can be pseudonymised now |
+| PO-AUDIT-MAINT-EXECUTE | audit_maintenance_approved | ExecuteAuditMaintenance | execution is automatic after the second approval, never a manual step |
 
 ## Aggregates
 
@@ -364,9 +379,10 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | FraudInvestigationSaga | case-management | 5 |
 | CardBlockingSaga | case-management | 4 |
 | Notification | notification | 5 |
-| AuditChain | audit-compliance | 5 |
+| AuditChain | audit-compliance | 6 |
+| AuditMaintenance | audit-compliance | 4 |
 | RegulatoryReport | audit-compliance | 2 |
-| DataSubject | audit-compliance | 3 |
+| DataSubject | audit-compliance | 5 |
 | ModelPerformanceReport | analytics | 2 |
 | ApiClient | api-gateway | 4 |
 
@@ -417,10 +433,10 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 
 | Audit type | Events |
 |---|---|
-| ADMIN_ACTION | customer_profile_corrected, regulatory_report_submitted, subject_pseudonymised |
-| CARDHOLDER_DATA_ACCESS | risk_explanation_accessed |
+| ADMIN_ACTION | customer_profile_corrected, regulatory_report_submitted, subject_pseudonymised, erasure_request_deferred, erasure_request_cleared |
+| CARDHOLDER_DATA_ACCESS | risk_explanation_accessed, audit_queried |
 | CASE_ACTION | case_resolved, card_frozen, card_unfrozen, card_blocked, card_replacement_issued, chargeback_initiated, investigation_saga_compensated, card_blocking_saga_compensated, investigation_aborted |
-| CONFIGURATION_CHANGE | reference_data_updated, adaptive_rate_limit_tightened |
+| CONFIGURATION_CHANGE | reference_data_updated, adaptive_rate_limit_tightened, audit_maintenance_requested, audit_maintenance_approved, audit_maintenance_executed, audit_maintenance_expired |
 | FRAUD_DECISION | risk_decision_made |
 | MODEL_DEPLOYMENT | challenger_deployed, model_promotion_approved, model_promoted_to_canary, model_promoted_to_champion, model_rolled_back |
 | RULE_CHANGE | rule_drafted, rule_submitted_for_review, rule_review_passed, rule_approved, rule_activated, rule_deprecated, rule_retired, rule_rolled_back |

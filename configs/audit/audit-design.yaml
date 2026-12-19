@@ -1,0 +1,383 @@
+# Audit and Compliance service design (Part C4, Wirecard) [PDF p.26]. Checked against the event model and the protobuf
+# descriptors by samples/audit/check_audit_design.py. Documents and diagrams: samples/audit/generate_audit_docs.py.
+# The chain and tamper detection are exercised by samples/audit/hash_chain_demo.py.
+# Values marked ASSUMED are design inputs, not measurements.
+
+version: 1
+
+requirements: # the five obligations of the brief, each answered by a section of this file
+  - {
+      id: A1,
+      text: "Write to an append-only store that cannot be modified or deleted by any application, administrator or database superuser",
+      answered_by: [storage, access],
+    }
+  - {
+      id: A2,
+      text: "Log every decision, rule change, model deployment, threshold change, cardholder data access and configuration change",
+      answered_by: [retention, entry],
+    }
+  - {
+      id: A3,
+      text: "Hash every entry and chain it to the previous one so tampering is detectable from the genesis block",
+      answered_by: [chain],
+    }
+  - {
+      id: A4,
+      text: "Regulatory query endpoints with hash chain validation",
+      answered_by: [queries, api],
+    }
+  - {
+      id: A5,
+      text: "Retention per RBI, PCI DSS and GDPR, handled by retaining the trail and pseudonymising identifiers after expiry",
+      answered_by: [retention, pseudonymisation],
+    }
+
+pdf_mandatory_fields:
+  [
+    event_type,
+    timestamp,
+    actor_id,
+    actor_role,
+    resource_type,
+    resource_id,
+    action,
+    before_state,
+    after_state,
+    justification,
+    trace_id,
+    hash,
+    previous_hash,
+  ]
+
+entry:
+  hash_algorithm: SHA-256
+  canonicalisation: "Canonical bytes of the entry (protobuf deterministic serialisation) without hash and previous_hash."
+  hash_rule: "hash = SHA-256(0x00 || canonical_entry || previous_hash)"
+  fields: # where each mandatory field lives in the protobuf schemas
+    - {
+        name: event_type,
+        message: AuditEvent,
+        field: event_type,
+        set_by: producer,
+      }
+    - {
+        name: timestamp,
+        message: EventHeader,
+        field: occurred_at,
+        set_by: producer,
+      }
+    - { name: actor_id, message: AuditEvent, field: actor_id, set_by: producer }
+    - {
+        name: actor_role,
+        message: AuditEvent,
+        field: actor_role,
+        set_by: producer,
+      }
+    - {
+        name: resource_type,
+        message: AuditEvent,
+        field: resource_type,
+        set_by: producer,
+      }
+    - {
+        name: resource_id,
+        message: AuditEvent,
+        field: resource_id,
+        set_by: producer,
+      }
+    - { name: action, message: AuditEvent, field: action, set_by: producer }
+    - {
+        name: before_state,
+        message: AuditEvent,
+        field: before_state,
+        set_by: producer,
+      }
+    - {
+        name: after_state,
+        message: AuditEvent,
+        field: after_state,
+        set_by: producer,
+      }
+    - {
+        name: justification,
+        message: AuditEvent,
+        field: justification,
+        set_by: producer,
+      }
+    - {
+        name: trace_id,
+        message: EventHeader,
+        field: trace_id,
+        set_by: producer,
+      }
+    - { name: hash, message: AuditEntry, field: hash, set_by: chain_builder }
+    - {
+        name: previous_hash,
+        message: AuditEntry,
+        field: previous_hash,
+        set_by: chain_builder,
+      }
+  store_fields: # additional fields only the chain builder can set
+    - { message: AuditEntry, field: sequence }
+    - { message: AuditEntry, field: segment_id }
+    - { message: AuditEntry, field: subject_ref }
+    - { message: AuditEntry, field: pii_ciphertext }
+    - { message: AuditEntry, field: pii_key_id }
+  decision_payload: "A fraud decision entry carries the complete inputs, all rule results, ML scores, graph signals and the final decision in after_state, so the decision can be reproduced and explained years later [PDF p.26]."
+
+chain:
+  segment: { max_entries: 100000, max_seconds: 60 }
+  merkle: "Each segment has a Merkle tree over its entry hashes (leaf = SHA-256(0x00 || entry_hash), node = SHA-256(0x01 || left || right)), so one entry can be proven with a path of about 17 hashes. Segment headers link to the root of the previous segment."
+  signing: "Each segment root is signed with ECDSA P-256 using a non-exportable key in an HSM-backed KMS. Only the chain builder identity may sign, and it cannot read or delete segments."
+  anchoring: "The daily root is also written to a second WORM bucket in a separate account (ASSUMED), so one compromised account cannot rewrite both."
+  genesis: "Sequence 0, previous_hash of 32 zero bytes, payload is the signed deployment manifest."
+  single_writer: "One active chain builder holds a lease. The chain head is stored with compare-and-set, so a second writer fails the write instead of forking the chain."
+  peak_entries_per_s: 3500 # ASSUMED: 3,000 decisions per second plus 500 other entries
+  hash_mb_per_s_per_core: 500 # ASSUMED SHA-256 throughput
+  verify_cores: 32 # ASSUMED size of a verification job
+
+storage:
+  record: "Segments in WORM object storage (compliance-mode object lock): the store of record. Nothing can delete or overwrite a segment before its retention ends, including the account administrator."
+  transport: "Kafka topic fraud.audit.events with infinite retention through tiered storage (Day 4) feeds the chain builder; it is a buffer, not the record."
+  index: "PostgreSQL index of entry metadata, rebuilt from the segments at any time. A superuser can change the index but not the record, and verification always checks the index against the segments."
+  object_lock: { mode: compliance, retention_days: 2555 }
+  tiers:
+    - {
+        name: hot,
+        from_day: 0,
+        to_day: 90,
+        holds: "segments and full index",
+        basis: "PCI DSS: the most recent 3 months immediately available",
+      }
+    - {
+        name: warm,
+        from_day: 90,
+        to_day: 365,
+        holds: "segments and a reduced index",
+        basis: "PCI DSS: 1 year of detailed trail",
+      }
+    - {
+        name: cold,
+        from_day: 365,
+        to_day: 2555,
+        holds: "archive-class segments and a summary index; restore in hours",
+        basis: "RBI: 7 years for transaction records",
+      }
+  dr: "Segments are replicated to the disaster recovery site. OPEN: the target must satisfy data localisation for payment data; the Singapore DR site in the brief may not."
+  residual_risks:
+    - {
+        risk: "Cloud account or organisation takeover",
+        mitigation: "Separate anchor account, MFA and break-glass procedure, object lock in compliance mode",
+        residual: "A takeover of both accounts can still destroy evidence; detection relies on anchors held elsewhere.",
+      }
+    - {
+        risk: "A compromised chain builder appends false entries",
+        mitigation: "mTLS between producers and the audit service, producers sign their audit events (Day 9 security design)",
+        residual: "A false entry would be chained like a true one; the chain proves order and integrity, not truth.",
+      }
+    - {
+        risk: "Producers omit audit events",
+        mitigation: "Gap detection on sequence numbers per producer and the hourly verification job",
+        residual: "An event never sent is not seen until a reconciliation against the source database.",
+      }
+
+sizing: # ASSUMED volumes and sizes; design volume from docs/03-architecture/sla.md
+  design_tx_per_day: 24000000
+  today_tx_per_day: 2400000
+  compression: 5
+  per_type:
+    - { type: FRAUD_DECISION, entries_per_tx: 1, bytes: 4096 }
+    - { type: CASE_ACTION, entries_per_day: 1400000, bytes: 1024 }
+    - { type: CARDHOLDER_DATA_ACCESS, entries_per_day: 20000, bytes: 1024 }
+    - { type: RULE_CHANGE, entries_per_day: 40, bytes: 4096 }
+    - { type: MODEL_DEPLOYMENT, entries_per_day: 4, bytes: 8192 }
+    - { type: THRESHOLD_CHANGE, entries_per_day: 4, bytes: 2048 }
+    - { type: CONFIGURATION_CHANGE, entries_per_day: 100, bytes: 2048 }
+    - { type: ADMIN_ACTION, entries_per_day: 20, bytes: 2048 }
+
+retention:
+  pdf_minimum_years: { FRAUD_DECISION: 7, default: 1 } # RBI 7 years for transaction records, PCI DSS 1 year for detailed trails [PDF p.26]
+  design_years: 7
+  why_one_period: "All types share one chain and are stored in the same segments, so retention is per segment and the longest requirement governs. Per-type deletion is not possible without breaking the chain."
+  after_expiry: "Segments are retained and personal identifiers become unreadable (see pseudonymisation). A review of the storage cost at 10 years is open (ASSUMED)."
+
+pseudonymisation:
+  method: "Field-level envelope encryption: personal identifiers are encrypted in pii_ciphertext with a data key per data subject, held in the key service. The entry hash covers the ciphertext, so destroying the key changes nothing in the chain."
+  subject_ref: "HMAC-SHA-256 of the customer identifier under an epoch key rotated every year. Destroying an epoch key makes the references of that epoch unlinkable."
+  pii_in_entries:
+    [customer_id, device_id, ip_address, email, phone, billing_address]
+  not_pii: [card_hash, transaction_id, rule_id, model_version] # card_hash is an HMAC already (persistence.md) and stays as a pseudonymous reference
+  at_expiry: "The data key of each subject whose entries are all past retention is destroyed by the key service. This is the PseudonymiseSubject command."
+  erasure_requests: "Assessed against the retention period (AssessErasureRequest). Inside the retention period they are deferred and completed at expiry. Only when no retention duty remains are they cleared and executed at once. Legal review of this reading of GDPR Article 17(3)(b) is required."
+  limits: "Pseudonymised data is still personal data if the HMAC key and the card hash remain linkable to other datasets. Full anonymisation also destroys the epoch key."
+
+queries:
+  index_columns:
+    [
+      sequence,
+      timestamp,
+      event_type,
+      actor_id,
+      resource_type,
+      resource_id,
+      card_ref,
+      subject_ref,
+      segment_id,
+      offset,
+    ]
+  indexes:
+    - { name: idx_card_time, columns: [card_ref, timestamp] }
+    - { name: idx_type_actor_time, columns: [event_type, actor_id, timestamp] }
+    - { name: idx_type_time, columns: [event_type, timestamp] }
+    - { name: idx_resource, columns: [resource_type, resource_id, sequence] }
+  patterns:
+    - {
+        id: Q1,
+        name: "All decisions for a card in a date range",
+        event_types: [FRAUD_DECISION],
+        filters: [card_ref, timestamp],
+        index: idx_card_time,
+        p99_ms: 2000,
+        returns: "entries with inclusion proofs",
+      }
+    - {
+        id: Q2,
+        name: "All rule changes by a specific author",
+        event_types: [RULE_CHANGE],
+        filters: [event_type, actor_id, timestamp],
+        index: idx_type_actor_time,
+        p99_ms: 1000,
+        returns: "old and new rule version, author, approval chain",
+      }
+    - {
+        id: Q3,
+        name: "All model deployments with their validation metrics",
+        event_types: [MODEL_DEPLOYMENT],
+        filters: [event_type, timestamp],
+        index: idx_type_time,
+        p99_ms: 1000,
+        returns: "old and new model, validation metrics and approver from after_state",
+      }
+    - {
+        id: Q4,
+        name: "History of one resource",
+        event_types:
+          [
+            RULE_CHANGE,
+            MODEL_DEPLOYMENT,
+            THRESHOLD_CHANGE,
+            CONFIGURATION_CHANGE,
+          ],
+        filters: [resource_type, resource_id],
+        index: idx_resource,
+        p99_ms: 1000,
+        returns: "all entries about one rule, model or setting in order",
+      }
+
+api:
+  base_path: /audit/v1
+  auth: "OIDC with the compliance-auditor role. External assessors get time-boxed federated accounts with the same role."
+  card_lookup: "Queries take card_ref (the HMAC card hash). A lookup by PAN is a separate privileged operation that is itself audited; the API never logs a PAN."
+  every_call_audited: "Every call produces an audit_queried event (QueryAudit, type CARDHOLDER_DATA_ACCESS)."
+  operations:
+    - {
+        id: queryDecisions,
+        method: GET,
+        path: "/decisions",
+        pattern: Q1,
+        role: compliance-auditor,
+      }
+    - {
+        id: queryRuleChanges,
+        method: GET,
+        path: "/rule-changes",
+        pattern: Q2,
+        role: compliance-auditor,
+      }
+    - {
+        id: queryModelDeployments,
+        method: GET,
+        path: "/model-deployments",
+        pattern: Q3,
+        role: compliance-auditor,
+      }
+    - {
+        id: queryResourceHistory,
+        method: GET,
+        path: "/resources/{resourceType}/{resourceId}/history",
+        pattern: Q4,
+        role: compliance-auditor,
+      }
+    - {
+        id: getEntry,
+        method: GET,
+        path: "/entries/{entryId}",
+        pattern: null,
+        role: compliance-auditor,
+        returns: "entry, Merkle inclusion proof, signed segment root",
+      }
+    - {
+        id: verifyRange,
+        method: POST,
+        path: "/verify",
+        pattern: null,
+        role: compliance-auditor,
+        returns: "verification report for a time range: segments checked, hashes recomputed, signatures and anchors checked, first failure if any",
+      }
+
+access:
+  identities:
+    [
+      audit-chain-builder,
+      audit-api,
+      key-service,
+      compliance-auditor,
+      platform-sre,
+    ]
+  operations: # control: never, single, dual_control
+    - { op: append, control: single, allowed: [audit-chain-builder] }
+    - { op: read_entries, control: single, allowed: [audit-api] }
+    - { op: verify, control: single, allowed: [audit-api, platform-sre] }
+    - { op: update_entry, control: never, allowed: [] }
+    - { op: delete_entry, control: never, allowed: [] }
+    - { op: delete_segment, control: never, allowed: [] }
+    - { op: rebuild_index, control: dual_control, allowed: [platform-sre] }
+    - { op: change_retention, control: dual_control, allowed: [platform-sre] }
+    - { op: destroy_key_early, control: dual_control, allowed: [key-service] }
+    - { op: legal_hold, control: dual_control, allowed: [platform-sre] }
+    - { op: export_bulk, control: dual_control, allowed: [platform-sre] }
+    - {
+        op: change_access_policy,
+        control: dual_control,
+        allowed: [platform-sre],
+      }
+    - { op: schema_migration, control: dual_control, allowed: [platform-sre] }
+  dual_control:
+    request_command: RequestAuditMaintenance
+    approve_command: ApproveAuditMaintenance
+    execute_command: ExecuteAuditMaintenance
+    expire_command: ExpireAuditMaintenance
+    requester_role: platform-sre
+    approver_role: compliance-auditor
+    approval_ttl_hours: 4
+    rules:
+      - "The approver is a different person from the requester, checked on identity and not only on role."
+      - "Approval expires after 4 hours and a request cannot be approved twice."
+      - "Execution is started by the approval itself (policy PO-AUDIT-MAINT-EXECUTE), never by a person, and only for the approved operation and parameters."
+      - "Request, approval, execution and expiry are themselves audit entries in the same chain."
+      - "Break-glass access is a dual-controlled request with a shorter expiry and an immediate alert, not a bypass."
+
+verification:
+  jobs:
+    - {
+        id: incremental,
+        schedule: hourly,
+        scope_hours: 1,
+        command: VerifyAuditChain,
+      }
+    - {
+        id: full,
+        schedule: quarterly,
+        scope_hours: all,
+        command: VerifyAuditChain,
+      }

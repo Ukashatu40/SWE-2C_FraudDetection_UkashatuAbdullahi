@@ -44,9 +44,10 @@ flowchart LR
     AGG_Notification["Notification<br/>5 events"]:::agg
   end
   subgraph SV_audit_compliance["audit-compliance"]
-    AGG_AuditChain["AuditChain<br/>5 events"]:::agg
+    AGG_AuditChain["AuditChain<br/>6 events"]:::agg
+    AGG_AuditMaintenance["AuditMaintenance<br/>4 events"]:::agg
     AGG_RegulatoryReport["RegulatoryReport<br/>2 events"]:::agg
-    AGG_DataSubject["DataSubject<br/>3 events"]:::agg
+    AGG_DataSubject["DataSubject<br/>5 events"]:::agg
   end
   subgraph SV_analytics["analytics"]
     AGG_ModelPerformanceReport["ModelPerformanceReport<br/>2 events"]:::agg
@@ -93,6 +94,8 @@ flowchart LR
   AGG_AuditChain -->|"PO-AUDIT-GAP"| AGG_AuditChain
   AGG_DataSubject -->|"PO-RETENTION"| AGG_DataSubject
   AGG_DataSubject -->|"PO-ERASURE"| AGG_DataSubject
+  AGG_DataSubject -->|"PO-ERASURE-CLEARED"| AGG_DataSubject
+  AGG_AuditMaintenance -->|"PO-AUDIT-MAINT-EXECUTE"| AGG_AuditMaintenance
   AGG_FraudInvestigationSaga -.->|"saga step"| AGG_FraudCase
   AGG_CardBlockingSaga -.->|"saga step"| AGG_FraudCase
   AGG_FraudInvestigationSaga -.->|"saga step"| AGG_CardAction

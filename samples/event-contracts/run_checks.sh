@@ -31,6 +31,12 @@ python samples/event-model/check_sagas.py configs/events/event-model.yaml config
 echo "== CQRS read models and consistency register =="
 python samples/event-model/check_read_models.py configs/events/event-model.yaml configs/kafka/topics.yaml configs/events/read-models.yaml
 
+echo "== audit design against the event model and schemas =="
+python -m grpc_tools.protoc -I api-specs/protobuf --include_imports --descriptor_set_out=/tmp/api.desc api-specs/protobuf/fraud/*/v1/*.proto
+python samples/audit/check_audit_design.py configs/events/event-model.yaml configs/audit/audit-design.yaml /tmp/api.desc
+echo "== audit chain demonstration =="
+python samples/audit/hash_chain_demo.py
+
 echo "== gRPC contracts, deadlines and gateway routes =="
 python samples/api-contracts/check_grpc_contracts.py "$DESC" configs/grpc/service-policies.yaml configs/gateway/routes.yaml
 
