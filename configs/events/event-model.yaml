@@ -448,7 +448,7 @@ commands:
   - {
       name: RecordDeliveryFailure,
       aggregate: Notification,
-      trigger: { external: messaging-providers },
+      trigger: { external: messaging-providers, system: notification },
     }
   - {
       name: ExpireNotification,
@@ -1139,6 +1139,7 @@ events:
       command: ResolveContactPoint,
       stage: notification,
       terminal: "contact resolved from the profile, never published",
+      audit: CARDHOLDER_DATA_ACCESS,
     }
   - {
       name: notification_sent,

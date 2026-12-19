@@ -20,6 +20,7 @@ flowchart TB
   X_mobile_app{{"mobile-app"}}:::ext
   R_RM_CASE_TIMELINE[("RM-CASE-TIMELINE")]:::rm
   T_ExpireNotification["schedule: per notification"]:::act
+  T_RecordDeliveryFailure["system: notification"]:::act
   T_ResolveContactPoint["system: notification"]:::act
   P_PO_NOTIFY_DECISION{"PO-NOTIFY-DECISION"}:::pol
   G_decision_notice_requested(["decision_notice_requested<br/>stage: decision"]):::ghost
@@ -41,6 +42,7 @@ flowchart TB
   C_ExpireNotification --> E_notification_expired
   T_ExpireNotification --> C_ExpireNotification
   X_messaging_providers --> C_RecordDeliveryFailure
+  T_RecordDeliveryFailure --> C_RecordDeliveryFailure
   X_messaging_providers --> C_RecordDeliveryReceipt
   T_ResolveContactPoint --> C_ResolveContactPoint
   P_PO_NOTIFY_DECISION --> C_SendNotification

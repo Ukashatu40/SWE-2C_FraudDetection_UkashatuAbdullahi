@@ -132,6 +132,26 @@ rpcs:
       ]
     fallback: "ABORTED means a version conflict: re-read and decide again; never retried automatically."
 
+  - rpc: fraud.services.v1.ContactResolutionService/ResolveContactPoints
+    exposure: internal
+    callers: [notification]
+    class: read
+    deadline_ms: 100
+    idempotent: true
+    idempotency_key: notification_id
+    retry: *read_backoff
+    errors:
+      [
+        INVALID_ARGUMENT,
+        NOT_FOUND,
+        FAILED_PRECONDITION,
+        PERMISSION_DENIED,
+        UNAVAILABLE,
+        DEADLINE_EXCEEDED,
+        INTERNAL,
+      ]
+    fallback: "NOT_FOUND or FAILED_PRECONDITION (no verified contact point for the purpose): notification records the failure and does not retry. PERMISSION_DENIED means a caller other than notification."
+
   - rpc: fraud.services.v1.ReferenceDataService/GetSnapshot
     exposure: internal
     callers: [transaction-ingestion, rule-engine, risk-scoring]

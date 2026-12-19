@@ -124,7 +124,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 
 | Event | Aggregate | Service | Command | Kafka topic | Audit type | Consumed by |
 |---|---|---|---|---|---|---|
-| contact_point_resolved | Notification | notification | ResolveContactPoint |  |  | terminal: contact resolved from the profile, never published |
+| contact_point_resolved | Notification | notification | ResolveContactPoint |  | CARDHOLDER_DATA_ACCESS | audit chain |
 | notification_sent | Notification | notification | SendNotification | fraud.notifications.status |  | PO-COMMS-HISTORY; RM-CASE-TIMELINE |
 | notification_delivered | Notification | notification | RecordDeliveryReceipt | fraud.notifications.status |  | PO-COMMS-HISTORY; RM-CASE-TIMELINE |
 | notification_failed | Notification | notification | RecordDeliveryFailure | fraud.notifications.status |  | PO-COMMS-HISTORY; RM-CASE-TIMELINE |
@@ -261,7 +261,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | SendNotification | Notification | policy: PO-NOTIFY-DECISION, PO-NOTIFY-CASE |
 | ResolveContactPoint | Notification | system: notification |
 | RecordDeliveryReceipt | Notification | external: messaging-providers |
-| RecordDeliveryFailure | Notification | external: messaging-providers |
+| RecordDeliveryFailure | Notification | external: messaging-providers; system: notification |
 | ExpireNotification | Notification | scheduler: per notification |
 | UpdateCustomerProfile | CustomerProfile | policy: PO-PROFILE-DECISION, PO-PROFILE-CASE |
 | RegisterDevice | CustomerProfile | policy: PO-DEVICE |
@@ -434,7 +434,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | Audit type | Events |
 |---|---|
 | ADMIN_ACTION | customer_profile_corrected, regulatory_report_submitted, subject_pseudonymised, erasure_request_deferred, erasure_request_cleared |
-| CARDHOLDER_DATA_ACCESS | risk_explanation_accessed, audit_queried |
+| CARDHOLDER_DATA_ACCESS | risk_explanation_accessed, contact_point_resolved, audit_queried |
 | CASE_ACTION | case_resolved, card_frozen, card_unfrozen, card_blocked, card_replacement_issued, chargeback_initiated, investigation_saga_compensated, card_blocking_saga_compensated, investigation_aborted |
 | CONFIGURATION_CHANGE | reference_data_updated, adaptive_rate_limit_tightened, audit_maintenance_requested, audit_maintenance_approved, audit_maintenance_executed, audit_maintenance_expired |
 | FRAUD_DECISION | risk_decision_made |

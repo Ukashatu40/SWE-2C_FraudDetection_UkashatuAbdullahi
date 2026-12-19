@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package fraud.services.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.shieldpay.fraud.services.v1";
+
+// Contact details of a cardholder, for the notification service only. Internal: no REST route.
+// Personal data. Callers are limited to the notification service identity, the answer is limited by purpose,
+// and every call is recorded as cardholder data access in the audit chain.
+
+service ContactResolutionService {
+  // Return the contact points to use for one notification, best first. The caller uses them for the send and does not keep them.
+  rpc ResolveContactPoints(ResolveContactPointsRequest) returns (ResolveContactPointsResponse);
+}
+
+enum ContactChannel {
+  CONTACT_CHANNEL_UNSPECIFIED = 0;
+  CONTACT_CHANNEL_PUSH = 1;
+  CONTACT_CHANNEL_SMS = 2;
+  CONTACT_CHANNEL_EMAIL = 3;
+  CONTACT_CHANNEL_VOICE = 4;
+}
+
+enum ContactPurpose {
+  CONTACT_PURPOSE_UNSPECIFIED = 0;
+  CONTACT_PURPOSE_STEP_UP = 1; // time-critical: push or SMS only
+  CONTACT_PURPOSE_DECLINE_ALERT = 2;
+  CONTACT_PURPOSE_CASE_UPDATE = 3;
+  CONTACT_PURPOSE_CORRECTION = 4;
+}
+
+message ResolveContactPointsRequest {
+  string card_number_hash = 1; // required; HMAC of the card number, the same key as GetProfileRequest
+  ContactPurpose purpose = 2; // required; limits which channels are returned
+  string notification_id = 3; // required; idempotency key, and the link from the audit entry to the notification
+}
+
+message ContactPoint {
+  ContactChannel channel = 1;
+  string value = 2; // [PII] phone number, email address or push token
+  bool verified = 3;
+  int32 preference_rank = 4; // 1 is tried first
+  google.protobuf.Timestamp verified_at = 5;
+}
+
+message ResolveContactPointsResponse {
+  repeated ContactPoint contact_points = 1; // permitted for the purpose, verified first, in preference order; never empty on OK
+  string preferred_language = 2; // BCP 47 tag for the message template
+  string customer_ref = 3; // pseudonymous token for the audit entry, never a name
+}
