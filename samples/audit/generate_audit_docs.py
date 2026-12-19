@@ -24,10 +24,10 @@ def write_diagram(name, title, body):
     open(f"diagrams/audit/{name}.md", "w").write(f"# {title}\n\nGenerated from configs/audit/audit-design.yaml.\n\n```mermaid\n{body}\n```\n")
 
 architecture = f"""flowchart LR
-  P["Producing services<br/>decisions, rules, models, thresholds,<br/>data access, configuration, case actions"]:::src
+  P["Producing services<br/>decisions, rules, models, thresholds,<br/>data access, configuration, case actions<br/>identifiers replaced by tokens"]:::src
   K(["Kafka fraud.audit.events<br/>infinite retention, a buffer not the record"]):::src
   B["Chain builder<br/>single writer with a lease<br/>assigns sequence, hash, previous_hash"]:::proc
-  KS["Key service<br/>data key per subject<br/>epoch keys for subject_ref"]:::proc
+  KS["Token vault<br/>token to identifier mapping<br/>epoch key for tokens"]:::proc
   W[("WORM object storage<br/>segments, object lock {st['object_lock']['mode']}, {st['object_lock']['retention_days']} days<br/>THE STORE OF RECORD")]:::store
   A[("Anchor bucket<br/>separate account<br/>daily signed root")]:::store
   I[("PostgreSQL index<br/>rebuildable from segments")]:::store
@@ -39,7 +39,7 @@ architecture = f"""flowchart LR
   B -->|"signed segment every {seg['max_seconds']} s or {seg['max_entries']} entries"| W
   B --> KMS
   KMS -.->|signature| W
-  B -->|"pii encrypted under the subject key"| KS
+  B -->|"entries carry tokens only"| KS
   W --> A
   W --> I
   I --> API
@@ -95,15 +95,15 @@ L = ["# Audit and Compliance service (generated)", "",
 for r in d["requirements"]:
     L.append(f"| {r['id']} | {cell(r['text'])} | {', '.join(r['answered_by'])} |")
 L += ["", "## (a) Audit entry schema", "",
-      f"Hash rule: `{d['entry']['hash_rule']}`. {d['entry']['canonicalisation']}", "",
+      f"Hash rule: `{d['entry']['hash_rule']}`. {d['entry']['rule_note']}", "", d["entry"]["producer_digest"], "", d["entry"]["intake_guard"], "",
       "| Field | Schema | Set by |", "|---|---|---|"]
 for f in d["entry"]["fields"]:
     L.append(f"| {f['name']} | {f['message']}.{f['field']} | {f['set_by']} |")
-L += ["", "Additional fields set by the chain builder: " + ", ".join(f"{f['message']}.{f['field']}" for f in d["entry"]["store_fields"]) + ".", "",
+L += ["", "Fields set by the chain builder: " + ", ".join(f"{f['message']}.{f['field']}" for f in d["entry"]["store_fields"]) + ".", "",
       d["entry"]["decision_payload"], "",
       "## (b) Storage architecture", "",
       f"- **Store of record**: {st['record']}", f"- **Transport**: {st['transport']}", f"- **Index**: {st['index']}",
-      f"- **Chain**: {ch['merkle']}", f"- **Signing**: {ch['signing']}", f"- **Anchoring**: {ch['anchoring']}",
+      f"- **Chains**: {ch['per_chain']}", f"- **Merkle segments**: {ch['merkle']}", f"- **Signing**: {ch['signing']}", f"- **Anchoring**: {ch['anchoring']}",
       f"- **Genesis**: {ch['genesis']}", f"- **Single writer**: {ch['single_writer']}", f"- **Disaster recovery**: {st['dr']}", "",
       "Diagrams: diagrams/audit/01-architecture.md and diagrams/audit/02-hash-chain-structure.md.", "",
       "### Capacity (ASSUMED volumes)", "",
@@ -136,9 +136,12 @@ for s in d["sizing"]["per_type"]:
     mn = rt["pdf_minimum_years"].get(s["type"], rt["pdf_minimum_years"]["default"])
     L.append(f"| {s['type']} | {mn} years | {rt['design_years']} years |")
 ps = d["pseudonymisation"]
+L += ["", "| Jurisdiction (chain) | Retention | Basis |", "|---|---:|---|"]
+for code, j in rt["by_jurisdiction"].items():
+    L.append(f"| {code} | {j['years']} years | {cell(j['basis'])} |")
 L += ["", rt["why_one_period"], "", f"After expiry: {rt['after_expiry']}", "",
-      f"- **Method**: {ps['method']}", f"- **Subject reference**: {ps['subject_ref']}",
-      f"- **Personal data in entries**: {', '.join(ps['pii_in_entries'])}. Not personal data: {', '.join(ps['not_pii'])}.",
+      f"- **Method**: {ps['method']}", f"- **Subject references**: {ps['subject_refs']}", f"- **Vault**: {ps['vault']}",
+      f"- **Must be tokenised before publishing**: {', '.join(ps['must_be_tokenised'])}. Already pseudonymous: {', '.join(ps['not_pii'])}.",
       f"- **At expiry**: {ps['at_expiry']}", f"- **Erasure requests**: {ps['erasure_requests']}", f"- **Limits**: {ps['limits']}", "",
       "## (e) Access control and dual authorisation", "",
       "| Operation | Control | Allowed identities |", "|---|---|---|"]

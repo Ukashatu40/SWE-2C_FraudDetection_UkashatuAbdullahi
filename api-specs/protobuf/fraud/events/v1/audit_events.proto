@@ -47,7 +47,7 @@ message AuditRecord {
   AuditEvent event = 1;
   uint64 sequence_number = 2; // position in its chain
   string chain_id = 3;
-  bytes hash = 4; // SHA-256 over the event digest and previous_hash
+  bytes hash = 4; // SHA-256 over payload_digest, previous_hash, sequence_number, chain_id and recorded_at
   bytes previous_hash = 5;
   google.protobuf.Timestamp recorded_at = 6;
   bool late_entry = 7; // appended after a gap was repaired

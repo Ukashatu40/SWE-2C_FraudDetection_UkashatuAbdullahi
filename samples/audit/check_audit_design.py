@@ -51,14 +51,19 @@ for r in doc["requirements"]:
 names = [f["name"] for f in doc["entry"]["fields"]]
 if sorted(names) != sorted(doc["pdf_mandatory_fields"]) or len(names) != len(set(names)):
     err(f"entry fields differ from the mandatory list of the brief: missing {sorted(set(doc['pdf_mandatory_fields']) - set(names))}, extra {sorted(set(names) - set(doc['pdf_mandatory_fields']))}")
-for f in doc["entry"]["fields"] + doc["entry"]["store_fields"]:
+for f in doc["entry"]["fields"] + doc["entry"]["store_fields"] + doc["entry"]["compliance_fields"]:
     if not has_field(f["message"], f["field"]):
         known = [x.name for x in msgs[f["message"]].field] if f["message"] in msgs else "message not found"
         err(f"entry field {f.get('name', f['field'])}: {f['message']}.{f['field']} is not in the protobuf schemas (fields of {f['message']}: {known})")
-if "AuditEntry" in msgs and not any(x.name == "event" and x.type_name.endswith("AuditEvent") for x in msgs["AuditEntry"].field):
-    err("AuditEntry must embed the AuditEvent in a field named event")
-if doc["entry"]["hash_algorithm"] != "SHA-256" or "SHA-256" not in doc["entry"]["hash_rule"] or "previous_hash" not in doc["entry"]["hash_rule"]:
-    err("the hash rule must use SHA-256 over the entry and previous_hash")
+if "AuditRecord" not in msgs or not any(x.name == "event" and x.type_name.endswith("AuditEvent") for x in msgs["AuditRecord"].field):
+    err("AuditRecord must embed the AuditEvent in a field named event")
+if "AuditEntry" in msgs:
+    err("AuditEntry duplicates AuditRecord from Day 4: delete api-specs/protobuf/fraud/audit and use AuditRecord")
+hr = doc["entry"]["hash_rule"]
+if doc["entry"]["hash_algorithm"] != "SHA-256" or "SHA-256" not in hr or any(k not in hr for k in ("payload_digest", "previous_hash", "sequence_number", "chain_id", "recorded_at")):
+    err("the hash rule must be SHA-256 over payload_digest, previous_hash, sequence_number, chain_id and recorded_at, so that no stored field can change unnoticed")
+if "payload_digest" not in doc["entry"]["intake_guard"] or "Luhn" not in doc["entry"]["intake_guard"]:
+    err("the intake guard must recompute payload_digest and scan for card numbers")
 
 # ---- 2 types, retention, sizing ----
 audit_types = {v.name.replace("AUDIT_EVENT_TYPE_", "") for v in enums["AuditEventType"].value} - {"UNSPECIFIED"}
@@ -109,14 +114,23 @@ if full_h > 24:
     err("a full verification would take more than 24 hours")
 if "compare-and-set" not in ch["single_writer"] or "lease" not in ch["single_writer"]:
     err("the single writer rule needs a lease and compare-and-set")
+if "chain_id" not in ch["per_chain"] or "jurisdiction" not in ch["per_chain"]:
+    err("chain.per_chain must say that chain_id equals the jurisdiction")
 
 # ---- 4 pseudonymisation and erasure ----
 ps = doc["pseudonymisation"]
-if set(ps["pii_in_entries"]) & set(ps["not_pii"]) or not ps["pii_in_entries"]:
-    err("pii_in_entries must be non-empty and disjoint from not_pii")
-for need_f in ("subject_ref", "pii_ciphertext", "pii_key_id"):
-    if not has_field("AuditEntry", need_f):
-        err(f"AuditEntry.{need_f} is missing")
+if set(ps["must_be_tokenised"]) & set(ps["not_pii"]) or not ps["must_be_tokenised"] or "pan" not in ps["must_be_tokenised"]:
+    err("must_be_tokenised must be non-empty, include pan, and be disjoint from not_pii")
+for need_f in ("subject_refs", "jurisdiction", "payload_digest"):
+    if not has_field("AuditEvent", need_f):
+        err(f"AuditEvent.{need_f} is missing")
+for code, j in ret["by_jurisdiction"].items():
+    if j["years"] * 365 > doc["storage"]["object_lock"]["retention_days"]:
+        err(f"jurisdiction {code}: {j['years']} years is longer than the object lock retention")
+    if j["years"] < ret["pdf_minimum_years"]["FRAUD_DECISION"] and code == "IN":
+        err("jurisdiction IN must keep entries at least as long as the RBI minimum")
+if "IN" not in ret["by_jurisdiction"] or "default" not in ret["by_jurisdiction"]:
+    err("retention.by_jurisdiction needs IN and default")
 for n in ("PseudonymiseSubject", "AssessErasureRequest"):
     if n not in cmds:
         err(f"command {n} missing in the event model")

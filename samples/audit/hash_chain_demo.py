@@ -1,6 +1,6 @@
-"""Runnable demonstration of the audit chain design (Part C4): hash chain, signed Merkle segments, inclusion proofs,
-tamper detection and pseudonymisation by key destruction. Standard library only. Not production code: HMAC stands in for the
-KMS signature, and a hash-based stream stands in for authenticated encryption of the personal data.
+"""Runnable demonstration of the audit chain design (Part C4), using the shape of AuditEvent and AuditRecord from Day 4:
+hash chain, signed Merkle segments, inclusion proofs, tamper detection, intake guard and pseudonymisation by deleting a vault
+mapping. Standard library only. Not production code: HMAC stands in for the KMS signature.
 
 Usage: python samples/audit/hash_chain_demo.py        Exit code 1 if any property does not hold.
 """
@@ -8,20 +8,26 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import sys
 
 ZERO = b"\x00" * 32
 SEGMENT_ENTRIES = 100          # small segments so the demo covers several of them
 SIGNING_KEY = os.urandom(32)   # stand-in for the non-exportable KMS key
+EPOCH_KEY = os.urandom(32)     # epoch key of the token service
 
 def sha(*parts):
     return hashlib.sha256(b"".join(parts)).digest()
 
-def canonical(entry):
-    return json.dumps(entry, sort_keys=True, separators=(",", ":")).encode()
+def canonical(event):
+    return json.dumps(event, sort_keys=True, separators=(",", ":")).encode()
 
-def entry_hash(entry, previous_hash):
-    return sha(b"\x00", canonical(entry), previous_hash)
+def payload_digest(event):
+    return sha(canonical(event))                      # set by the producer over the event fields
+
+def record_hash(rec):
+    return sha(b"\x00", rec["payload_digest"], rec["previous_hash"], rec["sequence_number"].to_bytes(8, "big"),
+               rec["chain_id"].encode(), rec["recorded_at"].encode())
 
 def leaf(h):
     return sha(b"\x00", h)
@@ -50,31 +56,38 @@ def verify_proof(h, proof, root):
         node = sha(b"\x01", sibling, node) if is_right else sha(b"\x01", node, sibling)
     return node == root
 
-def keystream(key, n):
-    out, counter = b"", 0
-    while len(out) < n:
-        out += hashlib.sha256(key + counter.to_bytes(8, "big")).digest()
-        counter += 1
-    return out[:n]
+PAN = re.compile(r"\b(?:\d[ -]?){13,19}\b")
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 
-def encrypt(key, data):
-    return bytes(a ^ b for a, b in zip(data, keystream(key, len(data))))
+def luhn(number):
+    digits = [int(c) for c in re.sub(r"\D", "", number)][::-1]
+    return sum(d if i % 2 == 0 else (d * 2 - 9 if d * 2 > 9 else d * 2) for i, d in enumerate(digits)) % 10 == 0
+
+class Intake(Exception):
+    pass
 
 class Chain:
-    def __init__(self):
-        self.entries, self.segments, self.pending = [], [], []
+    def __init__(self, chain_id="IN"):
+        self.chain_id = chain_id
+        self.records, self.segments, self.pending = [], [], []
         self.head = ZERO
-        self.keys = {}
-    def append(self, event, subject=None, pii=None):
-        entry = dict(event, sequence=len(self.entries))
-        if subject is not None:
-            key = self.keys.setdefault(subject, os.urandom(32))
-            entry["subject_ref"] = hmac.new(b"epoch-2026", subject.encode(), "sha256").hexdigest()[:16]
-            entry["pii_ciphertext"] = encrypt(key, json.dumps(pii).encode()).hex()
-        h = entry_hash(entry, self.head)
-        self.entries.append({"entry": entry, "hash": h, "previous_hash": self.head})
-        self.head = h
-        self.pending.append(h)
+        self.vault = {}                               # token -> identifier, owned by audit-compliance
+    def token(self, identifier):
+        t = hmac.new(EPOCH_KEY, identifier.encode(), "sha256").hexdigest()[:16]
+        self.vault[t] = identifier
+        return t
+    def append(self, event, digest, recorded_at):
+        if payload_digest(event) != digest:
+            raise Intake("payload_digest does not match the event")
+        text = json.dumps([event.get("before_state"), event.get("after_state")])
+        if EMAIL.search(text) or any(luhn(m.group()) for m in PAN.finditer(text)):
+            raise Intake("a state field holds a card number or an email address")
+        rec = {"event": event, "payload_digest": digest, "sequence_number": len(self.records), "chain_id": self.chain_id,
+               "recorded_at": recorded_at, "previous_hash": self.head}
+        rec["hash"] = record_hash(rec)
+        self.records.append(rec)
+        self.head = rec["hash"]
+        self.pending.append(rec["hash"])
         if len(self.pending) == SEGMENT_ENTRIES:
             self.close_segment()
     def close_segment(self):
@@ -82,25 +95,26 @@ class Chain:
             return
         root = merkle_root(self.pending)
         previous = self.segments[-1]["root"] if self.segments else ZERO
-        header = sha(root, previous)
-        self.segments.append({"first": len(self.entries) - len(self.pending), "count": len(self.pending), "root": root,
-                              "previous_root": previous, "signature": hmac.new(SIGNING_KEY, header, "sha256").digest()})
+        self.segments.append({"first": len(self.records) - len(self.pending), "count": len(self.pending), "root": root,
+                              "previous_root": previous, "signature": hmac.new(SIGNING_KEY, sha(root, previous), "sha256").digest()})
         self.pending = []
 
-def verify(entries, segments):
-    """Recompute everything from the entries and return the first problem, or None."""
+def verify(records, segments):
+    """Recompute everything from the records and return the first problem, or None."""
     prev = ZERO
-    for i, e in enumerate(entries):
-        if e["entry"]["sequence"] != i:
+    for i, r in enumerate(records):
+        if r["sequence_number"] != i:
             return f"sequence gap or reorder at position {i}"
-        if e["previous_hash"] != prev:
+        if r["previous_hash"] != prev:
             return f"previous_hash broken at sequence {i}"
-        if entry_hash(e["entry"], prev) != e["hash"]:
+        if payload_digest(r["event"]) != r["payload_digest"]:
             return f"entry content changed at sequence {i}"
-        prev = e["hash"]
+        if record_hash(r) != r["hash"]:
+            return f"hash mismatch at sequence {i}: sequence_number, chain_id or recorded_at changed"
+        prev = r["hash"]
     prev_root = ZERO
     for s in segments:
-        hs = [e["hash"] for e in entries[s["first"]:s["first"] + s["count"]]]
+        hs = [r["hash"] for r in records[s["first"]:s["first"] + s["count"]]]
         if len(hs) != s["count"] or merkle_root(hs) != s["root"]:
             return f"segment starting at {s['first']} does not match its Merkle root"
         if s["previous_root"] != prev_root:
@@ -110,80 +124,98 @@ def verify(entries, segments):
         prev_root = s["root"]
     return None
 
-def clone(chain):
-    return json.loads(json.dumps({"e": [{"entry": e["entry"], "hash": e["hash"].hex(), "previous_hash": e["previous_hash"].hex()} for e in chain.entries]})), \
-        [dict(s) for s in chain.segments]
-
-def restore(entries_json):
-    return [{"entry": e["entry"], "hash": bytes.fromhex(e["hash"]), "previous_hash": bytes.fromhex(e["previous_hash"])} for e in entries_json["e"]]
+def copy(chain):
+    return [dict(r, event=json.loads(json.dumps(r["event"]))) for r in chain.records], [dict(s) for s in chain.segments]
 
 results = []
 def check(name, ok, detail=""):
     results.append(ok)
     print(f"  {'PASS' if ok else 'FAIL'}  {name}{(': ' + detail) if detail else ''}")
 
-chain = Chain()
+chain = Chain("IN")
 for i in range(1000):
-    chain.append({"event_type": "FRAUD_DECISION", "actor_id": "risk-scoring", "resource_id": f"tx-{i}", "action": "decide", "trace_id": f"t{i}",
-                  "after_state": {"score": 100 + i % 700, "action": "APPROVE"}},
-                 subject=f"customer-{i % 7}", pii={"customer_id": f"customer-{i % 7}", "device_id": f"d{i % 5}"})
+    customer = f"customer-{i % 7}"
+    event = {"event_type": "FRAUD_DECISION", "jurisdiction": "IN", "actor_id": "risk-scoring", "resource_type": "transaction",
+             "resource_id": f"tx-{i}", "action": "decide", "trace_id": f"t{i}", "subject_refs": [chain.token(customer), chain.token(f"device-{i % 5}")],
+             "after_state": {"score": 100 + i % 700, "action": "APPROVE", "device": chain.token(f"device-{i % 5}")}}
+    chain.append(event, payload_digest(event), f"2026-12-18T10:{i // 60 % 60:02d}:{i % 60:02d}Z")
 chain.close_segment()
-print(f"chain of {len(chain.entries)} entries in {len(chain.segments)} signed segments")
+print(f"chain IN of {len(chain.records)} records in {len(chain.segments)} signed segments")
 
-check("an untouched chain verifies", verify(chain.entries, chain.segments) is None)
+check("an untouched chain verifies", verify(chain.records, chain.segments) is None)
 
-ent, seg = clone(chain)
-ent["e"][412]["entry"]["after_state"]["score"] = 1
-msg = verify(restore(ent), seg)
-check("changing one entry is detected at that entry", msg == "entry content changed at sequence 412", msg or "")
+recs, segs = copy(chain)
+recs[412]["event"]["after_state"]["score"] = 1
+msg = verify(recs, segs)
+check("changing the content of one entry is detected at that entry", msg == "entry content changed at sequence 412", msg or "")
 
-ent, seg = clone(chain)
-del ent["e"][600]
-msg = verify(restore(ent), seg)
+recs, segs = copy(chain)
+recs[250]["recorded_at"] = "2026-01-01T00:00:00Z"
+msg = verify(recs, segs)
+check("changing recorded_at is detected because it is in the hash", msg == "hash mismatch at sequence 250: sequence_number, chain_id or recorded_at changed", msg or "")
+
+recs, segs = copy(chain)
+recs[260]["chain_id"] = "EU"
+msg = verify(recs, segs)
+check("moving a record to another chain_id is detected", msg is not None and "chain_id" in msg, msg or "")
+
+recs, segs = copy(chain)
+del recs[600]
+msg = verify(recs, segs)
 check("deleting an entry is detected", msg is not None, msg or "")
 
-ent, seg = clone(chain)
-ent["e"][300], ent["e"][301] = ent["e"][301], ent["e"][300]
-msg = verify(restore(ent), seg)
+recs, segs = copy(chain)
+recs[300], recs[301] = recs[301], recs[300]
+msg = verify(recs, segs)
 check("reordering two entries is detected", msg is not None, msg or "")
 
-ent, seg = clone(chain)
-e = ent["e"][700]
-e["entry"]["after_state"]["score"] = 2
-e["hash"] = entry_hash(e["entry"], bytes.fromhex(e["previous_hash"])).hex()
-msg = verify(restore(ent), seg)
-check("rewriting an entry and its own hash is still detected by the next link", msg == "previous_hash broken at sequence 701", msg or "")
+recs, segs = copy(chain)
+r = recs[700]
+r["event"]["after_state"]["score"] = 2
+r["payload_digest"] = payload_digest(r["event"])
+r["hash"] = record_hash(r)
+msg = verify(recs, segs)
+check("rewriting an entry, its digest and its own hash is still detected by the next link", msg == "previous_hash broken at sequence 701", msg or "")
 
-ent, seg = clone(chain)
+recs, segs = copy(chain)
 for i in range(700, 1000):
-    en = ent["e"][i]
+    r = recs[i]
     if i == 700:
-        en["entry"]["after_state"]["score"] = 3
-    prev = bytes.fromhex(ent["e"][i - 1]["hash"])
-    en["previous_hash"] = prev.hex()
-    en["hash"] = entry_hash(en["entry"], prev).hex()
-msg = verify(restore(ent), seg)
+        r["event"]["after_state"]["score"] = 3
+        r["payload_digest"] = payload_digest(r["event"])
+    r["previous_hash"] = recs[i - 1]["hash"]
+    r["hash"] = record_hash(r)
+msg = verify(recs, segs)
 check("rewriting the whole tail is detected by the signed segment roots", msg is not None and "Merkle root" in msg, msg or "")
 
-ent, seg = clone(chain)
-seg[3]["signature"] = b"\x00" * 32
-msg = verify(restore(ent), seg)
+recs, segs = copy(chain)
+segs[3]["signature"] = b"\x00" * 32
+msg = verify(recs, segs)
 check("a forged segment signature is detected", msg is not None and "signature" in msg, msg or "")
 
-hs = [e["hash"] for e in chain.entries[0:100]]
+hs = [r["hash"] for r in chain.records[0:100]]
 proof = merkle_proof(hs, 37)
 check("an inclusion proof verifies against the signed segment root", verify_proof(hs[37], proof, chain.segments[0]["root"]), f"{len(proof)} hashes")
 check("the proof fails for a different entry", not verify_proof(hs[38], proof, chain.segments[0]["root"]))
 
-# pseudonymisation: destroy the data key of one subject; the chain must still verify and the identifier must be unrecoverable
-subject = "customer-3"
-sample = next(e for e in chain.entries if e["entry"].get("subject_ref") == hmac.new(b"epoch-2026", subject.encode(), "sha256").hexdigest()[:16])
-cipher = bytes.fromhex(sample["entry"]["pii_ciphertext"])
-before = json.loads(bytes(a ^ b for a, b in zip(cipher, keystream(chain.keys[subject], len(cipher)))))
-del chain.keys[subject]
-check("before key destruction the personal data can be read", before["customer_id"] == subject)
-check("after key destruction the chain still verifies unchanged", verify(chain.entries, chain.segments) is None)
-check("after key destruction no key exists for the subject", subject not in chain.keys)
+bad = {"event_type": "CONFIGURATION_CHANGE", "jurisdiction": "IN", "after_state": {"note": "contact a@b.example"}}
+for name, ev, dg in (("an event whose digest does not match", {"event_type": "RULE_CHANGE"}, b"\x01" * 32),
+                     ("an event with an email address in a state field", bad, payload_digest(bad)),
+                     ("an event with a card number in a state field", {"after_state": {"pan": "4111 1111 1111 1111"}}, payload_digest({"after_state": {"pan": "4111 1111 1111 1111"}}))):
+    try:
+        chain.append(ev, dg, "2026-12-18T11:00:00Z")
+        check(f"intake rejects {name}", False)
+    except Intake as e:
+        check(f"intake rejects {name}", True, str(e))
+check("rejected events did not enter the chain", len(chain.records) == 1000 and verify(chain.records, chain.segments) is None)
+
+# pseudonymisation: delete the vault mappings of one customer; entries and hashes do not change
+target = hmac.new(EPOCH_KEY, b"customer-3", "sha256").hexdigest()[:16]
+check("before deletion the token resolves to the customer", chain.vault.get(target) == "customer-3")
+del chain.vault[target]
+check("after deletion the token resolves to nothing", target not in chain.vault)
+check("after deletion the chain verifies unchanged", verify(chain.records, chain.segments) is None)
+check("the token is still in the entries, so entries stay linkable until the epoch key is destroyed", any(target in r["event"]["subject_refs"] for r in chain.records))
 
 print("ALL AUDIT CHAIN PROPERTIES HOLD" if all(results) else "SOME PROPERTIES FAILED")
 sys.exit(0 if all(results) else 1)

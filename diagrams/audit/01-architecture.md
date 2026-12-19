@@ -4,10 +4,10 @@ Generated from configs/audit/audit-design.yaml.
 
 ```mermaid
 flowchart LR
-  P["Producing services<br/>decisions, rules, models, thresholds,<br/>data access, configuration, case actions"]:::src
+  P["Producing services<br/>decisions, rules, models, thresholds,<br/>data access, configuration, case actions<br/>identifiers replaced by tokens"]:::src
   K(["Kafka fraud.audit.events<br/>infinite retention, a buffer not the record"]):::src
   B["Chain builder<br/>single writer with a lease<br/>assigns sequence, hash, previous_hash"]:::proc
-  KS["Key service<br/>data key per subject<br/>epoch keys for subject_ref"]:::proc
+  KS["Token vault<br/>token to identifier mapping<br/>epoch key for tokens"]:::proc
   W[("WORM object storage<br/>segments, object lock compliance, 2555 days<br/>THE STORE OF RECORD")]:::store
   A[("Anchor bucket<br/>separate account<br/>daily signed root")]:::store
   I[("PostgreSQL index<br/>rebuildable from segments")]:::store
@@ -19,7 +19,7 @@ flowchart LR
   B -->|"signed segment every 60 s or 100000 entries"| W
   B --> KMS
   KMS -.->|signature| W
-  B -->|"pii encrypted under the subject key"| KS
+  B -->|"entries carry tokens only"| KS
   W --> A
   W --> I
   I --> API

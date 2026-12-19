@@ -49,10 +49,11 @@ pdf_mandatory_fields:
     previous_hash,
   ]
 
-entry:
+entry: # the contract is fraud.events.v1 AuditEvent (producer) and AuditRecord (stored form), Day 4
   hash_algorithm: SHA-256
-  canonicalisation: "Canonical bytes of the entry (protobuf deterministic serialisation) without hash and previous_hash."
-  hash_rule: "hash = SHA-256(0x00 || canonical_entry || previous_hash)"
+  producer_digest: "payload_digest is the SHA-256 of the canonical form of AuditEvent fields 2 to 13, set by the producer. The chain builder recomputes it on intake and rejects a mismatch."
+  hash_rule: "hash = SHA-256(0x00 || payload_digest || previous_hash || sequence_number || chain_id || recorded_at)"
+  rule_note: "The Day 4 comment on AuditRecord.hash covers only the event digest and previous_hash, which would leave sequence_number, chain_id and recorded_at editable without detection. They are added to the hash."
   fields: # where each mandatory field lives in the protobuf schemas
     - {
         name: event_type,
@@ -62,8 +63,8 @@ entry:
       }
     - {
         name: timestamp,
-        message: EventHeader,
-        field: occurred_at,
+        message: AuditEvent,
+        field: timestamp,
         set_by: producer,
       }
     - { name: actor_id, message: AuditEvent, field: actor_id, set_by: producer }
@@ -110,35 +111,40 @@ entry:
         field: trace_id,
         set_by: producer,
       }
-    - { name: hash, message: AuditEntry, field: hash, set_by: chain_builder }
+    - { name: hash, message: AuditRecord, field: hash, set_by: chain_builder }
     - {
         name: previous_hash,
-        message: AuditEntry,
+        message: AuditRecord,
         field: previous_hash,
         set_by: chain_builder,
       }
   store_fields: # additional fields only the chain builder can set
-    - { message: AuditEntry, field: sequence }
-    - { message: AuditEntry, field: segment_id }
-    - { message: AuditEntry, field: subject_ref }
-    - { message: AuditEntry, field: pii_ciphertext }
-    - { message: AuditEntry, field: pii_key_id }
-  decision_payload: "A fraud decision entry carries the complete inputs, all rule results, ML scores, graph signals and the final decision in after_state, so the decision can be reproduced and explained years later [PDF p.26]."
+    - { message: AuditRecord, field: sequence_number }
+    - { message: AuditRecord, field: chain_id }
+    - { message: AuditRecord, field: recorded_at }
+    - { message: AuditRecord, field: late_entry }
+  compliance_fields: # producer fields that the retention and pseudonymisation design relies on
+    - { message: AuditEvent, field: jurisdiction }
+    - { message: AuditEvent, field: subject_refs }
+    - { message: AuditEvent, field: payload_digest }
+  decision_payload: "A fraud decision entry carries the complete inputs, all rule results, ML scores, graph signals and the final decision in after_state, so the decision can be reproduced and explained years later [PDF p.26]. Identifiers in it are tokens (see pseudonymisation)."
+  intake_guard: "The chain builder recomputes payload_digest, rejects an unknown jurisdiction, and scans before_state and after_state for card numbers (Luhn check) and email addresses. A failing event goes to the audit dead-letter topic with a P2 alert (ASSUMED)."
 
 chain:
+  per_chain: "One chain per jurisdiction: AuditRecord.chain_id equals AuditEvent.jurisdiction. Each chain has its own writer, segments, object lock bucket and region."
   segment: { max_entries: 100000, max_seconds: 60 }
-  merkle: "Each segment has a Merkle tree over its entry hashes (leaf = SHA-256(0x00 || entry_hash), node = SHA-256(0x01 || left || right)), so one entry can be proven with a path of about 17 hashes. Segment headers link to the root of the previous segment."
+  merkle: "Each segment has a Merkle tree over its entry hashes (leaf = SHA-256(0x00 || entry_hash), node = SHA-256(0x01 || left || right)), so one entry can be proven with a path of about 17 hashes. Segment headers link to the root of the previous segment. A segment is a storage object: an entry is located by chain_id and sequence_number."
   signing: "Each segment root is signed with ECDSA P-256 using a non-exportable key in an HSM-backed KMS. Only the chain builder identity may sign, and it cannot read or delete segments."
   anchoring: "The daily root is also written to a second WORM bucket in a separate account (ASSUMED), so one compromised account cannot rewrite both."
   genesis: "Sequence 0, previous_hash of 32 zero bytes, payload is the signed deployment manifest."
-  single_writer: "One active chain builder holds a lease. The chain head is stored with compare-and-set, so a second writer fails the write instead of forking the chain."
-  peak_entries_per_s: 3500 # ASSUMED: 3,000 decisions per second plus 500 other entries
+  single_writer: "One active chain builder per chain holds a lease. The chain head is stored with compare-and-set, so a second writer fails the write instead of forking the chain."
+  peak_entries_per_s: 3500 # ASSUMED: 3,000 decisions per second plus 500 other entries, all in one chain (worst case)
   hash_mb_per_s_per_core: 500 # ASSUMED SHA-256 throughput
   verify_cores: 32 # ASSUMED size of a verification job
 
 storage:
   record: "Segments in WORM object storage (compliance-mode object lock): the store of record. Nothing can delete or overwrite a segment before its retention ends, including the account administrator."
-  transport: "Kafka topic fraud.audit.events with infinite retention through tiered storage (Day 4) feeds the chain builder; it is a buffer, not the record."
+  transport: "Kafka topic fraud.audit.events (key resource_id) with infinite retention through tiered storage (Day 4) feeds the chain builders; it is a buffer, not the record."
   index: "PostgreSQL index of entry metadata, rebuilt from the segments at any time. A superuser can change the index but not the record, and verification always checks the index against the segments."
   object_lock: { mode: compliance, retention_days: 2555 }
   tiers:
@@ -163,7 +169,7 @@ storage:
         holds: "archive-class segments and a summary index; restore in hours",
         basis: "RBI: 7 years for transaction records",
       }
-  dr: "Segments are replicated to the disaster recovery site. OPEN: the target must satisfy data localisation for payment data; the Singapore DR site in the brief may not."
+  dr: "Segments of a chain are replicated only to locations inside the region of its jurisdiction when data localisation applies. OPEN: the Singapore DR site in the brief is outside India, so the IN chain needs an in-country second site; to be checked against the RBI directive."
   residual_risks:
     - {
         risk: "Cloud account or organisation takeover",
@@ -179,6 +185,11 @@ storage:
         risk: "Producers omit audit events",
         mitigation: "Gap detection on sequence numbers per producer and the hourly verification job",
         residual: "An event never sent is not seen until a reconciliation against the source database.",
+      }
+    - {
+        risk: "A producer puts a raw identifier into a state field",
+        mitigation: "The intake guard scans for card numbers and email addresses",
+        residual: "Other identifiers are not caught by a pattern scan; the rule is enforced in the producers' tests.",
       }
 
 sizing: # ASSUMED volumes and sizes; design volume from docs/03-architecture/sla.md
@@ -198,47 +209,58 @@ sizing: # ASSUMED volumes and sizes; design volume from docs/03-architecture/sla
 retention:
   pdf_minimum_years: { FRAUD_DECISION: 7, default: 1 } # RBI 7 years for transaction records, PCI DSS 1 year for detailed trails [PDF p.26]
   design_years: 7
-  why_one_period: "All types share one chain and are stored in the same segments, so retention is per segment and the longest requirement governs. Per-type deletion is not possible without breaking the chain."
-  after_expiry: "Segments are retained and personal identifiers become unreadable (see pseudonymisation). A review of the storage cost at 10 years is open (ASSUMED)."
+  by_jurisdiction: # AuditEvent.jurisdiction drives retention and the chain
+    IN: { years: 7, basis: "RBI minimum for transaction records [PDF p.26]" }
+    default:
+      {
+        years: 7,
+        basis: "ASSUMED: same as IN until each other jurisdiction has been reviewed. A jurisdiction with a shorter lawful period gets its own chain and object lock period.",
+      }
+  why_one_period: "Within one chain all types share segments, so retention is per segment and the longest requirement governs. Jurisdictions with different periods are separated by chain, not by entry; per-type deletion would break the chain."
+  after_expiry: "Segments are retained and identifiers become unreadable (see pseudonymisation). A review of the storage cost at 10 years is open (ASSUMED)."
 
 pseudonymisation:
-  method: "Field-level envelope encryption: personal identifiers are encrypted in pii_ciphertext with a data key per data subject, held in the key service. The entry hash covers the ciphertext, so destroying the key changes nothing in the chain."
-  subject_ref: "HMAC-SHA-256 of the customer identifier under an epoch key rotated every year. Destroying an epoch key makes the references of that epoch unlinkable."
-  pii_in_entries:
-    [customer_id, device_id, ip_address, email, phone, billing_address]
-  not_pii: [card_hash, transaction_id, rule_id, model_version] # card_hash is an HMAC already (persistence.md) and stays as a pseudonymous reference
-  at_expiry: "The data key of each subject whose entries are all past retention is destroyed by the key service. This is the PseudonymiseSubject command."
+  method: "Entries carry tokens, never identifiers. The producer replaces each personal identifier by a token before it publishes the event: an HMAC-SHA-256 of the identifier under an epoch key, from the token service. before_state and after_state hold tokens only, which is the Day 4 rule for AuditEvent."
+  subject_refs: "AuditEvent.subject_refs lists the tokens of the data subjects of the event (customer, card, device, address of connection). They are what erasure and queries by card or customer use."
+  vault: "The token vault, owned by audit-compliance and encrypted at rest, maps token to identifier. While the mapping exists a decision can be explained in full; the chain never contains the identifier."
+  must_be_tokenised:
+    [customer_id, device_id, ip_address, email, phone, billing_address, pan]
+  not_pii: [card_hash, transaction_id, rule_id, model_version] # card_hash is an HMAC already (persistence.md) and is its own pseudonymous token
+  at_expiry: "When every entry that carries a token is past the retention of its jurisdiction, the vault mapping of the token is deleted by the PseudonymiseSubject command. Entries and hashes do not change. The epoch key is destroyed one retention period after its epoch ends, which makes the tokens impossible to recompute."
   erasure_requests: "Assessed against the retention period (AssessErasureRequest). Inside the retention period they are deferred and completed at expiry. Only when no retention duty remains are they cleared and executed at once. Legal review of this reading of GDPR Article 17(3)(b) is required."
-  limits: "Pseudonymised data is still personal data if the HMAC key and the card hash remain linkable to other datasets. Full anonymisation also destroys the epoch key."
+  limits: "Tokens remain linkable to each other until the epoch key is destroyed, so pseudonymised data is still personal data in the meantime. A raw identifier written into a state field defeats the design; the intake guard catches card numbers and email addresses only."
 
 queries:
   index_columns:
     [
-      sequence,
+      sequence_number,
       timestamp,
       event_type,
       actor_id,
       resource_type,
       resource_id,
-      card_ref,
       subject_ref,
-      segment_id,
+      chain_id,
+      jurisdiction,
       offset,
     ]
   indexes:
-    - { name: idx_card_time, columns: [card_ref, timestamp] }
+    - { name: idx_subject_time, columns: [subject_ref, timestamp] }
     - { name: idx_type_actor_time, columns: [event_type, actor_id, timestamp] }
     - { name: idx_type_time, columns: [event_type, timestamp] }
-    - { name: idx_resource, columns: [resource_type, resource_id, sequence] }
+    - {
+        name: idx_resource,
+        columns: [resource_type, resource_id, sequence_number],
+      }
   patterns:
     - {
         id: Q1,
         name: "All decisions for a card in a date range",
         event_types: [FRAUD_DECISION],
-        filters: [card_ref, timestamp],
-        index: idx_card_time,
+        filters: [subject_ref, timestamp],
+        index: idx_subject_time,
         p99_ms: 2000,
-        returns: "entries with inclusion proofs",
+        returns: "entries with inclusion proofs; the card is given as its token",
       }
     - {
         id: Q2,
@@ -277,7 +299,7 @@ queries:
 api:
   base_path: /audit/v1
   auth: "OIDC with the compliance-auditor role. External assessors get time-boxed federated accounts with the same role."
-  card_lookup: "Queries take card_ref (the HMAC card hash). A lookup by PAN is a separate privileged operation that is itself audited; the API never logs a PAN."
+  card_lookup: "Queries take subject_ref, the token of the card (its HMAC card hash). A lookup by PAN is a separate privileged operation that is itself audited; the API never logs a PAN."
   every_call_audited: "Every call produces an audit_queried event (QueryAudit, type CARDHOLDER_DATA_ACCESS)."
   operations:
     - {
@@ -311,10 +333,10 @@ api:
     - {
         id: getEntry,
         method: GET,
-        path: "/entries/{entryId}",
+        path: "/entries/{chainId}/{sequenceNumber}",
         pattern: null,
         role: compliance-auditor,
-        returns: "entry, Merkle inclusion proof, signed segment root",
+        returns: "AuditRecord, Merkle inclusion proof, signed segment root",
       }
     - {
         id: verifyRange,
@@ -322,7 +344,7 @@ api:
         path: "/verify",
         pattern: null,
         role: compliance-auditor,
-        returns: "verification report for a time range: segments checked, hashes recomputed, signatures and anchors checked, first failure if any",
+        returns: "verification report for a chain and time range: segments checked, hashes recomputed, signatures and anchors checked, first failure if any",
       }
 
 access:
