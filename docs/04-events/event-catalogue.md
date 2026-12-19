@@ -6,12 +6,12 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 
 | Item | Count |
 |---|---:|
-| Domain events | 101 |
-| Commands | 94 |
+| Domain events | 109 |
+| Commands | 98 |
 | Policies | 33 |
 | Aggregates | 24 |
 | Read models | 6 |
-| Events published to Kafka | 34 |
+| Events published to Kafka | 35 |
 | External systems | 9 |
 
 ## Events by stage
@@ -65,7 +65,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | step_up_failed | StepUpChallenge | risk-scoring | RecordStepUpResult |  |  | PO-STEPUP-FAIL-NOTICE |
 | step_up_timed_out | StepUpChallenge | risk-scoring | ExpireStepUp |  |  | PO-STEPUP-FAIL-NOTICE |
 
-### Case management (10)
+### Case management (11)
 
 | Event | Aggregate | Service | Command | Kafka topic | Audit type | Consumed by |
 |---|---|---|---|---|---|---|
@@ -74,34 +74,39 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | case_investigation_started | FraudCase | case-management | StartInvestigation | fraud.cases.events |  | RM-CASE-TIMELINE |
 | account_status_retrieved | FraudCase | case-management | CheckAccountStatus |  |  | RM-CASE-TIMELINE |
 | case_sla_breached | FraudCase | case-management | CheckCaseSla |  |  | PO-ESCALATE |
-| case_escalated | FraudCase | case-management | EscalateCase | fraud.cases.events |  | RM-CASE-BACKLOG; RM-CASE-TIMELINE |
+| case_escalated | FraudCase | case-management | EscalateCase | fraud.cases.events |  | RM-CASE-BACKLOG; RM-CASE-TIMELINE; saga FraudInvestigationSaga |
 | case_resolved | FraudCase | case-management | ResolveCase | fraud.cases.events | CASE_ACTION | PO-PROFILE-CASE; PO-GRAPH-LABEL; RM-RULE-EFFECTIVENESS; RM-MODEL-PERFORMANCE; RM-CASE-BACKLOG; RM-CASE-TIMELINE; saga FraudInvestigationSaga; audit chain |
-| case_reopened | FraudCase | case-management | ReopenCase | fraud.cases.events |  | RM-CASE-BACKLOG |
-| case_notice_requested | FraudCase | case-management | RequestCaseNotice | fraud.notifications |  | PO-NOTIFY-CASE |
+| case_reopened | FraudCase | case-management | ReopenCase | fraud.cases.events |  | RM-CASE-BACKLOG; saga CardBlockingSaga |
+| case_notice_requested | FraudCase | case-management | RequestCaseNotice | fraud.notifications |  | PO-NOTIFY-CASE; saga FraudInvestigationSaga and CardBlockingSaga |
 | communication_recorded | FraudCase | case-management | RecordCommunication |  |  | terminal: entry added to the case timeline |
+| case_cancelled | FraudCase | case-management | CancelCase | fraud.cases.events |  | RM-CASE-BACKLOG; RM-CASE-TIMELINE; saga FraudInvestigationSaga |
 
-### Card actions (9)
+### Card actions (12)
 
 | Event | Aggregate | Service | Command | Kafka topic | Audit type | Consumed by |
 |---|---|---|---|---|---|---|
 | card_freeze_requested | CardAction | case-management | RequestCardFreeze | fraud.cases.events |  | saga FraudInvestigationSaga |
 | card_frozen | CardAction | case-management | RecordCardActionResult | fraud.cases.events | CASE_ACTION | RM-CASE-TIMELINE; saga FraudInvestigationSaga; audit chain |
-| card_freeze_failed | CardAction | case-management | RecordCardActionResult |  |  | saga FraudInvestigationSaga |
+| card_freeze_failed | CardAction | case-management | RecordCardActionResult |  |  | RM-CASE-TIMELINE; saga FraudInvestigationSaga |
 | card_unfreeze_requested | CardAction | case-management | RequestCardUnfreeze | fraud.cases.events |  | saga FraudInvestigationSaga |
 | card_unfrozen | CardAction | case-management | RecordCardActionResult | fraud.cases.events | CASE_ACTION | RM-CASE-TIMELINE; saga FraudInvestigationSaga; audit chain |
 | card_block_requested | CardAction | case-management | RequestCardBlock | fraud.cases.events |  | saga CardBlockingSaga |
 | card_blocked | CardAction | case-management | RecordCardActionResult | fraud.cases.events | CASE_ACTION | RM-CASE-TIMELINE; saga CardBlockingSaga; audit chain |
 | card_replacement_requested | CardAction | case-management | RequestCardReplacement | fraud.cases.events |  | saga CardBlockingSaga |
-| card_replacement_issued | CardAction | case-management | RecordCardActionResult | fraud.cases.events | CASE_ACTION | saga CardBlockingSaga; audit chain |
+| card_replacement_issued | CardAction | case-management | RecordCardActionResult | fraud.cases.events | CASE_ACTION | RM-CASE-TIMELINE; saga CardBlockingSaga; audit chain |
+| card_unfreeze_failed | CardAction | case-management | RecordCardActionResult |  |  | RM-CASE-TIMELINE; saga FraudInvestigationSaga |
+| card_block_failed | CardAction | case-management | RecordCardActionResult |  |  | RM-CASE-TIMELINE; saga CardBlockingSaga |
+| card_replacement_failed | CardAction | case-management | RecordCardActionResult |  |  | RM-CASE-TIMELINE; saga CardBlockingSaga |
 
-### Chargebacks (2)
+### Chargebacks (3)
 
 | Event | Aggregate | Service | Command | Kafka topic | Audit type | Consumed by |
 |---|---|---|---|---|---|---|
-| chargeback_initiated | Chargeback | case-management | InitiateChargeback | fraud.cases.events | CASE_ACTION | saga FraudInvestigationSaga; audit chain |
+| chargeback_initiated | Chargeback | case-management | InitiateChargeback | fraud.cases.events | CASE_ACTION | RM-CASE-TIMELINE; saga FraudInvestigationSaga; audit chain |
 | chargeback_outcome_received | Chargeback | case-management | RecordChargebackOutcome | fraud.cases.events |  | PO-GRAPH-LABEL-CB; RM-RULE-EFFECTIVENESS; RM-MODEL-PERFORMANCE |
+| chargeback_submission_failed | Chargeback | case-management | RecordChargebackOutcome |  |  | RM-CASE-TIMELINE; saga FraudInvestigationSaga |
 
-### Saga lifecycle (6)
+### Saga lifecycle (9)
 
 | Event | Aggregate | Service | Command | Kafka topic | Audit type | Consumed by |
 |---|---|---|---|---|---|---|
@@ -109,8 +114,11 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | investigation_saga_completed | FraudInvestigationSaga | case-management | FinishInvestigationSaga |  |  | terminal: saga state |
 | investigation_saga_compensated | FraudInvestigationSaga | case-management | CompensateInvestigationSaga |  | CASE_ACTION | audit chain |
 | card_blocking_saga_started | CardBlockingSaga | case-management | StartCardBlockingSaga |  |  | terminal: saga state |
-| card_blocking_saga_completed | CardBlockingSaga | case-management | FinishCardBlockingSaga |  |  | terminal: saga state |
+| card_blocking_saga_completed | CardBlockingSaga | case-management | FinishCardBlockingSaga |  |  | saga FraudInvestigationSaga |
 | card_blocking_saga_compensated | CardBlockingSaga | case-management | CompensateCardBlockingSaga |  | CASE_ACTION | audit chain |
+| investigation_aborted | FraudInvestigationSaga | case-management | AbortInvestigation |  | CASE_ACTION | RM-CASE-TIMELINE; saga FraudInvestigationSaga; audit chain |
+| investigation_saga_needs_attention | FraudInvestigationSaga | case-management | FlagInvestigationSagaForAttention |  |  | RM-CASE-TIMELINE |
+| card_blocking_saga_needs_attention | CardBlockingSaga | case-management | FlagCardBlockingSagaForAttention |  |  | RM-CASE-TIMELINE; saga FraudInvestigationSaga |
 
 ### Notification (5)
 
@@ -128,7 +136,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 |---|---|---|---|---|---|---|
 | customer_profile_updated | CustomerProfile | customer-profile | UpdateCustomerProfile | fraud.profiles.updates |  | PO-FEATURE-PROFILE |
 | device_registered | CustomerProfile | customer-profile | RegisterDevice |  |  | terminal: device inventory change |
-| customer_profile_corrected | CustomerProfile | customer-profile | CorrectCustomerProfile |  | ADMIN_ACTION | audit chain |
+| customer_profile_corrected | CustomerProfile | customer-profile | CorrectCustomerProfile |  | ADMIN_ACTION | saga CardBlockingSaga; audit chain |
 
 ### Reference data (2)
 
@@ -228,7 +236,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | EscalateCase | FraudCase | policy: PO-ESCALATE |
 | ResolveCase | FraudCase | actor: fraud-analyst |
 | ReopenCase | FraudCase | actor: fraud-analyst |
-| RequestCaseNotice | FraudCase | saga: FraudInvestigationSaga |
+| RequestCaseNotice | FraudCase | saga: FraudInvestigationSaga, CardBlockingSaga |
 | RecordCommunication | FraudCase | policy: PO-COMMS-HISTORY |
 | RequestCardFreeze | CardAction | saga: FraudInvestigationSaga |
 | RequestCardUnfreeze | CardAction | saga: FraudInvestigationSaga |
@@ -250,7 +258,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | ExpireNotification | Notification | scheduler: per notification |
 | UpdateCustomerProfile | CustomerProfile | policy: PO-PROFILE-DECISION, PO-PROFILE-CASE |
 | RegisterDevice | CustomerProfile | policy: PO-DEVICE |
-| CorrectCustomerProfile | CustomerProfile | system: case-management |
+| CorrectCustomerProfile | CustomerProfile | saga: CardBlockingSaga |
 | PublishReferenceUpdate | ReferenceList | actor: reference-data-steward; policy: PO-WATCHLIST |
 | AddWatchlistEntry | ReferenceList | external: card-network |
 | RefreshReferenceCacheIngestion | transaction-ingestion | policy: PO-REF-INGESTION |
@@ -290,6 +298,10 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | AuthoriseRequest | ApiClient | system: api-gateway |
 | LimitRate | ApiClient | system: api-gateway |
 | TightenRateLimits | ApiClient | system: alert automation on fraud rate above 5% |
+| CancelCase | FraudCase | saga: FraudInvestigationSaga |
+| AbortInvestigation | FraudInvestigationSaga | actor: fraud-analyst |
+| FlagInvestigationSagaForAttention | FraudInvestigationSaga | system: case-management |
+| FlagCardBlockingSagaForAttention | CardBlockingSaga | system: case-management |
 
 ## Policies (whenever event, then command)
 
@@ -346,11 +358,11 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | StepUpChallenge | risk-scoring | 4 |
 | CustomerProfile | customer-profile | 3 |
 | ReferenceList | reference-data | 2 |
-| FraudCase | case-management | 10 |
-| CardAction | case-management | 9 |
-| Chargeback | case-management | 2 |
-| FraudInvestigationSaga | case-management | 3 |
-| CardBlockingSaga | case-management | 3 |
+| FraudCase | case-management | 11 |
+| CardAction | case-management | 12 |
+| Chargeback | case-management | 3 |
+| FraudInvestigationSaga | case-management | 5 |
+| CardBlockingSaga | case-management | 4 |
 | Notification | notification | 5 |
 | AuditChain | audit-compliance | 5 |
 | RegulatoryReport | audit-compliance | 2 |
@@ -366,8 +378,8 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | RM-GEO-HEATMAP | Geographic heat map | analytics | every minute | risk_decision_made, transaction_enriched |
 | RM-RULE-EFFECTIVENESS | Rule effectiveness | analytics | continuous | rule_evaluated, fraud_alert_raised, case_resolved, chargeback_outcome_received |
 | RM-MODEL-PERFORMANCE | Model performance | analytics | daily | ml_scored, challenger_scored, case_resolved, chargeback_outcome_received, model_performance_computed, challenger_evaluation_completed |
-| RM-CASE-BACKLOG | Case management backlog | analytics | continuous | case_created, case_assigned, case_escalated, case_resolved, case_reopened |
-| RM-CASE-TIMELINE | Case investigation timeline | case-management | continuous | fraud_alert_raised, case_created, case_assigned, case_investigation_started, case_escalated, case_resolved, account_status_retrieved, card_frozen, card_unfrozen, card_blocked, notification_sent, notification_delivered, notification_failed |
+| RM-CASE-BACKLOG | Case management backlog | analytics | continuous | case_created, case_assigned, case_escalated, case_resolved, case_reopened, case_cancelled |
+| RM-CASE-TIMELINE | Case investigation timeline | case-management | continuous | fraud_alert_raised, case_created, case_assigned, case_investigation_started, case_escalated, case_resolved, account_status_retrieved, card_frozen, card_unfrozen, card_blocked, notification_sent, notification_delivered, notification_failed, case_cancelled, card_freeze_failed, card_unfreeze_failed, card_block_failed, card_replacement_failed, card_replacement_issued, chargeback_initiated, chargeback_submission_failed, investigation_aborted, investigation_saga_needs_attention, card_blocking_saga_needs_attention |
 
 ## External integration points
 
@@ -379,8 +391,8 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | third-party-enrichment | transaction_enriched |  |
 | regulatory-reporting | regulatory_report_submitted |  |
 | legacy-monolith | legacy_transaction_forwarded, legacy_decision_compared | CompareWithLegacyDecision |
-| chargeback-systems | chargeback_initiated, chargeback_outcome_received | RecordChargebackOutcome |
-| issuer-card-system | card_freeze_requested, card_frozen, card_freeze_failed, card_unfreeze_requested, card_unfrozen, card_block_requested, card_blocked, card_replacement_requested, card_replacement_issued | RecordCardActionResult |
+| chargeback-systems | chargeback_initiated, chargeback_outcome_received, chargeback_submission_failed | RecordChargebackOutcome |
+| issuer-card-system | card_freeze_requested, card_frozen, card_freeze_failed, card_unfreeze_requested, card_unfrozen, card_block_requested, card_blocked, card_replacement_requested, card_replacement_issued, card_unfreeze_failed, card_block_failed, card_replacement_failed | RecordCardActionResult |
 | messaging-providers | notification_sent, notification_delivered, notification_failed | RecordDeliveryReceipt, RecordDeliveryFailure |
 
 ## Kafka mapping
@@ -394,7 +406,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | fraud.rules.evaluations | rule_evaluated, rule_shadow_evaluated |
 | fraud.ml.scores | ml_scored, challenger_scored |
 | fraud.graph.signals | graph_signals_computed |
-| fraud.cases.events | case_created, case_assigned, case_investigation_started, case_escalated, case_resolved, case_reopened, card_freeze_requested, card_frozen, card_unfreeze_requested, card_unfrozen, card_block_requested, card_blocked, card_replacement_requested, card_replacement_issued, chargeback_initiated, chargeback_outcome_received |
+| fraud.cases.events | case_created, case_assigned, case_investigation_started, case_escalated, case_resolved, case_reopened, card_freeze_requested, card_frozen, card_unfreeze_requested, card_unfrozen, card_block_requested, card_blocked, card_replacement_requested, card_replacement_issued, chargeback_initiated, chargeback_outcome_received, case_cancelled |
 | fraud.notifications | decision_notice_requested, case_notice_requested |
 | fraud.notifications.status | notification_sent, notification_delivered, notification_failed, notification_expired |
 | fraud.profiles.updates | customer_profile_updated |
@@ -407,7 +419,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 |---|---|
 | ADMIN_ACTION | customer_profile_corrected, regulatory_report_submitted, subject_pseudonymised |
 | CARDHOLDER_DATA_ACCESS | risk_explanation_accessed |
-| CASE_ACTION | case_resolved, card_frozen, card_unfrozen, card_blocked, card_replacement_issued, chargeback_initiated, investigation_saga_compensated, card_blocking_saga_compensated |
+| CASE_ACTION | case_resolved, card_frozen, card_unfrozen, card_blocked, card_replacement_issued, chargeback_initiated, investigation_saga_compensated, card_blocking_saga_compensated, investigation_aborted |
 | CONFIGURATION_CHANGE | reference_data_updated, adaptive_rate_limit_tightened |
 | FRAUD_DECISION | risk_decision_made |
 | MODEL_DEPLOYMENT | challenger_deployed, model_promotion_approved, model_promoted_to_canary, model_promoted_to_champion, model_rolled_back |

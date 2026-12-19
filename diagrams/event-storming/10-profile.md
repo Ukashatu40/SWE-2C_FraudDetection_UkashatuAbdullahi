@@ -12,7 +12,7 @@ flowchart TB
     E_device_registered(["device_registered"]):::evt
     E_customer_profile_corrected(["customer_profile_corrected"]):::evt
   end
-  T_CorrectCustomerProfile["system: case-management"]:::act
+  T_CorrectCustomerProfile["saga: CardBlockingSaga"]:::act
   P_PO_DEVICE{"PO-DEVICE"}:::pol
   G_risk_decision_made(["risk_decision_made<br/>stage: decision"]):::ghost
   P_PO_PROFILE_DECISION{"PO-PROFILE-DECISION"}:::pol

@@ -1,6 +1,6 @@
 # Event Storming: Card actions
 
-Generated from configs/events/event-model.yaml. 9 events. Colours: blue command, orange event, purple policy, green read model, pink external system, light blue role or trigger.
+Generated from configs/events/event-model.yaml. 12 events. Colours: blue command, orange event, purple policy, green read model, pink external system, light blue role or trigger.
 
 ```mermaid
 flowchart TB
@@ -19,6 +19,9 @@ flowchart TB
     E_card_blocked(["card_blocked<br/>fraud.cases.events"]):::evt
     E_card_replacement_requested(["card_replacement_requested<br/>fraud.cases.events"]):::evt
     E_card_replacement_issued(["card_replacement_issued<br/>fraud.cases.events"]):::evt
+    E_card_unfreeze_failed(["card_unfreeze_failed"]):::evt
+    E_card_block_failed(["card_block_failed"]):::evt
+    E_card_replacement_failed(["card_replacement_failed"]):::evt
   end
   X_issuer_card_system{{"issuer-card-system"}}:::ext
   R_RM_CASE_TIMELINE[("RM-CASE-TIMELINE")]:::rm
@@ -33,6 +36,7 @@ flowchart TB
   E_card_frozen --> R_RM_CASE_TIMELINE
   C_RecordCardActionResult --> E_card_freeze_failed
   E_card_freeze_failed -.-> X_issuer_card_system
+  E_card_freeze_failed --> R_RM_CASE_TIMELINE
   C_RequestCardUnfreeze --> E_card_unfreeze_requested
   E_card_unfreeze_requested -.-> X_issuer_card_system
   C_RecordCardActionResult --> E_card_unfrozen
@@ -47,6 +51,16 @@ flowchart TB
   E_card_replacement_requested -.-> X_issuer_card_system
   C_RecordCardActionResult --> E_card_replacement_issued
   E_card_replacement_issued -.-> X_issuer_card_system
+  E_card_replacement_issued --> R_RM_CASE_TIMELINE
+  C_RecordCardActionResult --> E_card_unfreeze_failed
+  E_card_unfreeze_failed -.-> X_issuer_card_system
+  E_card_unfreeze_failed --> R_RM_CASE_TIMELINE
+  C_RecordCardActionResult --> E_card_block_failed
+  E_card_block_failed -.-> X_issuer_card_system
+  E_card_block_failed --> R_RM_CASE_TIMELINE
+  C_RecordCardActionResult --> E_card_replacement_failed
+  E_card_replacement_failed -.-> X_issuer_card_system
+  E_card_replacement_failed --> R_RM_CASE_TIMELINE
   X_issuer_card_system --> C_RecordCardActionResult
   T_RequestCardBlock --> C_RequestCardBlock
   T_RequestCardFreeze --> C_RequestCardFreeze

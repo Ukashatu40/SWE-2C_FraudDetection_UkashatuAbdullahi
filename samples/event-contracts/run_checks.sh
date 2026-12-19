@@ -25,6 +25,9 @@ python samples/event-contracts/check_schemas.py "$DESC" configs/kafka/topics.yam
 echo "== event model against topics and schemas =="
 python samples/event-model/check_event_model.py configs/events/event-model.yaml configs/kafka/topics.yaml "$DESC"
 
+echo "== sagas against the event model and policies =="
+python samples/event-model/check_sagas.py configs/events/event-model.yaml configs/events/sagas.yaml configs/grpc/service-policies.yaml
+
 echo "== gRPC contracts, deadlines and gateway routes =="
 python samples/api-contracts/check_grpc_contracts.py "$DESC" configs/grpc/service-policies.yaml configs/gateway/routes.yaml
 

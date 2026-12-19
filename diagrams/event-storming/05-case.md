@@ -1,6 +1,6 @@
 # Event Storming: Case management
 
-Generated from configs/events/event-model.yaml. 10 events. Colours: blue command, orange event, purple policy, green read model, pink external system, light blue role or trigger.
+Generated from configs/events/event-model.yaml. 11 events. Colours: blue command, orange event, purple policy, green read model, pink external system, light blue role or trigger.
 
 ```mermaid
 flowchart TB
@@ -15,6 +15,7 @@ flowchart TB
     C_ReopenCase["ReopenCase"]:::cmd
     C_RequestCaseNotice["RequestCaseNotice"]:::cmd
     C_RecordCommunication["RecordCommunication"]:::cmd
+    C_CancelCase["CancelCase"]:::cmd
     E_case_created(["case_created<br/>fraud.cases.events"]):::evt
     E_case_assigned(["case_assigned<br/>fraud.cases.events"]):::evt
     E_case_investigation_started(["case_investigation_started<br/>fraud.cases.events"]):::evt
@@ -25,6 +26,7 @@ flowchart TB
     E_case_reopened(["case_reopened<br/>fraud.cases.events"]):::evt
     E_case_notice_requested(["case_notice_requested<br/>fraud.notifications"]):::evt
     E_communication_recorded(["communication_recorded"]):::evt
+    E_case_cancelled(["case_cancelled<br/>fraud.cases.events"]):::evt
   end
   R_RM_CASE_BACKLOG[("RM-CASE-BACKLOG")]:::rm
   R_RM_CASE_TIMELINE[("RM-CASE-TIMELINE")]:::rm
@@ -32,6 +34,7 @@ flowchart TB
   R_RM_RULE_EFFECTIVENESS[("RM-RULE-EFFECTIVENESS")]:::rm
   R_RM_MODEL_PERFORMANCE[("RM-MODEL-PERFORMANCE")]:::rm
   T_AssignCase["saga: FraudInvestigationSaga"]:::act
+  T_CancelCase["saga: FraudInvestigationSaga"]:::act
   A_fraud_analyst(["fraud-analyst"]):::act
   T_CheckCaseSla["schedule: every minute"]:::act
   T_CreateCase["saga: FraudInvestigationSaga"]:::act
@@ -40,7 +43,7 @@ flowchart TB
   G_notification_sent(["notification_sent<br/>stage: notification"]):::ghost
   G_notification_delivered(["notification_delivered<br/>stage: notification"]):::ghost
   G_notification_failed(["notification_failed<br/>stage: notification"]):::ghost
-  T_RequestCaseNotice["saga: FraudInvestigationSaga"]:::act
+  T_RequestCaseNotice["saga: FraudInvestigationSaga or CardBlockingSaga"]:::act
   P_PO_NOTIFY_CASE{"PO-NOTIFY-CASE"}:::pol
   GC_SendNotification["SendNotification<br/>stage: notification"]:::ghost
   P_PO_PROFILE_CASE{"PO-PROFILE-CASE"}:::pol
@@ -71,7 +74,11 @@ flowchart TB
   E_case_reopened --> R_RM_CASE_BACKLOG
   C_RequestCaseNotice --> E_case_notice_requested
   C_RecordCommunication --> E_communication_recorded
+  C_CancelCase --> E_case_cancelled
+  E_case_cancelled --> R_RM_CASE_BACKLOG
+  E_case_cancelled --> R_RM_CASE_TIMELINE
   T_AssignCase --> C_AssignCase
+  T_CancelCase --> C_CancelCase
   A_fraud_analyst --> C_CheckAccountStatus
   T_CheckCaseSla --> C_CheckCaseSla
   T_CreateCase --> C_CreateCase

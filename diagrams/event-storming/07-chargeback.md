@@ -1,6 +1,6 @@
 # Event Storming: Chargebacks
 
-Generated from configs/events/event-model.yaml. 2 events. Colours: blue command, orange event, purple policy, green read model, pink external system, light blue role or trigger.
+Generated from configs/events/event-model.yaml. 3 events. Colours: blue command, orange event, purple policy, green read model, pink external system, light blue role or trigger.
 
 ```mermaid
 flowchart TB
@@ -9,8 +9,10 @@ flowchart TB
     C_RecordChargebackOutcome["RecordChargebackOutcome"]:::cmd
     E_chargeback_initiated(["chargeback_initiated<br/>fraud.cases.events"]):::evt
     E_chargeback_outcome_received(["chargeback_outcome_received<br/>fraud.cases.events"]):::evt
+    E_chargeback_submission_failed(["chargeback_submission_failed"]):::evt
   end
   X_chargeback_systems{{"chargeback-systems"}}:::ext
+  R_RM_CASE_TIMELINE[("RM-CASE-TIMELINE")]:::rm
   R_RM_RULE_EFFECTIVENESS[("RM-RULE-EFFECTIVENESS")]:::rm
   R_RM_MODEL_PERFORMANCE[("RM-MODEL-PERFORMANCE")]:::rm
   T_InitiateChargeback["saga: FraudInvestigationSaga"]:::act
@@ -18,10 +20,14 @@ flowchart TB
   GC_ApplyFraudLabel["ApplyFraudLabel<br/>stage: detection"]:::ghost
   C_InitiateChargeback --> E_chargeback_initiated
   E_chargeback_initiated -.-> X_chargeback_systems
+  E_chargeback_initiated --> R_RM_CASE_TIMELINE
   C_RecordChargebackOutcome --> E_chargeback_outcome_received
   E_chargeback_outcome_received -.-> X_chargeback_systems
   E_chargeback_outcome_received --> R_RM_RULE_EFFECTIVENESS
   E_chargeback_outcome_received --> R_RM_MODEL_PERFORMANCE
+  C_RecordChargebackOutcome --> E_chargeback_submission_failed
+  E_chargeback_submission_failed -.-> X_chargeback_systems
+  E_chargeback_submission_failed --> R_RM_CASE_TIMELINE
   T_InitiateChargeback --> C_InitiateChargeback
   X_chargeback_systems --> C_RecordChargebackOutcome
   E_chargeback_outcome_received --> P_PO_GRAPH_LABEL_CB

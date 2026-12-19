@@ -44,7 +44,7 @@ def consumers(n):
     e = events[n]
     out = [p["id"] for p in pols.values() if n in p["when"]] + [r["id"] for r in rms.values() if n in r["fed_by"]]
     if "saga" in e:
-        out.append("saga " + e["saga"])
+        out.append("saga " + (e["saga"] if isinstance(e["saga"], str) else " and ".join(e["saga"])))
     if "audit" in e:
         out.append("audit chain")
     if not out and "terminal" in e:
@@ -149,7 +149,7 @@ def stage_diagram(st):
                 ghosts[nid("X", ref)] = f'  {nid("X", ref)}{{{{"{ref}"}}}}:::ext'
                 edges.append(f'  {nid("X", ref)} --> {nid("C", c)}')
             elif kind in ("scheduler", "system", "saga"):
-                lab = {"scheduler": "schedule", "system": "system", "saga": "saga"}[kind] + ": " + ref
+                lab = {"scheduler": "schedule", "system": "system", "saga": "saga"}[kind] + ": " + (ref if isinstance(ref, str) else " or ".join(ref))
                 ghosts[nid("T", c)] = f'  {nid("T", c)}["{lab}"]:::act'
                 edges.append(f'  {nid("T", c)} --> {nid("C", c)}')
             elif kind == "policy":
@@ -208,8 +208,9 @@ for p in model["policies"]:
         edges.append(f'  {src} -->|"{p["id"]}"| {tnode}')
 for c in model["commands"]:
     sg = c["trigger"].get("saga")
-    if sg and c.get("aggregate"):
-        edges.append(f'  {nid("AGG", sg)} -.->|"saga step"| {nid("AGG", c["aggregate"])}')
+    for one in ([sg] if isinstance(sg, str) else (sg or [])):
+        if c.get("aggregate"):
+            edges.append(f'  {nid("AGG", one)} -.->|"saga step"| {nid("AGG", c["aggregate"])}')
 for r in model["read_models"]:
     ov.append(f'  {nid("RM", r["id"])}[("{r["id"]}")]:::rm')
     for w in r["fed_by"]:

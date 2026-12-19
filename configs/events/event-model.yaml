@@ -147,6 +147,7 @@ read_models:
           case_escalated,
           case_resolved,
           case_reopened,
+          case_cancelled,
         ],
     }
   - {
@@ -169,6 +170,17 @@ read_models:
           notification_sent,
           notification_delivered,
           notification_failed,
+          case_cancelled,
+          card_freeze_failed,
+          card_unfreeze_failed,
+          card_block_failed,
+          card_replacement_failed,
+          card_replacement_issued,
+          chargeback_initiated,
+          chargeback_submission_failed,
+          investigation_aborted,
+          investigation_saga_needs_attention,
+          card_blocking_saga_needs_attention
         ],
     }
 
@@ -341,7 +353,7 @@ commands:
   - {
       name: RequestCaseNotice,
       aggregate: FraudCase,
-      trigger: { saga: FraudInvestigationSaga },
+      trigger: {saga: [FraudInvestigationSaga, CardBlockingSaga]},
     }
   - {
       name: RecordCommunication,
@@ -456,7 +468,7 @@ commands:
   - {
       name: CorrectCustomerProfile,
       aggregate: CustomerProfile,
-      trigger: { system: case-management },
+      trigger: {saga: CardBlockingSaga},
     }
   # reference data
   - {
@@ -613,6 +625,10 @@ commands:
       aggregate: ApiClient,
       trigger: { system: alert automation on fraud rate above 5% },
     }
+  - {name: CancelCase, aggregate: FraudCase, trigger: {saga: FraudInvestigationSaga}}
+  - {name: AbortInvestigation, aggregate: FraudInvestigationSaga, trigger: {actor: fraud-analyst}}
+  - {name: FlagInvestigationSagaForAttention, aggregate: FraudInvestigationSaga, trigger: {system: case-management}}
+  - {name: FlagCardBlockingSagaForAttention, aggregate: CardBlockingSaga, trigger: {system: case-management}}
 
 events:
   # ---- ingestion ----
@@ -876,6 +892,7 @@ events:
       name: case_escalated,
       aggregate: FraudCase,
       command: EscalateCase,
+      saga: FraudInvestigationSaga,
       stage: case,
       kafka: fraud.cases.events,
       enum: ["CaseEvent.event_type=CASE_EVENT_TYPE_ESCALATED"],
@@ -894,6 +911,7 @@ events:
       name: case_reopened,
       aggregate: FraudCase,
       command: ReopenCase,
+      saga: CardBlockingSaga,
       stage: case,
       kafka: fraud.cases.events,
       enum: ["CaseEvent.event_type=CASE_EVENT_TYPE_REOPENED"],
@@ -902,6 +920,7 @@ events:
       name: case_notice_requested,
       aggregate: FraudCase,
       command: RequestCaseNotice,
+      saga: [FraudInvestigationSaga, CardBlockingSaga],
       stage: case,
       kafka: fraud.notifications,
       enum: ["NotificationRequest.reason=NOTIFICATION_REASON_CASE_UPDATE"],
@@ -1093,6 +1112,7 @@ events:
   - {
       name: card_blocking_saga_completed,
       aggregate: CardBlockingSaga,
+      saga: FraudInvestigationSaga,
       command: FinishCardBlockingSaga,
       stage: saga,
       terminal: "saga state",
@@ -1168,6 +1188,7 @@ events:
       name: customer_profile_corrected,
       aggregate: CustomerProfile,
       command: CorrectCustomerProfile,
+      saga: CardBlockingSaga,
       stage: profile,
       audit: ADMIN_ACTION,
     }
@@ -1430,6 +1451,14 @@ events:
       stage: security,
       audit: CONFIGURATION_CHANGE,
     }
+  - {name: case_cancelled, aggregate: FraudCase, command: CancelCase, stage: case, kafka: fraud.cases.events, enum: ["CaseEvent.event_type=CASE_EVENT_TYPE_CANCELLED"], saga: FraudInvestigationSaga}
+  - {name: card_unfreeze_failed, aggregate: CardAction, command: RecordCardActionResult, stage: card, ext: [issuer-card-system], saga: FraudInvestigationSaga}
+  - {name: card_block_failed, aggregate: CardAction, command: RecordCardActionResult, stage: card, ext: [issuer-card-system], saga: CardBlockingSaga}
+  - {name: card_replacement_failed, aggregate: CardAction, command: RecordCardActionResult, stage: card, ext: [issuer-card-system], saga: CardBlockingSaga}
+  - {name: chargeback_submission_failed, aggregate: Chargeback, command: RecordChargebackOutcome, stage: chargeback, ext: [chargeback-systems], saga: FraudInvestigationSaga}
+  - {name: investigation_aborted, aggregate: FraudInvestigationSaga, command: AbortInvestigation, stage: saga, audit: CASE_ACTION, saga: FraudInvestigationSaga}
+  - {name: investigation_saga_needs_attention, aggregate: FraudInvestigationSaga, command: FlagInvestigationSagaForAttention, stage: saga, terminal: "operations alert, P1 when a customer is locked out or a fraud card is still active, otherwise P2"}
+  - {name: card_blocking_saga_needs_attention, aggregate: CardBlockingSaga, command: FlagCardBlockingSagaForAttention, stage: saga, terminal: "operations alert, P1 when the confirmed-fraud card is still active, otherwise P2", saga: FraudInvestigationSaga}
 
 policies:
   - {

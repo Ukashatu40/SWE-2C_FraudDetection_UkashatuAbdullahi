@@ -100,8 +100,10 @@ for c in cmds.values():
                     errors.append(f"command {c['name']}: unknown policy {pid}")
                 elif policies[pid]["then"] != c["name"]:
                     errors.append(f"command {c['name']}: policy {pid} triggers {policies[pid]['then']}")
-        elif kind == "saga" and ref not in aggs:
-            errors.append(f"command {c['name']}: unknown saga {ref}")
+        elif kind == "saga":
+            for sg in ([ref] if isinstance(ref, str) else ref):
+                if sg not in aggs:
+                    errors.append(f"command {c['name']}: unknown saga {sg}")
         elif kind not in ("actor", "external", "policy", "saga", "scheduler", "system"):
             errors.append(f"command {c['name']}: unknown trigger kind {kind}")
 for p in policies.values():
@@ -145,6 +147,10 @@ for c in cmds.values():
 for n in LIFECYCLE:
     if n not in events:
         errors.append(f"lifecycle event {n} missing")
+
+def sagas_of(e):
+    v = e.get("saga")
+    return [] if v is None else ([v] if isinstance(v, str) else list(v))
 
 def ev_services(e):
     s = e.get("service")
@@ -211,8 +217,9 @@ audit_values = {v.name for v in enums["AuditEventType"].value}
 covered_audit = set()
 for e in events.values():
     n = e["name"]
-    if "saga" in e and e["saga"] not in aggs:
-        errors.append(f"event {n}: unknown saga {e['saga']}")
+    for sg in sagas_of(e):
+        if sg not in aggs:
+            errors.append(f"event {n}: unknown saga {sg}")
     if "audit" in e:
         full = "AUDIT_EVENT_TYPE_" + e["audit"]
         if full not in audit_values:
@@ -256,7 +263,7 @@ def explained(topic, svc):
                 return True
             if kind == "read_model" and rms[ref]["owner"] == svc:
                 return True
-        if "saga" in e and aggs.get(e["saga"]) == svc:
+        if any(aggs.get(sg) == svc for sg in sagas_of(e)):
             return True
     return topic == "fraud.audit.events" and svc == "audit-compliance"
 for t, spec in topics.items():

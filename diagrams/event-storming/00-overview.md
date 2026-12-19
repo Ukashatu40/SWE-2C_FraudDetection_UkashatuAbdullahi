@@ -34,11 +34,11 @@ flowchart LR
     AGG_ReferenceList["ReferenceList<br/>2 events"]:::agg
   end
   subgraph SV_case_management["case-management"]
-    AGG_FraudCase["FraudCase<br/>10 events"]:::agg
-    AGG_CardAction["CardAction<br/>9 events"]:::agg
-    AGG_Chargeback["Chargeback<br/>2 events"]:::agg
-    AGG_FraudInvestigationSaga["FraudInvestigationSaga<br/>3 events"]:::agg
-    AGG_CardBlockingSaga["CardBlockingSaga<br/>3 events"]:::agg
+    AGG_FraudCase["FraudCase<br/>11 events"]:::agg
+    AGG_CardAction["CardAction<br/>12 events"]:::agg
+    AGG_Chargeback["Chargeback<br/>3 events"]:::agg
+    AGG_FraudInvestigationSaga["FraudInvestigationSaga<br/>5 events"]:::agg
+    AGG_CardBlockingSaga["CardBlockingSaga<br/>4 events"]:::agg
   end
   subgraph SV_notification["notification"]
     AGG_Notification["Notification<br/>5 events"]:::agg
@@ -94,10 +94,12 @@ flowchart LR
   AGG_DataSubject -->|"PO-RETENTION"| AGG_DataSubject
   AGG_DataSubject -->|"PO-ERASURE"| AGG_DataSubject
   AGG_FraudInvestigationSaga -.->|"saga step"| AGG_FraudCase
+  AGG_CardBlockingSaga -.->|"saga step"| AGG_FraudCase
   AGG_FraudInvestigationSaga -.->|"saga step"| AGG_CardAction
   AGG_CardBlockingSaga -.->|"saga step"| AGG_CardAction
   AGG_FraudInvestigationSaga -.->|"saga step"| AGG_Chargeback
   AGG_FraudInvestigationSaga -.->|"saga step"| AGG_CardBlockingSaga
+  AGG_CardBlockingSaga -.->|"saga step"| AGG_CustomerProfile
   AGG_RiskDecision --> RM_RM_FRAUD_STATS
   AGG_RiskDecision --> RM_RM_GEO_HEATMAP
   AGG_Transaction --> RM_RM_GEO_HEATMAP
@@ -114,6 +116,9 @@ flowchart LR
   AGG_FraudCase --> RM_RM_CASE_TIMELINE
   AGG_CardAction --> RM_RM_CASE_TIMELINE
   AGG_Notification --> RM_RM_CASE_TIMELINE
+  AGG_Chargeback --> RM_RM_CASE_TIMELINE
+  AGG_FraudInvestigationSaga --> RM_RM_CASE_TIMELINE
+  AGG_CardBlockingSaga --> RM_RM_CASE_TIMELINE
   classDef agg fill:#fff3a3,stroke:#a89500,color:#000
   classDef rm fill:#bfe3bf,stroke:#2e7d32,color:#000
 ```
