@@ -50,6 +50,8 @@ flowchart TB
   GC_UpdateCustomerProfile["UpdateCustomerProfile<br/>stage: profile"]:::ghost
   P_PO_GRAPH_LABEL{"PO-GRAPH-LABEL"}:::pol
   GC_ApplyFraudLabel["ApplyFraudLabel<br/>stage: detection"]:::ghost
+  P_PO_RULE_LABELS{"PO-RULE-LABELS"}:::pol
+  GC_RecordRuleOutcome["RecordRuleOutcome<br/>silent command"]:::ghost
   C_CreateCase --> E_case_created
   E_case_created --> R_RM_CASE_BACKLOG
   E_case_created --> R_RM_CASE_TIMELINE
@@ -98,6 +100,8 @@ flowchart TB
   P_PO_PROFILE_CASE --> GC_UpdateCustomerProfile
   E_case_resolved --> P_PO_GRAPH_LABEL
   P_PO_GRAPH_LABEL --> GC_ApplyFraudLabel
+  E_case_resolved --> P_PO_RULE_LABELS
+  P_PO_RULE_LABELS --> GC_RecordRuleOutcome
   classDef cmd fill:#bcd7ff,stroke:#2b5fa8,color:#000
   classDef evt fill:#ffc58a,stroke:#b35c00,color:#000
   classDef pol fill:#d9c2f0,stroke:#6b3fa0,color:#000

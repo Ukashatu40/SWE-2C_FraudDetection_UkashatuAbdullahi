@@ -1,0 +1,47 @@
+# Feature registry of the feature store (Day 7 for rules, extended on Day 8 for ML).
+# A rule may only use a window that is registered here. samples/rules/check_rules.py enforces it, and the
+# rule-engine rejects such a rule when it is created, so a missing counter never reaches production.
+#
+# A stream is one Redis sorted set per entity, holding the recent transactions that pass its filter.
+# cap: newest entries kept per entity. A count can never exceed it, so thresholds must stay below it.
+# Windows are measured on received_at, the platform's own clock. A channel with a wrong or manipulated
+# clock therefore cannot move its transactions out of a window.
+version: 1
+
+streams:
+  - {id: card_all, scope: cardholder, retention: 24h, cap: 500}
+  - {id: card_atm, scope: cardholder, retention: 60m, cap: 100, filter: {channel: [ATM]}}
+  - {id: card_present, scope: cardholder, retention: 24h, cap: 100, filter: {channel: [POS, ATM]}}
+  - {id: card_ecommerce, scope: cardholder, retention: 24h, cap: 200, filter: {channel: [ECOMMERCE]}}
+  - {id: card_cash_like, scope: cardholder, retention: 24h, cap: 100, filter: {mcc: ["7995", "4829", "6051", "6050"]}}
+  - {id: device_all, scope: device, retention: 60m, cap: 200}
+  - {id: network_all, scope: network, retention: 10m, cap: 500}
+  - {id: terminal_all, scope: terminal, retention: 60m, cap: 500}
+  # Filtered to small e-commerce payments, otherwise one large merchant would fill its set within a second.
+  - {id: merchant_low_value, scope: merchant, retention: 10m, cap: 1000, filter: {channel: [ECOMMERCE], max_amount_inr: 100}}
+
+# aggregate: count, count_distinct, sum, avg, min, max include the current transaction.
+# previous and previous_age_s describe the transaction before it.
+features:
+  - {name: txn_count_10m, stream: card_all, aggregate: count, of: transaction.id, duration: 10m}
+  - {name: txn_count_60m, stream: card_all, aggregate: count, of: transaction.id, duration: 60m}
+  - {name: distinct_merchants_30m, stream: card_all, aggregate: count_distinct, of: transaction.merchant_id, duration: 30m}
+  - {name: amount_sum_24h, stream: card_all, aggregate: sum, of: transaction.amount_inr, duration: 24h}
+  - {name: amount_min_24h, stream: card_all, aggregate: min, of: transaction.amount_inr, duration: 24h}
+  - {name: amount_max_24h, stream: card_all, aggregate: max, of: transaction.amount_inr, duration: 24h}
+  - {name: amount_avg_24h, stream: card_all, aggregate: avg, of: transaction.amount_inr, duration: 24h}
+  - {name: atm_distinct_countries_60m, stream: card_atm, aggregate: count_distinct, of: transaction.merchant_country, duration: 60m}
+  - {name: ecom_count_24h, stream: card_ecommerce, aggregate: count, of: transaction.id, duration: 24h}
+  - {name: cash_like_sum_24h, stream: card_cash_like, aggregate: sum, of: transaction.amount_inr, duration: 24h}
+  - {name: prev_present_country, stream: card_present, aggregate: previous, of: transaction.merchant_country, duration: 24h}
+  - {name: prev_present_age_s, stream: card_present, aggregate: previous_age_s, of: transaction.id, duration: 24h}
+  - {name: device_distinct_cards_60m, stream: device_all, aggregate: count_distinct, of: transaction.card, duration: 60m}
+  - {name: ip_distinct_cards_10m, stream: network_all, aggregate: count_distinct, of: transaction.card, duration: 10m}
+  - {name: terminal_distinct_cards_60m, stream: terminal_all, aggregate: count_distinct, of: transaction.card, duration: 60m}
+  - {name: merchant_low_value_cards_10m, stream: merchant_low_value, aggregate: count_distinct, of: transaction.card, duration: 10m}
+
+# Batch features, computed daily per card [PDF p.33].
+batch:
+  - {name: is_new_country, type: boolean, description: "merchant country not seen on this card in 365 days"}
+  - {name: is_new_mcc, type: boolean, description: "merchant category not seen on this card in 365 days"}
+  - {name: ecom_share_90d, type: number, description: "share of the card's transactions in 90 days that were e-commerce, 0 to 1"}

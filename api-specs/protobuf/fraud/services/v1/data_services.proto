@@ -50,9 +50,12 @@ message GetFeaturesRequest {
   repeated string feature_names = 4; // empty means the default set of the consumer
   string consumer = 5; // calling service, for example rule-engine
   string transaction_id = 6;
-  // When true, windowed counters are updated idempotently per transaction_id before reading
-  // (read-your-writes for velocity rules). Which caller sets this is decided on Days 7 and 8.
+  // When true, the transaction below is added to its windows before they are read, so a burst sees
+  // itself. Adding is idempotent per transaction_id: rule-engine and anomaly-detection both set it,
+  // and whichever call arrives first records the transaction (docs/adr/ADR-010).
   bool record_transaction = 7;
+  // The transaction the features are for. Required when record_transaction is true.
+  fraud.common.v1.EnrichedTransaction transaction = 8;
 }
 
 message FeatureValue {
@@ -67,6 +70,8 @@ message FeatureValue {
 
 message GetFeaturesResponse {
   map<string, FeatureValue> features = 1;
+  // Requested features that could not be read, for example because Redis did not answer in time.
+  // A feature without a value (no previous transaction) is in neither list: that is an answer, not a failure.
   repeated string missing = 2;
   google.protobuf.Timestamp as_of = 3;
   bool defaults_used = 4; // true when population defaults replaced personalised values

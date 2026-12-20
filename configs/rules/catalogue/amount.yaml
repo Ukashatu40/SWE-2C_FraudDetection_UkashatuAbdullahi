@@ -1,0 +1,60 @@
+# Amount rules [PDF pp.9, 32].
+rules:
+  - rule_id: AMT-001
+    version: 1
+    name: Domestic transaction above 500,000 INR
+    description: Single large domestic transaction. The threshold is the brief's own example. Large does not mean fraudulent, so the cardholder is asked to confirm.
+    category: amount
+    severity: medium
+    author: rule-analyst-01
+    created_at: "2026-12-20T09:00:00Z"
+    effective_date: "2026-12-28"
+    entity_scope: cardholder
+    priority: 200
+    when:
+      and:
+        - {field: card.is_international, operator: eq, value: false}
+        - {field: transaction.amount_inr, operator: gt, value: 500000}
+    actions:
+      - {type: score_adjust, delta: 200}
+      - {type: step_up_auth, method: OTP}
+    max_evaluation_time_ms: 1
+
+  - rule_id: AMT-002
+    version: 1
+    name: International transaction above 100,000 INR
+    description: Single large transaction at a merchant outside the issuing country. The threshold is the brief's own example, applied to the amount converted to INR.
+    category: amount
+    severity: high
+    author: rule-analyst-01
+    created_at: "2026-12-20T09:00:00Z"
+    effective_date: "2026-12-28"
+    entity_scope: cardholder
+    priority: 210
+    when:
+      and:
+        - {field: card.is_international, operator: eq, value: true}
+        - {field: transaction.amount_inr, operator: gt, value: 100000}
+    actions:
+      - {type: score_adjust, delta: 250}
+      - {type: step_up_auth, method: OTP}
+    max_evaluation_time_ms: 1
+
+  - rule_id: AMT-003
+    version: 1
+    name: Amount far above the cardholder's average
+    description: More than 5 standard deviations above the 90 day mean (p.9). The 5,000 INR floor stops the rule from firing on small amounts for people whose spending hardly varies.
+    category: amount
+    severity: high
+    author: rule-analyst-01
+    created_at: "2026-12-20T09:00:00Z"
+    effective_date: "2026-12-28"
+    entity_scope: cardholder
+    priority: 220
+    when:
+      and:
+        - {field: derived.amount_zscore_90d, operator: gt, value: 5}
+        - {field: transaction.amount_inr, operator: gte, value: 5000}
+    actions:
+      - {type: score_adjust, delta: 250}
+    max_evaluation_time_ms: 1

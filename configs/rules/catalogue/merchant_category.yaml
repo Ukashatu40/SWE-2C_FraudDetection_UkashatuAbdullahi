@@ -1,0 +1,69 @@
+# Merchant category rules [PDF pp.9, 32]. 7995 gambling, 4829 wire transfer, 6051 cryptocurrency, 6050 quasi-cash.
+rules:
+  - rule_id: MCC-001
+    version: 1
+    name: First use of a high-risk merchant category
+    description: First transaction in a year at a gambling, wire transfer, cryptocurrency or quasi-cash merchant. These categories turn a stolen card into money that cannot be recovered.
+    category: merchant_category
+    severity: medium
+    author: rule-analyst-01
+    created_at: "2026-12-20T09:00:00Z"
+    effective_date: "2026-12-28"
+    entity_scope: cardholder
+    priority: 400
+    when:
+      and:
+        - {field: transaction.mcc, operator: in, value: ["7995", "4829", "6051", "6050"]}
+        - {field: feature.is_new_mcc, operator: eq, value: true}
+    actions:
+      - {type: score_adjust, delta: 200}
+      - {type: step_up_auth, method: OTP}
+    max_evaluation_time_ms: 1
+
+  - rule_id: MCC-002
+    version: 1
+    name: Young card moving money to cash-like merchants
+    description: More than 200,000 INR in 24 hours to cash-like merchants on a card issued less than 120 days ago. Synthetic identities build 90 days of history and then cash out (p.18), so the age limit is set above that.
+    category: merchant_category
+    severity: high
+    author: rule-analyst-01
+    created_at: "2026-12-20T09:00:00Z"
+    effective_date: "2026-12-28"
+    entity_scope: cardholder
+    priority: 410
+    when:
+      and:
+        - {field: profile.card_age_days, operator: lt, value: 120}
+        - field: transaction.amount_inr
+          temporal_window: {aggregate: sum, duration: 24h, stream: card_cash_like}
+          operator: gt
+          value: 200000
+    actions:
+      - {type: score_adjust, delta: 450}
+      - {type: flag}
+    max_evaluation_time_ms: 1
+
+  - rule_id: MCC-003
+    version: 1
+    name: Electronics purchase after a card test
+    description: A purchase of 25,000 INR or more at an electronics merchant on a card that also had a payment of at most 100 INR in the last 24 hours. This is the second half of the attack on leaked cards (p.18).
+    category: merchant_category
+    severity: high
+    author: rule-analyst-01
+    created_at: "2026-12-20T09:00:00Z"
+    effective_date: "2026-12-28"
+    entity_scope: cardholder
+    applies_to: {channels: [ECOMMERCE, MOBILE_WALLET]}
+    priority: 420
+    when:
+      and:
+        - {field: transaction.mcc, operator: in, value: ["5732", "5045", "5722"]}
+        - {field: transaction.amount_inr, operator: gte, value: 25000}
+        - field: transaction.amount_inr
+          temporal_window: {aggregate: min, duration: 24h}
+          operator: lte
+          value: 100
+    actions:
+      - {type: score_adjust, delta: 400}
+      - {type: step_up_auth, method: BIOMETRIC}
+    max_evaluation_time_ms: 1

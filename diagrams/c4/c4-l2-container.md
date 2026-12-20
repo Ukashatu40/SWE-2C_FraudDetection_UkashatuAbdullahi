@@ -121,7 +121,7 @@ flowchart TB
   SVC -.->|"every service publishes fraud.audit.events"| KAFKA
 
   KAFKA -.->|"fraud.reference.updates"| TI
-  KAFKA -.->|"fraud.reference.updates, fraud.transactions.enriched"| RE
+  KAFKA -.->|"fraud.reference.updates, fraud.transactions.enriched, fraud.cases.events"| RE
   KAFKA -.->|"fraud.transactions.enriched, fraud.cases.events"| GA
   KAFKA -.->|"fraud.transactions.enriched, fraud.profiles.updates"| FS
   KAFKA -.->|"fraud.decisions, fraud.cases.events"| CP
@@ -147,7 +147,7 @@ flowchart TB
 | fraud.rules.evaluations | added | rule-engine | analytics |
 | fraud.ml.scores | added | anomaly-detection | analytics |
 | fraud.graph.signals | added | graph-analysis | none (kept for replay and analysis) |
-| fraud.cases.events | added | case-management | customer-profile, graph-analysis, analytics |
+| fraud.cases.events | added | case-management | customer-profile, graph-analysis, rule-engine, analytics |
 | fraud.notifications | notifications.outbound (p.7) | risk-scoring, case-management | notification |
 | fraud.notifications.status | added | notification | case-management |
 | fraud.profiles.updates | added | customer-profile | feature-store |

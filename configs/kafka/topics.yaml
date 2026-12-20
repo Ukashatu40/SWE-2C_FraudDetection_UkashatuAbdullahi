@@ -72,6 +72,12 @@ topics:
           concurrency: 1,
         }
       - {
+          service: rule-engine,
+          group: rule-engine.history-archiver,
+          t_proc_ms: 0.5,
+          concurrency: 1,
+        }
+      - {
           service: analytics,
           group: analytics.geo-heatmap,
           t_proc_ms: 0.5,
@@ -189,6 +195,12 @@ topics:
           service: graph-analysis,
           group: graph-analysis.label-updater,
           t_proc_ms: 5,
+          concurrency: 1,
+        }
+      - {
+          service: rule-engine,
+          group: rule-engine.label-reader,
+          t_proc_ms: 1,
           concurrency: 1,
         }
       - {

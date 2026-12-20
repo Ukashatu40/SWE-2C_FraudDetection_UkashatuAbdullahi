@@ -612,6 +612,16 @@ components:
         decidedAt: {type: string, format: date-time}
         explanationText: {type: string, description: 'human-readable, contains no personal data'}
       x-proto-message: fraud.events.v1.RiskDecision
+    RuleActionDetail:
+      type: object
+      description: One action of a triggered rule, with its parameters.
+      properties:
+        type: {$ref: '#/components/schemas/RuleActionType'}
+        scoreDelta: {type: integer, format: int32, description: SCORE_ADJUST}
+        stepUpMethod: {type: string, description: 'STEP_UP_AUTH: OTP, BIOMETRIC or CHALLENGE'}
+        notifyChannel: {type: string, description: 'NOTIFY: a NotificationChannel name without its prefix'}
+        notifyTemplate: {type: string, description: NOTIFY}
+      x-proto-message: fraud.events.v1.RuleActionDetail
     RuleEffectiveness:
       type: object
       properties:
@@ -625,11 +635,12 @@ components:
         ruleName: {type: string}
         triggered: {type: boolean}
         severity: {$ref: '#/components/schemas/Severity'}
-        action: {$ref: '#/components/schemas/RuleActionType'}
-        scoreDelta: {type: integer, format: int32}
+        action: {$ref: '#/components/schemas/RuleActionType', description: 'the strongest action: BLOCK, STEP_UP_AUTH, SCORE_ADJUST, FLAG, NOTIFY'}
+        scoreDelta: {type: integer, format: int32, description: sum of the SCORE_ADJUST actions}
         matchedValues: {type: object, additionalProperties: {type: string}, description: condition field to observed value}
         evalMicros: {type: integer, format: int64, minimum: 0}
         shadow: {type: boolean, description: evaluated in shadow mode; does not affect the decision}
+        actions: {type: array, items: {$ref: '#/components/schemas/RuleActionDetail'}, description: every action of the rule}
       x-proto-message: fraud.events.v1.RuleResult
     RuleStat:
       type: object

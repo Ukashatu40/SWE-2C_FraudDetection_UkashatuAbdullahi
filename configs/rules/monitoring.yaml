@@ -1,0 +1,20 @@
+# Monitoring of single rules [PDF pp.9, 32]. The Day 12 Prometheus rules are derived from this file.
+# source prometheus: live, from the rule-engine pods. source analytics: daily, once cases and chargebacks give labels.
+metrics:
+  - {name: trigger_rate, source: prometheus, meter: rule_evaluation, live: true, expr: 'sum by (rule) (rate(rule_evaluation_seconds_count{mode="active",result="TRUE"}[15m])) / sum by (rule) (rate(rule_evaluation_seconds_count{mode="active"}[15m]))', meaning: "share of evaluations in which the rule triggers"}
+  - {name: undecided_rate, source: prometheus, meter: rule_evaluation, live: true, expr: 'sum by (rule) (rate(rule_evaluation_seconds_count{mode="active",result="UNKNOWN"}[15m])) / sum by (rule) (rate(rule_evaluation_seconds_count{mode="active"}[15m]))', meaning: "share without a decision because a value is missing"}
+  - {name: evaluation_latency_p99, source: prometheus, meter: rule_evaluation, live: true, expr: 'histogram_quantile(0.99, sum by (rule, le) (rate(rule_evaluation_seconds_bucket[5m])))', meaning: "cost of the rule, without reading its features"}
+  - {name: over_budget_rate, source: prometheus, meter: rule_over_budget_total, live: true, expr: 'sum by (rule) (rate(rule_over_budget_total[5m]))', meaning: "evaluations longer than max_evaluation_time_ms"}
+  - {name: degraded_rate, source: prometheus, meter: rule_engine_degraded_total, live: true, expr: 'sum(rate(rule_engine_degraded_total[5m]))', meaning: "answers given without all features, for the whole engine"}
+  - {name: shadow_dropped_rate, source: prometheus, meter: rule_shadow_dropped_total, live: true, expr: 'sum(rate(rule_shadow_dropped_total[5m]))', meaning: "shadow evaluations skipped under load"}
+  - {name: true_positive_rate, source: analytics, live: false, meaning: "precision: confirmed fraud among the transactions the rule flagged, by label cohort"}
+  - {name: false_positive_rate, source: analytics, live: false, meaning: "genuine transactions flagged, divided by all genuine transactions, by label cohort"}
+  - {name: detection_rate, source: analytics, live: false, meaning: "share of all confirmed fraud that the rule flagged, by label cohort"}
+alerts:
+  - {name: RuleTriggersFarMoreThanUsual, severity: P2, metric: trigger_rate, condition: "above 3 times the same hour of the last 7 days, for 15 minutes", likely: "an attack, or a broken input field", action: "look at the matched values; roll back if the rule is wrong"}
+  - {name: RuleWentSilent, severity: P3, metric: trigger_rate, condition: "no trigger in 24 hours, although there were more than 10 a day in the last week", likely: "a renamed or missing field", action: "compare undecided_rate and recent deployments"}
+  - {name: RuleUndecided, severity: P3, metric: undecided_rate, condition: "more than 20 points above its 7 day average, for 15 minutes", likely: "a lookup fails", action: "check feature-store and enrichment"}
+  - {name: RuleSlow, severity: P3, metric: evaluation_latency_p99, condition: "above 0.5 ms for 10 minutes", likely: "an expensive pattern", action: "return the rule to its author"}
+  - {name: RuleEngineDegraded, severity: P2, metric: degraded_rate, condition: "more than 1% of evaluations for 5 minutes", likely: "feature-store or Redis is slow", action: "follow the feature-store runbook (Day 12)"}
+  - {name: RulePrecisionDropped, severity: P3, metric: true_positive_rate, condition: "below half of its simulated value in two cohorts of 30 days and older", likely: "fraud moved on, or customers changed", action: "simulate a new version, or deprecate the rule"}
+thresholds_basis: "ASSUMED; to be set from the first weeks of real data"

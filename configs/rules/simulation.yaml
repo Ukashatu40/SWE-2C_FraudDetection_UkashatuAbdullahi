@@ -1,0 +1,4 @@
+# Backtest settings [PDF pp.9, 32].
+window_days: 30
+warm_up_days: 1 # replayed to fill the 24 hour windows, not counted
+step_up_stops_fraud: 0.9 # ASSUMED share of fraud that fails a step-up challenge; no data yet

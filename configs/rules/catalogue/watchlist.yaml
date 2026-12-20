@@ -1,0 +1,41 @@
+# Watchlist rules [PDF pp.9, 32]. Lists come from the Reference Data service.
+rules:
+  - rule_id: WL-001
+    version: 1
+    name: Card confirmed as compromised
+    description: The card is on the list of confirmed compromised cards. Runs first and stops evaluation, because nothing a later rule finds could change the outcome.
+    category: watchlist
+    severity: critical
+    author: rule-analyst-01
+    created_at: "2026-12-20T09:00:00Z"
+    effective_date: "2026-12-28"
+    entity_scope: cardholder
+    priority: 10
+    short_circuit: true
+    when: {field: reference.card_status, operator: eq, value: CONFIRMED}
+    actions:
+      - {type: block}
+      - {type: notify, channel: PUSH, template: card-compromised}
+    max_evaluation_time_ms: 1
+
+  - rule_id: WL-002
+    version: 1
+    name: Exposed card, listed merchant or listed IP address
+    description: The card was part of a breach but has no confirmed misuse, or the merchant or IP address is on a watchlist. Blocking would lock out up to 12 million cardholders after a breach like the one on p.18, so the cardholder is asked to authenticate.
+    category: watchlist
+    severity: high
+    author: rule-analyst-01
+    created_at: "2026-12-20T09:00:00Z"
+    effective_date: "2026-12-28"
+    entity_scope: network
+    applies_to: {channels: [ECOMMERCE, MOBILE_WALLET, UPI]}
+    priority: 30
+    when:
+      or:
+        - {field: reference.card_status, operator: eq, value: EXPOSED}
+        - {field: reference.merchant_listed, operator: eq, value: true}
+        - {field: reference.ip_listed, operator: eq, value: true}
+    actions:
+      - {type: score_adjust, delta: 300}
+      - {type: step_up_auth, method: OTP}
+    max_evaluation_time_ms: 1

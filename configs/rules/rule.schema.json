@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shieldpay.example/schemas/rule/v1",
+  "title": "Fraud rule",
+  "description": "Definition of one rule version (brief pp.9, 32). The lifecycle state is not part of the definition: a version never changes once written.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["rule_id", "version", "name", "description", "category", "severity", "author", "created_at", "effective_date", "entity_scope", "priority", "when", "actions", "max_evaluation_time_ms"],
+  "properties": {
+    "rule_id": { "type": "string", "pattern": "^[A-Z]{2,5}-[0-9]{3}$" },
+    "version": { "type": "integer", "minimum": 1 },
+    "name": { "type": "string", "minLength": 5, "maxLength": 100 },
+    "description": { "type": "string", "minLength": 20, "maxLength": 1000 },
+    "category": { "enum": ["velocity", "amount", "geographic", "merchant_category", "watchlist", "behavioural", "device_network"] },
+    "severity": { "enum": ["low", "medium", "high", "critical"] },
+    "author": { "type": "string", "minLength": 1 },
+    "created_at": { "type": "string", "format": "date-time" },
+    "effective_date": { "type": "string", "format": "date" },
+    "expiry_date": { "type": "string", "format": "date" },
+    "entity_scope": { "$ref": "#/$defs/entity_scope" },
+    "applies_to": {
+      "description": "Limits the rule. An omitted list means all.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "markets": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Z]{2}$" } },
+        "channels": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["POS", "ECOMMERCE", "MOBILE_WALLET", "ATM", "UPI"] } },
+        "card_products": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string" } }
+      }
+    },
+    "priority": { "description": "Lower runs first. Ties run in rule_id order.", "type": "integer", "minimum": 1, "maximum": 1000 },
+    "short_circuit": { "description": "When the rule triggers, rules after it are not evaluated.", "type": "boolean", "default": false },
+    "when": { "$ref": "#/$defs/condition" },
+    "actions": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/action" } },
+    "max_evaluation_time_ms": { "type": "number", "exclusiveMinimum": 0, "maximum": 5 },
+    "tags": { "type": "array", "uniqueItems": true, "items": { "type": "string" } }
+  },
+  "if": { "properties": { "short_circuit": { "const": true } }, "required": ["short_circuit"] },
+  "then": { "properties": { "actions": { "contains": { "properties": { "type": { "const": "block" } } } } } },
+  "$defs": {
+    "entity_scope": { "enum": ["cardholder", "merchant", "terminal", "device", "network"] },
+    "scalar": { "type": ["string", "number", "boolean"] },
+    "duration": { "type": "string", "pattern": "^[1-9][0-9]*[smhd]$" },
+    "condition": {
+      "oneOf": [
+        { "type": "object", "additionalProperties": false, "required": ["and"], "properties": { "and": { "$ref": "#/$defs/conditions" } } },
+        { "type": "object", "additionalProperties": false, "required": ["or"], "properties": { "or": { "$ref": "#/$defs/conditions" } } },
+        { "type": "object", "additionalProperties": false, "required": ["not"], "properties": { "not": { "$ref": "#/$defs/condition" } } },
+        { "$ref": "#/$defs/comparison" }
+      ]
+    },
+    "conditions": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/condition" } },
+    "comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "operator"],
+      "properties": {
+        "field": { "type": "string", "pattern": "^([a-z]+(\\.[a-z0-9_]+)+|rules\\.[A-Z]{2,5}-[0-9]{3}\\.triggered)$" },
+        "operator": { "enum": ["eq", "neq", "gt", "gte", "lt", "lte", "in", "not_in", "between", "regex"] },
+        "value": {},
+        "value_from": { "description": "Compare with another field instead of a constant.", "type": "string", "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$" },
+        "temporal_window": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["aggregate", "duration"],
+          "properties": {
+            "aggregate": { "enum": ["count", "sum", "avg", "max", "min"] },
+            "distinct": { "description": "Count different values of the field.", "type": "boolean" },
+            "duration": { "$ref": "#/$defs/duration" },
+            "stream": { "description": "Registered stream, when the window covers only some transactions.", "type": "string" }
+          },
+          "if": { "properties": { "distinct": { "const": true } }, "required": ["distinct"] },
+          "then": { "properties": { "aggregate": { "const": "count" } } }
+        }
+      },
+      "oneOf": [{ "required": ["value"] }, { "required": ["value_from"] }],
+      "allOf": [
+        { "if": { "properties": { "operator": { "enum": ["in", "not_in"] } } }, "then": { "required": ["value"], "properties": { "value": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/scalar" } } } } },
+        { "if": { "properties": { "operator": { "const": "between" } } }, "then": { "required": ["value"], "properties": { "value": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } } } } },
+        { "if": { "properties": { "operator": { "const": "regex" } } }, "then": { "required": ["value"], "properties": { "value": { "type": "string", "minLength": 1, "maxLength": 200 } } } },
+        { "if": { "properties": { "operator": { "enum": ["gt", "gte", "lt", "lte"] } } }, "then": { "properties": { "value": { "type": "number" } } } },
+        { "if": { "properties": { "operator": { "enum": ["eq", "neq"] } } }, "then": { "properties": { "value": { "$ref": "#/$defs/scalar" } } } }
+      ]
+    },
+    "action": {
+      "type": "object",
+      "required": ["type"],
+      "oneOf": [
+        { "additionalProperties": false, "properties": { "type": { "const": "flag" } } },
+        { "additionalProperties": false, "properties": { "type": { "const": "block" } } },
+        { "additionalProperties": false, "required": ["delta"], "properties": { "type": { "const": "score_adjust" }, "delta": { "type": "integer", "minimum": -1000, "maximum": 1000, "not": { "const": 0 } } } },
+        { "additionalProperties": false, "required": ["channel", "template"], "properties": { "type": { "const": "notify" }, "channel": { "enum": ["SMS", "EMAIL", "PUSH", "IN_APP", "WEBHOOK", "SLACK", "PAGERDUTY"] }, "template": { "type": "string", "pattern": "^[a-z0-9-]+$" } } },
+        { "additionalProperties": false, "required": ["method"], "properties": { "type": { "const": "step_up_auth" }, "method": { "enum": ["OTP", "BIOMETRIC", "CHALLENGE"] } } }
+      ]
+    }
+  }
+}

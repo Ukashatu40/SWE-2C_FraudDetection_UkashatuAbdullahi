@@ -1,0 +1,32 @@
+# Rule lifecycle [PDF p.32]. Commands, events and roles must exist in configs/events/event-model.yaml.
+initial: draft
+states:
+  draft: {description: "Being written. Editable by its author."}
+  review: {description: "Content is frozen. The manager checks logic, simulation and wording."}
+  approved: {description: "Signed off by the director. Runs in shadow mode: evaluated on live traffic without influence."}
+  active: {description: "Part of the active rule set and counts in decisions."}
+  deprecated: {description: "Marked for removal, with a reason. Still counts in decisions until retired."}
+  retired: {description: "No longer evaluated. Kept for ever, with its history.", terminal: true}
+transitions:
+  - {from: draft, to: review, command: SubmitRuleForReview, event: rule_submitted_for_review, actor: rule-analyst, guard: "valid against the schema; simulation report attached"}
+  - {from: review, to: draft, command: RejectRule, event: rule_rejected, actor: rule-manager, guard: "reason given"}
+  - {from: review, to: review, command: ReviewRule, event: rule_review_passed, actor: rule-manager, guard: "reviewer is not the author"}
+  - {from: review, to: approved, command: ApproveRule, event: rule_approved, actor: risk-director, guard: "review passed; approver is neither the author nor the reviewer"}
+  - {from: approved, to: active, command: ActivateRule, event: rule_activated, actor: system, guard: "7 days in shadow; shadow criteria met; effective date reached"}
+  - {from: active, to: deprecated, command: DeprecateRule, event: rule_deprecated, actor: rule-manager, guard: "reason given"}
+  - {from: deprecated, to: retired, command: RetireRule, event: rule_retired, actor: system, guard: "expiry date reached"}
+# Rollback never changes or deletes a version. It writes a new version with the content of an old one.
+rollback:
+  {command: RollbackRule, event: rule_rolled_back, actor: risk-director, result: "new version, directly in the next rule set", guard: "the old version was active before"}
+emergency:
+  applies_to: "an attack in progress, when 7 days of shadow would be too late"
+  requires: [rule-manager, risk-director]
+  skips: "shadow period"
+  max_lifetime_hours: 72
+  after: "expires by itself unless it has passed the normal lifecycle"
+shadow:
+  min_days: 7
+  promote_when: # compared with the active rule set on the same transactions
+    max_alert_rate_increase: 0.10
+    max_false_positive_rate: 0.005 # of the rule itself: genuine transactions on which it triggers
+    max_p99_micros: 500

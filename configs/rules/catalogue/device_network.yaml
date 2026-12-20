@@ -1,0 +1,46 @@
+# Device and network rules [PDF p.32].
+rules:
+  - rule_id: DEV-001
+    version: 1
+    name: New device with an unusual amount
+    description: First use of a device together with an amount more than 3 standard deviations above the cardholder's mean. A new device alone is normal, so it is not enough.
+    category: device_network
+    severity: high
+    author: rule-analyst-01
+    created_at: "2026-12-20T09:00:00Z"
+    effective_date: "2026-12-28"
+    entity_scope: device
+    applies_to: {channels: [ECOMMERCE, MOBILE_WALLET, UPI]}
+    priority: 600
+    when:
+      and:
+        - {field: device.is_new, operator: eq, value: true}
+        - {field: derived.amount_zscore_90d, operator: gt, value: 3}
+    actions:
+      - {type: score_adjust, delta: 270}
+      - {type: step_up_auth, method: BIOMETRIC}
+    max_evaluation_time_ms: 1
+
+  - rule_id: DEV-002
+    version: 1
+    name: Suspicious new device hiding its identity
+    description: Builds on DEV-001 (rule chaining). The new device also hides behind a VPN, proxy or Tor, is rooted, or runs an automated browser.
+    category: device_network
+    severity: high
+    author: rule-analyst-01
+    created_at: "2026-12-20T09:00:00Z"
+    effective_date: "2026-12-28"
+    entity_scope: network
+    applies_to: {channels: [ECOMMERCE, MOBILE_WALLET, UPI]}
+    priority: 610
+    when:
+      and:
+        - {field: rules.DEV-001.triggered, operator: eq, value: true}
+        - or:
+            - {field: derived.is_anonymous_ip, operator: eq, value: true}
+            - {field: device.is_rooted, operator: eq, value: true}
+            - {field: device.browser, operator: regex, value: "(?i)headless|phantomjs|selenium"}
+    actions:
+      - {type: score_adjust, delta: 250}
+      - {type: flag}
+    max_evaluation_time_ms: 1

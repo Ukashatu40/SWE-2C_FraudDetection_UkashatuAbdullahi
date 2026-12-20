@@ -18,6 +18,8 @@ flowchart TB
   T_InitiateChargeback["saga: FraudInvestigationSaga"]:::act
   P_PO_GRAPH_LABEL_CB{"PO-GRAPH-LABEL-CB"}:::pol
   GC_ApplyFraudLabel["ApplyFraudLabel<br/>stage: detection"]:::ghost
+  P_PO_RULE_LABELS{"PO-RULE-LABELS"}:::pol
+  GC_RecordRuleOutcome["RecordRuleOutcome<br/>silent command"]:::ghost
   C_InitiateChargeback --> E_chargeback_initiated
   E_chargeback_initiated -.-> X_chargeback_systems
   E_chargeback_initiated --> R_RM_CASE_TIMELINE
@@ -32,6 +34,8 @@ flowchart TB
   X_chargeback_systems --> C_RecordChargebackOutcome
   E_chargeback_outcome_received --> P_PO_GRAPH_LABEL_CB
   P_PO_GRAPH_LABEL_CB --> GC_ApplyFraudLabel
+  E_chargeback_outcome_received --> P_PO_RULE_LABELS
+  P_PO_RULE_LABELS --> GC_RecordRuleOutcome
   classDef cmd fill:#bcd7ff,stroke:#2b5fa8,color:#000
   classDef evt fill:#ffc58a,stroke:#b35c00,color:#000
   classDef pol fill:#d9c2f0,stroke:#6b3fa0,color:#000

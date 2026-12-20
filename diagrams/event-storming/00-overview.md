@@ -10,7 +10,7 @@ flowchart LR
   end
   subgraph SV_rule_engine["rule-engine"]
     AGG_RuleEvaluation["RuleEvaluation<br/>2 events"]:::agg
-    AGG_Rule["Rule<br/>9 events"]:::agg
+    AGG_Rule["Rule<br/>10 events"]:::agg
   end
   subgraph SV_anomaly_detection["anomaly-detection"]
     AGG_ModelScoring["ModelScoring<br/>2 events"]:::agg
@@ -85,6 +85,8 @@ flowchart LR
   AGG_ReferenceList -->|"PO-REF-RULES"| SV_rule_engine
   AGG_ReferenceList -->|"PO-REF-RISK"| SV_risk_scoring
   AGG_Rule -->|"PO-ACTIVATE"| AGG_Rule
+  AGG_FraudCase -->|"PO-RULE-LABELS"| SV_rule_engine
+  AGG_Chargeback -->|"PO-RULE-LABELS"| SV_rule_engine
   AGG_Model -->|"PO-DRIFT-RETRAIN"| AGG_Model
   AGG_Model -->|"PO-VALIDATE"| AGG_Model
   AGG_Model -->|"PO-CHALLENGER"| AGG_Model

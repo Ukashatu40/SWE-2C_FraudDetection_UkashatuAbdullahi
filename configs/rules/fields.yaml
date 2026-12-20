@@ -1,0 +1,45 @@
+# Every field a rule condition may use. A new attribute becomes available to rule authors by adding it here
+# and to the resolver in the rule-engine. A test fails when the two differ.
+# source: proto path inside EnrichedTransaction, or derived, reference, feature.
+# A field is MISSING when its source is absent or degraded. A condition on a missing field is neither true
+# nor false but unknown, and a rule only triggers when its condition is true.
+version: 1
+fields:
+  - {path: transaction.id, type: string, source: core.transaction_id}
+  - {path: transaction.card, type: string, source: core.card_number_hash}
+  - {path: transaction.amount_inr, type: number, source: base_amount.amount_minor, note: "in rupees"}
+  - {path: transaction.channel, type: string, source: core.channel, values: [POS, ECOMMERCE, MOBILE_WALLET, ATM, UPI]}
+  - {path: transaction.entry_mode, type: string, source: core.entry_mode, values: [CHIP, MAGNETIC_STRIPE, CONTACTLESS, MANUAL, ONLINE]}
+  - {path: transaction.market, type: string, source: core.market}
+  - {path: transaction.mcc, type: string, source: core.merchant.mcc}
+  - {path: transaction.merchant_id, type: string, source: core.merchant.merchant_id}
+  - {path: transaction.merchant_country, type: string, source: core.merchant.country}
+  - {path: transaction.terminal_id, type: string, source: core.merchant.terminal_id}
+  - {path: transaction.is_card_on_file, type: boolean, source: core.is_card_on_file}
+  - {path: transaction.is_upi_collect, type: boolean, source: core.upi.is_collect_request}
+  - {path: profile.home_country, type: string, source: profile.home_country, note: "missing with a default profile"}
+  - {path: profile.risk_tier, type: string, source: profile.risk_tier}
+  - {path: profile.card_age_days, type: number, source: profile.card_age_days, note: "missing with a default profile"}
+  - {path: device.is_new, type: boolean, source: device.is_new_device, note: "missing when the lookup was skipped"}
+  - {path: device.is_rooted, type: boolean, source: device.is_rooted_or_jailbroken}
+  - {path: device.match_score, type: number, source: device.fingerprint_match_score}
+  - {path: device.browser, type: string, source: device.browser}
+  - {path: device.fingerprint, type: string, source: core.device_fingerprint_hash}
+  - {path: ip.address, type: string, source: ip.ip_hash}
+  - {path: ip.country, type: string, source: ip.country}
+  - {path: card.product_type, type: string, source: card.product_type}
+  - {path: card.network, type: string, source: card.network}
+  - {path: card.is_international, type: boolean, source: card.is_international}
+  - {path: derived.amount_zscore_90d, type: number, source: derived, note: "(amount - 90 day mean) / standard deviation; missing without history"}
+  - {path: derived.amount_ratio_90d, type: number, source: derived, note: "amount / 90 day mean; missing without history"}
+  - {path: derived.local_hour, type: number, source: derived, note: "hour of transaction_time in the issuing market's time zone"}
+  - {path: derived.is_unusual_hour, type: boolean, source: derived, note: "local hour not in the profile's usual hours; missing without history"}
+  - {path: derived.is_anonymous_ip, type: boolean, source: derived, note: "VPN, proxy or Tor"}
+  - {path: derived.implied_speed_kmh, type: number, source: derived, note: "distance between country centroids / time since the previous card-present transaction; 0 for the same or a neighbouring country"}
+  - {path: reference.merchant_country_risk, type: number, source: reference, note: "0 to 100"}
+  - {path: reference.card_status, type: string, source: reference, values: [NONE, EXPOSED, CONFIRMED]}
+  - {path: reference.merchant_listed, type: boolean, source: reference}
+  - {path: reference.ip_listed, type: boolean, source: reference}
+  - {path: feature.is_new_country, type: boolean, source: feature}
+  - {path: feature.is_new_mcc, type: boolean, source: feature}
+  - {path: feature.ecom_share_90d, type: number, source: feature}

@@ -102,6 +102,6 @@ Reading it:
 
 ## 6. Open items
 
-- Counter ownership and read-your-writes (Days 7, 8).
+- Closed on Day 7: feature-store owns the counters and records during the read ([ADR-010](../adr/ADR-010-velocity-counters-at-decision-time.md)). First measurements are in the [rule engine design](../06-rules/rule-engine-design.md).
 - Fail-closed persistence is a policy choice. Whether the issuer uses network stand-in processing during an outage is a business decision reviewed on Day 14.
 - Graph sync strategy formal evaluation (Day 9).

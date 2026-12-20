@@ -508,7 +508,14 @@ commands:
       trigger: { actor: rule-analyst },
     }
   - { name: ReviewRule, aggregate: Rule, trigger: { actor: rule-manager } }
+  - { name: RejectRule, aggregate: Rule, trigger: { actor: rule-manager } }
   - { name: ApproveRule, aggregate: Rule, trigger: { actor: risk-director } }
+  - {
+      name: RecordRuleOutcome,
+      service: rule-engine,
+      silent: true,
+      trigger: { policy: [PO-RULE-LABELS] },
+    }
   - { name: ActivateRule, aggregate: Rule, trigger: { policy: [PO-ACTIVATE] } }
   - { name: DeprecateRule, aggregate: Rule, trigger: { actor: rule-manager } }
   - { name: RetireRule, aggregate: Rule, trigger: { scheduler: expiry date } }
@@ -1239,6 +1246,13 @@ events:
       audit: RULE_CHANGE,
     }
   - {
+      name: rule_rejected,
+      aggregate: Rule,
+      command: RejectRule,
+      stage: rules,
+      audit: RULE_CHANGE,
+    }
+  - {
       name: rule_approved,
       aggregate: Rule,
       command: ApproveRule,
@@ -1618,7 +1632,13 @@ policies:
       id: PO-ACTIVATE,
       when: [rule_approved],
       then: ActivateRule,
-      note: "activation at the effective date as an atomic rule set swap [PDF p.17]",
+      note: "activation at the effective date, after 7 days in shadow, as an atomic rule set swap [PDF pp.17, 32]",
+    }
+  - {
+      id: PO-RULE-LABELS,
+      when: [case_resolved, chargeback_outcome_received],
+      then: RecordRuleOutcome,
+      note: "labels for backtests and shadow comparisons",
     }
   - {
       id: PO-DRIFT-RETRAIN,

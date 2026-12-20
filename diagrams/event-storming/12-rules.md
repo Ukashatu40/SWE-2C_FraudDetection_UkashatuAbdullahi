@@ -1,6 +1,6 @@
 # Event Storming: Rule lifecycle
 
-Generated from configs/events/event-model.yaml. 9 events. Colours: blue command, orange event, purple policy, green read model, pink external system, light blue role or trigger.
+Generated from configs/events/event-model.yaml. 10 events. Colours: blue command, orange event, purple policy, green read model, pink external system, light blue role or trigger.
 
 ```mermaid
 flowchart TB
@@ -8,6 +8,7 @@ flowchart TB
     C_CreateRule["CreateRule"]:::cmd
     C_SubmitRuleForReview["SubmitRuleForReview"]:::cmd
     C_ReviewRule["ReviewRule"]:::cmd
+    C_RejectRule["RejectRule"]:::cmd
     C_ApproveRule["ApproveRule"]:::cmd
     C_ActivateRule["ActivateRule"]:::cmd
     C_DeprecateRule["DeprecateRule"]:::cmd
@@ -17,6 +18,7 @@ flowchart TB
     E_rule_drafted(["rule_drafted"]):::evt
     E_rule_submitted_for_review(["rule_submitted_for_review"]):::evt
     E_rule_review_passed(["rule_review_passed"]):::evt
+    E_rule_rejected(["rule_rejected"]):::evt
     E_rule_approved(["rule_approved"]):::evt
     E_rule_activated(["rule_activated"]):::evt
     E_rule_deprecated(["rule_deprecated"]):::evt
@@ -32,6 +34,7 @@ flowchart TB
   C_CreateRule --> E_rule_drafted
   C_SubmitRuleForReview --> E_rule_submitted_for_review
   C_ReviewRule --> E_rule_review_passed
+  C_RejectRule --> E_rule_rejected
   C_ApproveRule --> E_rule_approved
   C_ActivateRule --> E_rule_activated
   C_DeprecateRule --> E_rule_deprecated
@@ -43,6 +46,7 @@ flowchart TB
   A_risk_director --> C_ApproveRule
   A_rule_analyst --> C_CreateRule
   A_rule_manager --> C_DeprecateRule
+  A_rule_manager --> C_RejectRule
   T_RetireRule --> C_RetireRule
   A_rule_manager --> C_ReviewRule
   A_risk_director --> C_RollbackRule

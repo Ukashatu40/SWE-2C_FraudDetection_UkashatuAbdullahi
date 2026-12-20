@@ -6,9 +6,9 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 
 | Item | Count |
 |---|---:|
-| Domain events | 116 |
-| Commands | 104 |
-| Policies | 35 |
+| Domain events | 117 |
+| Commands | 106 |
+| Policies | 36 |
 | Aggregates | 25 |
 | Read models | 6 |
 | Events published to Kafka | 35 |
@@ -75,7 +75,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | account_status_retrieved | FraudCase | case-management | CheckAccountStatus |  |  | RM-CASE-TIMELINE |
 | case_sla_breached | FraudCase | case-management | CheckCaseSla |  |  | PO-ESCALATE |
 | case_escalated | FraudCase | case-management | EscalateCase | fraud.cases.events |  | RM-CASE-BACKLOG; RM-CASE-TIMELINE; saga FraudInvestigationSaga |
-| case_resolved | FraudCase | case-management | ResolveCase | fraud.cases.events | CASE_ACTION | PO-PROFILE-CASE; PO-GRAPH-LABEL; RM-RULE-EFFECTIVENESS; RM-MODEL-PERFORMANCE; RM-CASE-BACKLOG; RM-CASE-TIMELINE; saga FraudInvestigationSaga; audit chain |
+| case_resolved | FraudCase | case-management | ResolveCase | fraud.cases.events | CASE_ACTION | PO-PROFILE-CASE; PO-GRAPH-LABEL; PO-RULE-LABELS; RM-RULE-EFFECTIVENESS; RM-MODEL-PERFORMANCE; RM-CASE-BACKLOG; RM-CASE-TIMELINE; saga FraudInvestigationSaga; audit chain |
 | case_reopened | FraudCase | case-management | ReopenCase | fraud.cases.events |  | RM-CASE-BACKLOG; saga CardBlockingSaga |
 | case_notice_requested | FraudCase | case-management | RequestCaseNotice | fraud.notifications |  | PO-NOTIFY-CASE; saga FraudInvestigationSaga and CardBlockingSaga |
 | communication_recorded | FraudCase | case-management | RecordCommunication |  |  | terminal: entry added to the case timeline |
@@ -103,7 +103,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | Event | Aggregate | Service | Command | Kafka topic | Audit type | Consumed by |
 |---|---|---|---|---|---|---|
 | chargeback_initiated | Chargeback | case-management | InitiateChargeback | fraud.cases.events | CASE_ACTION | RM-CASE-TIMELINE; saga FraudInvestigationSaga; audit chain |
-| chargeback_outcome_received | Chargeback | case-management | RecordChargebackOutcome | fraud.cases.events |  | PO-GRAPH-LABEL-CB; RM-RULE-EFFECTIVENESS; RM-MODEL-PERFORMANCE |
+| chargeback_outcome_received | Chargeback | case-management | RecordChargebackOutcome | fraud.cases.events |  | PO-GRAPH-LABEL-CB; PO-RULE-LABELS; RM-RULE-EFFECTIVENESS; RM-MODEL-PERFORMANCE |
 | chargeback_submission_failed | Chargeback | case-management | RecordChargebackOutcome |  |  | RM-CASE-TIMELINE; saga FraudInvestigationSaga |
 
 ### Saga lifecycle (9)
@@ -145,13 +145,14 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | reference_data_updated | ReferenceList | reference-data | PublishReferenceUpdate | fraud.reference.updates | CONFIGURATION_CHANGE | PO-REF-INGESTION; PO-REF-RULES; PO-REF-RISK; audit chain |
 | watchlist_entry_added | ReferenceList | reference-data | AddWatchlistEntry |  |  | PO-WATCHLIST |
 
-### Rule lifecycle (9)
+### Rule lifecycle (10)
 
 | Event | Aggregate | Service | Command | Kafka topic | Audit type | Consumed by |
 |---|---|---|---|---|---|---|
 | rule_drafted | Rule | rule-engine | CreateRule |  | RULE_CHANGE | audit chain |
 | rule_submitted_for_review | Rule | rule-engine | SubmitRuleForReview |  | RULE_CHANGE | audit chain |
 | rule_review_passed | Rule | rule-engine | ReviewRule |  | RULE_CHANGE | audit chain |
+| rule_rejected | Rule | rule-engine | RejectRule |  | RULE_CHANGE | audit chain |
 | rule_approved | Rule | rule-engine | ApproveRule |  | RULE_CHANGE | PO-ACTIVATE; audit chain |
 | rule_activated | Rule | rule-engine | ActivateRule |  | RULE_CHANGE | audit chain |
 | rule_deprecated | Rule | rule-engine | DeprecateRule |  | RULE_CHANGE | audit chain |
@@ -274,7 +275,9 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | CreateRule | Rule | actor: rule-analyst |
 | SubmitRuleForReview | Rule | actor: rule-analyst |
 | ReviewRule | Rule | actor: rule-manager |
+| RejectRule | Rule | actor: rule-manager |
 | ApproveRule | Rule | actor: risk-director |
+| RecordRuleOutcome | rule-engine | policy: PO-RULE-LABELS |
 | ActivateRule | Rule | policy: PO-ACTIVATE |
 | DeprecateRule | Rule | actor: rule-manager |
 | RetireRule | Rule | scheduler: expiry date |
@@ -343,7 +346,8 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | PO-REF-INGESTION | reference_data_updated | RefreshReferenceCacheIngestion | broadcast consumer |
 | PO-REF-RULES | reference_data_updated | RefreshReferenceCacheRules | broadcast consumer |
 | PO-REF-RISK | reference_data_updated | RefreshReferenceCacheRisk | broadcast consumer |
-| PO-ACTIVATE | rule_approved | ActivateRule | activation at the effective date as an atomic rule set swap [PDF p.17] |
+| PO-ACTIVATE | rule_approved | ActivateRule | activation at the effective date, after 7 days in shadow, as an atomic rule set swap [PDF pp.17, 32] |
+| PO-RULE-LABELS | case_resolved, chargeback_outcome_received | RecordRuleOutcome | labels for backtests and shadow comparisons |
 | PO-DRIFT-RETRAIN | data_drift_detected | TriggerRetraining | PSI above 0.25 [PDF p.33] |
 | PO-VALIDATE | model_registered | ValidateModel | holdout validation |
 | PO-CHALLENGER | model_validated | DeployChallenger | shadow for at least 7 days [PDF p.33] |
@@ -363,7 +367,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | Transaction | transaction-ingestion | 6 |
 | LegacyBridge | transaction-ingestion | 2 |
 | RuleEvaluation | rule-engine | 2 |
-| Rule | rule-engine | 9 |
+| Rule | rule-engine | 10 |
 | ModelScoring | anomaly-detection | 2 |
 | Model | anomaly-detection | 10 |
 | FraudGraph | graph-analysis | 4 |
@@ -439,5 +443,5 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | CONFIGURATION_CHANGE | reference_data_updated, adaptive_rate_limit_tightened, audit_maintenance_requested, audit_maintenance_approved, audit_maintenance_executed, audit_maintenance_expired |
 | FRAUD_DECISION | risk_decision_made |
 | MODEL_DEPLOYMENT | challenger_deployed, model_promotion_approved, model_promoted_to_canary, model_promoted_to_champion, model_rolled_back |
-| RULE_CHANGE | rule_drafted, rule_submitted_for_review, rule_review_passed, rule_approved, rule_activated, rule_deprecated, rule_retired, rule_rolled_back |
+| RULE_CHANGE | rule_drafted, rule_submitted_for_review, rule_review_passed, rule_rejected, rule_approved, rule_activated, rule_deprecated, rule_retired, rule_rolled_back |
 | THRESHOLD_CHANGE | threshold_profile_changed |

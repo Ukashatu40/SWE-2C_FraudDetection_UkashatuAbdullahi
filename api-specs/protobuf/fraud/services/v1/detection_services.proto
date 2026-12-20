@@ -32,6 +32,10 @@ message EvaluateResponse {
   uint32 total_eval_micros = 6;
   bool block_requested = 7; // a triggered rule carries action BLOCK
   bool step_up_requested = 8; // a triggered rule carries action STEP_UP_AUTH
+  // Some rules could not be decided, because inputs were missing or the time budget ran out.
+  // risk-scoring then applies its safety margin.
+  bool degraded = 9;
+  repeated string missing_features = 10;
 }
 
 // ML anomaly score. Called by risk-scoring.

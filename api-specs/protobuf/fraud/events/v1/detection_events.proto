@@ -18,17 +18,27 @@ enum RuleActionType {
   RULE_ACTION_TYPE_STEP_UP_AUTH = 5;
 }
 
+// One action of a triggered rule, with its parameters.
+message RuleActionDetail {
+  RuleActionType type = 1;
+  int32 score_delta = 2; // SCORE_ADJUST
+  string step_up_method = 3; // STEP_UP_AUTH: OTP, BIOMETRIC or CHALLENGE
+  string notify_channel = 4; // NOTIFY: a NotificationChannel name without its prefix
+  string notify_template = 5; // NOTIFY
+}
+
 message RuleResult {
   string rule_id = 1;
   uint32 rule_version = 2;
   string rule_name = 3;
   bool triggered = 4;
   fraud.common.v1.Severity severity = 5;
-  RuleActionType action = 6;
-  int32 score_delta = 7;
+  RuleActionType action = 6; // the strongest action: BLOCK, STEP_UP_AUTH, SCORE_ADJUST, FLAG, NOTIFY
+  int32 score_delta = 7; // sum of the SCORE_ADJUST actions
   map<string, string> matched_values = 8; // condition field to observed value
   uint32 eval_micros = 9;
   bool shadow = 10; // evaluated in shadow mode; does not affect the decision
+  repeated RuleActionDetail actions = 11; // every action of the rule
 }
 
 // Topic fraud.rules.evaluations. Key: card_number_hash.

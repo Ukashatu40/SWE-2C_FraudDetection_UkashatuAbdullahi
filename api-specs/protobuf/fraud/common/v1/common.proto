@@ -134,4 +134,8 @@ message EnrichedTransaction {
   IpEnrichment ip = 4;
   CardEnrichment card = 5;
   repeated string degraded_components = 6; // for example "profile", "device_risk", "geo"
+  // core.amount converted to INR once, at enrichment, with the cached reference rate.
+  // Rules, windows and models all use this value, so they never disagree on a rate.
+  // Unset when no rate is known; degraded_components then contains "fx".
+  Money base_amount = 7;
 }

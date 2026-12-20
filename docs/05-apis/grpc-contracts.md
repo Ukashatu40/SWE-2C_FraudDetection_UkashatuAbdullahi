@@ -69,7 +69,7 @@ Errors are google.rpc.Status: a gRPC code, a message and details. Services attac
 ## 6. Open items
 
 - Whether the PAN is accepted on the public API at all (Day 10). The request carries `oneof card { network_token, pan }`.
-- Which engine sets `record_transaction` for velocity counters (Days 7, 8).
+- Closed on Day 7: rule-engine and anomaly-detection both set `record_transaction`; the first call records ([ADR-010](../adr/ADR-010-velocity-counters-at-decision-time.md)).
 - UpdateProfile caller: case-management is an assumption (for example marking a compromised device).
 - Reference data admin API and audit query API: designed with the audit and reference services (Day 6, Day 10).
 - Stable ErrorInfo reason list (Day 6 with the sagas).

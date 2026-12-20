@@ -14,6 +14,7 @@ flowchart TB
   FSTORE["feature-store"]:::ext
   KAFKA["Kafka"]:::ext
   DB[("PostgreSQL")]:::store
+  ARC[("Object storage<br/>enriched history, 120 days")]:::store
 
   subgraph API["API handlers"]
     EG["RuleEvaluationGrpcService<br/>RuleEngineService.Evaluate"]
@@ -42,7 +43,7 @@ flowchart TB
   subgraph ADP["Integration adapters"]
     FSC["FeatureStoreClient<br/>gRPC"]
     RDC["ReferenceDataConsumer"]
-    TEC["TransactionEnrichedConsumer<br/>shadow input"]
+    TEC["TransactionEnrichedConsumer<br/>shadow input, history archive"]
     EVP["EvaluationPublisher<br/>fraud.rules.evaluations"]
     AUP["AuditEventPublisher"]
   end
@@ -73,6 +74,8 @@ flowchart TB
   SH --> CE
   TEC --> SH
   SIM --> CE
+  TEC --> ARC
+  ARC --> SIM
   CE --> SR
 
   FSC --> FSTORE
@@ -84,12 +87,13 @@ flowchart TB
   AUP --> OB
   OB --> EVP
   EVP -.->|"fraud.rules.evaluations, fraud.audit.events"| KAFKA
-  KAFKA -.->|"fraud.reference.updates, fraud.transactions.enriched"| RDC
-  KAFKA -.-> TEC
+  KAFKA -.->|"fraud.reference.updates"| RDC
+  KAFKA -.->|"fraud.transactions.enriched, fraud.cases.events"| TEC
 ```
 
 Notes:
 
 - The rule set is replaced atomically (blue-green, p.17): either all rules of a version apply or none.
-- Windowed counters are read from and incremented through feature-store. Ownership is an open item (Days 7 and 8).
-- The historical data source for SimulationService is not yet assigned (Day 7).
+- Windowed counters belong to feature-store and are recorded during the read ([ADR-010](../../docs/adr/ADR-010-velocity-counters-at-decision-time.md)).
+- SimulationService replays an archive of enriched transactions that this service writes to object storage ([simulation](../../docs/06-rules/simulation.md)).
+- API handlers are the incoming adapters, repositories and integration adapters the outgoing ones ([ADR-012](../../docs/adr/ADR-012-ports-and-adapters.md)).

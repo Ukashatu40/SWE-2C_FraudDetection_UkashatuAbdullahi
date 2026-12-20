@@ -1,0 +1,24 @@
+# Sample reference data for tests, the backtest and the local platform. In production these lists belong to
+# reference-data. Positions are rounded country centroids. Risk scores are invented for the sample (ASSUMED)
+# and say nothing about the real countries. XA, XB and XC are fictional high-risk countries.
+countries:
+  IN: {lat: 21, lon: 78, risk: 20, neighbours: [NP, LK, BD]}
+  NP: {lat: 28, lon: 84, risk: 30, neighbours: [IN]}
+  LK: {lat: 7, lon: 81, risk: 30, neighbours: [IN]}
+  BD: {lat: 24, lon: 90, risk: 30, neighbours: [IN]}
+  SG: {lat: 1, lon: 104, risk: 10, neighbours: [MY, ID]}
+  MY: {lat: 3, lon: 102, risk: 20, neighbours: [SG, TH, ID]}
+  ID: {lat: -2, lon: 118, risk: 35, neighbours: [SG, MY]}
+  TH: {lat: 15, lon: 101, risk: 30, neighbours: [MY]}
+  AE: {lat: 24, lon: 54, risk: 20, neighbours: [OM, SA]}
+  OM: {lat: 21, lon: 56, risk: 25, neighbours: [AE, SA]}
+  SA: {lat: 24, lon: 45, risk: 25, neighbours: [AE, OM]}
+  GB: {lat: 54, lon: -2, risk: 15}
+  US: {lat: 40, lon: -98, risk: 15}
+  NL: {lat: 52, lon: 5, risk: 15}
+  XA: {lat: 48, lon: 30, risk: 85}
+  XB: {lat: 9, lon: 8, risk: 90}
+  XC: {lat: -10, lon: -55, risk: 82}
+card_status: {sample-card-confirmed: CONFIRMED, sample-card-exposed: EXPOSED}
+listed_merchants: [M-LISTED-1]
+listed_ips: [ip-listed-1]
