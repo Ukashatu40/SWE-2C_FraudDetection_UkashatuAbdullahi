@@ -64,7 +64,8 @@ Part D assigns no day to the Part C designs, fallback matrix, chaos experiments 
 - [x] Gate: regulatory claims carry source and date (RBI 2026 directions, PCI version)
 
 ## Day 11 - Day11_Gateway_Design
-- [ ] D11-01 to D11-04 gateway config, five rate-limit tiers, circuit breaker, auth flows
+- [x] D11-01 to D11-04 gateway config, five rate-limit tiers, circuit breaker, auth flows
+- [x] Gate: limits tested with two gateways and one Redis
 
 ## Day 12 - Day12_Monitoring_Design
 - [ ] D12-01 to D12-03 four dashboards, Prometheus rules, P1/P2 runbooks

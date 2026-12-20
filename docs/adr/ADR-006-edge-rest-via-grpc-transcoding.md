@@ -1,6 +1,6 @@
 # ADR-006: External REST through gateway transcoding to gRPC
 
-- Status: Accepted (provisional, confirmed on Day 11 with the gateway choice)
+- Status: Accepted, confirmed on Day 11 ([ADR-021](ADR-021-edge-proxy.md))
 - Date: 2026-12-01
 - Source: [PDF] REST for external APIs, gRPC internally, gateway maps REST to gRPC (pp.6, 14, 31); [ENH] the design below.
 
@@ -30,4 +30,4 @@ Option a. Each external RPC carries a google.api.http annotation. configs/gatewa
 ## How this will be validated
 
 - check_grpc_contracts.py compares routes with annotations on every change.
-- Day 11: confirm the chosen gateway supports every mapping in docs/05-apis/gateway-routing.md.
+- gateway_test.py sends every kind of mapping in docs/05-apis/gateway-routing.md through Envoy.

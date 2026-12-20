@@ -5,7 +5,7 @@ Source: p.25. The figures about Netflix come from the brief and were not checked
 | Pattern | For this platform | Why |
 |---|---|---|
 | Circuit breaker (Hystrix, Resilience4j) | **Resilience4j**, in every call on the decision path | Hystrix has been in maintenance mode since 2018. Settings in [service-policies.yaml](../../configs/grpc/service-policies.yaml): 50% errors over 10 seconds [PDF], at least 20 calls, 5 seconds open, then 10 trial calls |
-| Edge proxy (Zuul, Spring Cloud Gateway) | the API gateway of Day 11, not Zuul | one entry for authentication, limits and routing. Business rules stay out of it |
+| Edge proxy (Zuul, Spring Cloud Gateway) | Envoy with gateway-guard ([ADR-021](../adr/ADR-021-edge-proxy.md)), not Zuul | one entry for authentication, limits and routing. Business rules stay out of it |
 | Discovery (Eureka) | **Kubernetes Services and DNS** | a second registry beside Kubernetes could disagree with it. gRPC keeps long connections, so plain DNS balancing sends everything to a few pods; the [service mesh](../10-security/service-mesh.md) balances each request |
 | Chaos Monkey, Latency Monkey, Chaos Gorilla | experiments on Day 14 | the smoke test is the first step: it stops services and checks the decision |
 

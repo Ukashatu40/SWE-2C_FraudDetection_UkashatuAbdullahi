@@ -77,7 +77,7 @@ Databases are not part of the mesh. They use their own TLS and a login per servi
 
 | Service | Zone | Database | Outside | Personal data that leaves |
 |---|---|---|---|---|
-| api-gateway | edge | redis-gateway | - | - |
+| api-gateway | edge | redis-gateway | identity-provider | identity-provider: none |
 | transaction-ingestion | card | postgres-transaction-ingestion | device-risk<br>legacy-monolith | device-risk: device id, IP address<br>legacy-monolith: the original request |
 | risk-scoring | decision | postgres-risk-scoring | - | - |
 | rule-engine | decision | postgres-rule-engine | - | - |

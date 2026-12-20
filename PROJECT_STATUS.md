@@ -12,22 +12,23 @@ Last updated: 2026-12-20
 | 8 | ML, risk scoring, Netflix case | Drafted, checked by scripts; anomaly-detection and risk-scoring run |
 | 9 | Graph | Drafted, checked by scripts; graph-analysis runs with Neo4j and Kafka |
 | 10 | Security | Drafted, checked by scripts and in a cluster; transaction-ingestion runs with PostgreSQL |
-| 11 | Gateway | Not started |
+| 11 | Gateway | Drafted, checked by scripts and with two running gateways |
 | 12 to 13 | Monitoring, observability | Not started |
 | 14 to 15 | Delivery, DR, assembly, presentation | Not started |
 
 ## Evidence
 
-- Specifications: `bash samples/event-contracts/run_checks.sh` checks schemas, topics, events, sagas, read models, audit design, graph design, security policies, gRPC policies, OpenAPI, diagrams, generated documents and links.
+- Specifications: `bash samples/event-contracts/run_checks.sh` checks schemas, topics, events, sagas, read models, audit design, graph design, security policies, gRPC policies, gateway, OpenAPI, diagrams, generated documents and links.
 - Audit chain: `samples/audit/hash_chain_demo.py` demonstrates tamper detection.
 - Security: the generated policies run in a Kubernetes cluster with Istio ([report](docs/10-security/mesh-test-report.md)) and in a Vault container.
-- Running code: `samples/platform` with 176 tests, a smoke test of six services from the public contract to the graph, a backtest, trained models, a graph study and a decision study on synthetic data. What is missing there is listed in [its README](samples/platform/README.md).
+- Gateway: Envoy with the generated configuration, twice, with one Redis and real HTTPS ([report](docs/05-apis/gateway-test-report.md)).
+- Running code: `samples/platform` with 211 tests, a smoke test of six services from the gateway to the graph, a backtest, trained models, a graph study and a decision study on synthetic data. What is missing there is listed in [its README](samples/platform/README.md).
 - Latency figures are TARGET, ESTIMATE or SIMULATED, except the first MEASURED ones in the [rule engine design](docs/06-rules/rule-engine-design.md), the [latency budget](docs/03-architecture/latency-budget.md), the [serving design](docs/07-ml/serving.md) and the [graph latency report](docs/08-graph/graph-latency.md). Those come from one laptop and one caller.
 
 ## Next
 
-1. Day 11: gateway and rate limits.
-2. Days 12 to 14: the design of each day together with its part of the running platform in `samples/platform/`.
+1. Day 12: dashboards, alerts, runbooks, Target case.
+2. Days 13 and 14: the design of each day together with its part of the running platform in `samples/platform/`.
 3. Day 15: assembly, rubric review, presentation.
 
 ## Open with the owner

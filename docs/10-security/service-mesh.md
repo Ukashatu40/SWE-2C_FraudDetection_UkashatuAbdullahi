@@ -27,7 +27,7 @@ A caller that is added to [service-policies.yaml](../../configs/grpc/service-pol
 |---|---|---|
 | [00-install.yaml](../../configs/istio/00-install.yaml) | mesh settings: unknown addresses are refused, TLS 1.3, no retries, access log, the network is prepared by a CNI plugin, so pods need no extra rights | 14 |
 | [01-mesh-security.yaml](../../configs/istio/01-mesh-security.yaml) | PeerAuthentication STRICT for all, AuthorizationPolicy that allows nothing | 14, 35 |
-| [02-gateway.yaml](../../configs/istio/02-gateway.yaml) | the only entrance, TLS 1.3 | 14 |
+| [02-gateway.yaml](../../configs/istio/02-gateway.yaml) | who may reach the gateway from inside: only the monitoring. The public port belongs to the Envoy of the gateway ([ADR-021](../adr/ADR-021-edge-proxy.md)) | 14 |
 | [03-egress.yaml](../../configs/istio/03-egress.yaml) | the only exit, with a list of names per service | enhancement |
 | [services/](../../configs/istio/services) | per service: RequestAuthentication, AuthorizationPolicy, DestinationRule, VirtualService, Sidecar, limit per pod | 14, 35 |
 | [foundation.yaml](../../configs/kubernetes/foundation.yaml), [network-policies/](../../configs/kubernetes/network-policies) | zones, identities, second lock below the mesh | enhancement |
@@ -53,7 +53,7 @@ In the cluster test a pod without a sidecar wears the label of notification. The
 | Time-out | deadline of the application + 3 ms | the application knows the fallback, the mesh does not. It is the safety net |
 | Retries | 0 | the application retries once, with the rest of its deadline. Mesh retries on top would multiply the load of an outage |
 | Ejection | 5 gateway errors in a row, 30 s, at most 50% of the pods | a pod that is gone, not one that is slow. If all fail, the cause is elsewhere |
-| Limit per pod | 3 x its share of the peak | last protection. Limits per client belong to the gateway (Day 11) |
+| Limit per pod | 3 x its share of the peak | last protection. Limits per client are in the gateway ([policy](../05-apis/rate-limiting.md)) |
 
 p.14 lists retries with backoff and circuit breaking as tasks of the mesh. Both exist, but in the application ([fallbacks](../14-case-studies/fallbacks.md)), because only it knows the remaining time and the answer to give instead. The mesh adds what the application cannot see: which pod is broken.
 
@@ -78,7 +78,7 @@ Inside the platform no user token travels. risk-scoring calls rule-engine as ris
 
 | Test | What it can find |
 |---|---|
-| [check_security.py](../../samples/security/check_security.py) | any difference between the policies and the contracts; 16 planted mistakes must be found |
+| [check_security.py](../../samples/security/check_security.py) | any difference between the policies and the contracts; 18 planted mistakes must be found |
 | `istioctl analyze` and `validate` | fields that do not exist, references that lead nowhere |
 | [mesh_test.py](../../samples/security/mesh_test.py) | what happens with real traffic in a cluster, about 3 minutes |
 

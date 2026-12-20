@@ -70,6 +70,7 @@ flowchart LR
   BUSINESS -.-> DB
   AUDIT -.-> KAFKA
   AUDIT -.-> DB
+  api_gateway -.-> EGRESS
   transaction_ingestion -.-> EGRESS
   anomaly_detection -.-> EGRESS
   graph_analysis -.-> EGRESS

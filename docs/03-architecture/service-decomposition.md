@@ -19,7 +19,7 @@ Sources: pp.3-5, 28. Count: 12 services (brief range 8-12). Technology follows A
 | 11  | audit-compliance      | Audit and Compliance  | Immutable audit trail, regulatory reporting                           | Java, Spring Boot                                                   | Append-only hash-chained store plus WORM archive                       | Compliance and Analytics |
 | 12  | analytics             | Operational Analytics | CQRS read models and dashboard API                                    | Java, Spring Boot, Kafka Streams                                    | TimescaleDB: materialised views                                        | Compliance and Analytics |
 
-Not counted as services (infrastructure containers): API gateway, service mesh, Kafka and Schema Registry, Redis, Neo4j, TimescaleDB, Elasticsearch, monitoring stack, Vault. Front-ends (Case Management UI, Analytics Dashboard, Rule Management Console) are separate containers.
+Not counted as services (infrastructure containers): API gateway (Envoy and its decision process gateway-guard, one pod, no own data), service mesh, Kafka and Schema Registry, Redis, Neo4j, TimescaleDB, Elasticsearch, monitoring stack, Vault. Front-ends (Case Management UI, Analytics Dashboard, Rule Management Console) are separate containers.
 
 ## 2. Heuristics applied (p.28)
 

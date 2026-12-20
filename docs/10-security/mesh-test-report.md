@@ -14,7 +14,7 @@ Written by [mesh_test.py](../../samples/security/mesh_test.py). Kubernetes v1.36
 | 2 | Allowed calls with network policies and limited proxy view | 20 | allowed | 0 |
 | 2 | Ports of all services from two pods without a proxy; one wears the label of notification | 52 | closed, except customer-profile for the disguised one | 0 |
 | 2 | The disguised pod calls customer-profile over that open port | 1 | no answer: it has no certificate | 0 |
-| 3 | 300 requests at once to a pod with a limit of 75 per second | 300 | some get 429 | 82 passed, 218 got 429 |
+| 3 | 300 requests at once to a pod with a limit of 75 per second | 300 | some get 429 | 81 passed, 219 got 429 |
 
 ## What each layer catches
 

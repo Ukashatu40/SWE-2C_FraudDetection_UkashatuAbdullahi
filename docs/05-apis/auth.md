@@ -2,6 +2,8 @@
 
 Sources: p.14 (gateway authentication), pp.31-32 (roles in the rule lifecycle), p.26 (dual authorisation for the audit store). Labels: [PDF], [ENH], ASSUMED. This is a design, not a claim of compliance with any standard.
 
+Flows as diagrams: [machine client](../../diagrams/security/03-auth-machine.md), [person](../../diagrams/security/04-auth-person.md), [API key](../../diagrams/security/05-auth-api-key.md), [decisions at the gateway](../../diagrams/security/06-gateway-decisions.md).
+
 ## 1. Principals
 
 | Principal      | Examples                                                           | Authenticates with                                                      |
@@ -70,16 +72,16 @@ Separation of duties: a rule's author, reviewer and approver must be three diffe
 ## 6. Behaviour choices
 
 - GetRiskScore returns NOT_FOUND (404) for a transaction the caller does not own, so existence is not revealed.
-- The legacy API key is bound to one client, one scope and an IP allowlist; stored hashed; rotated every 90 days (ASSUMED); disabled when the client migrates.
-- Cache key for the 5 second risk score cache includes whether the caller holds risk:explain.
-- Rate limits: per client for machines, per user for people. The brief's per-IP example (50 per minute) applies to unauthenticated and UI traffic, not to authenticated acquirers (Day 11 confirms).
+- The legacy API key is bound to one client, one scope and an IP allowlist; stored hashed; rotated every 90 days (ASSUMED); disabled when the client migrates. The gateway replaces it by a token of the identity provider, so behind the gateway there is only one kind of identity.
+- The 5 second risk score cache never shares an answer between two callers.
+- Rate limits: per client for machines, per person for people. The limit of 50 per minute and IP counts only requests without valid credentials ([rate limiting](rate-limiting.md)).
 
 ## 7. Audit of access
 
-Written to fraud.audit.events: every authentication failure and authorisation denial (client id, no tokens), every explanation read (CARDHOLDER_DATA_ACCESS), every case decision (CASE_ACTION), every rule change (RULE_CHANGE).
+Specified for fraud.audit.events (the gateway writes its part to a security log until the audit service exists): every authentication failure and authorisation denial (client id, no tokens), every explanation read (CARDHOLDER_DATA_ACCESS), every case decision (CASE_ACTION), every rule change (RULE_CHANGE).
 
 ## 8. Open items
 
 - Closed on Day 10: card numbers ([ADR-018](../adr/ADR-018-card-data-boundary.md)), client authentication, revocation and the markets claim (section 2).
-- Token lifetimes against the chosen identity provider (Day 11).
+- The product for the identity provider is not chosen. Needed from it: RS256, `private_key_jwt`, tokens bound to a certificate, own claims per client. The gateway is tested with a stand-in.
 - Audit query scope and dual authorisation (Day 6).

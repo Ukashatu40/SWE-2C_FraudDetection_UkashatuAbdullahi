@@ -38,7 +38,7 @@ All values in ms. p95 follows from a lognormal fit to the TARGET p50 and p99. En
 
 | Component                                                                             | p50 | p95 | p99 | Timeout or deadline  | Fallback                                                                          | Basis    |
 | ------------------------------------------------------------------------------------- | --: | --: | --: | -------------------- | --------------------------------------------------------------------------------- | -------- |
-| API gateway, scope Y only (TLS, JWT RS256, rate-limit counter, schema check, routing) |   3 |   7 |  10 | Upstream timeout 180 | Rate-limit store down: per-instance local limits; authentication is never skipped | ESTIMATE |
+| API gateway, scope Y only (TLS, JWT RS256, rate-limit counter, schema check, routing) |   3 |   7 |  10 | Upstream timeout 180 | Rate-limit store down: per-instance local limits; authentication is never skipped | TARGET. First figures: [gateway test](../05-apis/gateway-test-report.md) |
 | Ingestion: check, hash                                                                |   1 |   2 |   2 | none                 | none                                                                              | ESTIMATE |
 | Ingestion: store the arrival, repeated reference, name of the card                    |   3 |   6 |   8 | 100 (statement)      | Repeated reference returns the stored decision. Database down: retryable error, no decision without a record | ESTIMATE |
 | Profile lookup (customer-profile)                                                     |   3 |   6 |   8 | 15                   | Default population profile; flag enrichment_degraded                              | ESTIMATE |

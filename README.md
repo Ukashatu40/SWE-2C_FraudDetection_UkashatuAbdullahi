@@ -2,7 +2,7 @@
 
 Zetheta assessment 463549C. Design of a real-time fraud detection platform for the ShieldPay scenario: rules, ML anomaly detection and graph analysis feed one explainable risk score.
 
-**Status:** Days 1 to 10 of 15 are drafted. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
+**Status:** Days 1 to 11 of 15 are drafted. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## Where to start
 
@@ -28,7 +28,8 @@ Zetheta assessment 463549C. Design of a real-time fraud detection platform for t
 | 8 | ML, risk scoring, fallbacks | [Serving](docs/07-ml/serving.md), [registry and pipeline](docs/07-ml/registry.md), [feature store](docs/07-ml/feature-store.md), [monitoring](docs/07-ml/monitoring.md), [champion and challenger](docs/07-ml/champion-challenger.md), [risk scoring](docs/09-risk-scoring/risk-scoring-design.md), [fallback of every service](docs/14-case-studies/fallbacks.md), [Netflix case](docs/14-case-studies/netflix.md) | [ML settings](configs/ml/), [scoring policy](configs/risk-scoring/policy.yaml), [model report](docs/07-ml/model-report.md), [decision study](docs/09-risk-scoring/decision-study.md) |
 | 9 | Graph analysis | [Design](docs/08-graph/graph-design.md), [schema](docs/08-graph/schema.md), [queries with results](docs/08-graph/queries.md), [templates](docs/08-graph/templates.md), [synchronisation](docs/08-graph/sync.md), [pruning and maintenance](docs/08-graph/maintenance.md) | [Cypher files and policy](configs/graph/), [study](docs/08-graph/graph-study.md), [latency](docs/08-graph/graph-latency.md) |
 | 10 | Security | [Service mesh](docs/10-security/service-mesh.md), [communication matrix](docs/10-security/comm-matrix.md), [encryption](docs/10-security/encryption.md), [keys in Vault](docs/10-security/vault.md), [PCI DSS mapping](docs/10-security/pci-dss-mapping.md), [compliance by jurisdiction](docs/10-security/compliance.md) | [Istio](configs/istio/), [network policies](configs/kubernetes/network-policies/), [Vault](configs/vault/), [sources](configs/security/), [test in a cluster](docs/10-security/mesh-test-report.md) |
-| 11 to 15 | Not started | | |
+| 11 | Gateway | [Design](docs/05-apis/gateway-design.md), [rate limiting](docs/05-apis/rate-limiting.md), [reference](docs/05-apis/gateway-reference.md), [authentication](docs/05-apis/auth.md), [test report](docs/05-apis/gateway-test-report.md) | [Sources and Envoy configuration](configs/gateway/), flows for [machines](diagrams/security/03-auth-machine.md), [people](diagrams/security/04-auth-person.md) and [API keys](diagrams/security/05-auth-api-key.md), [decisions](diagrams/security/06-gateway-decisions.md) |
+| 12 to 15 | Not started | | |
 
 Daily logs are in [daily-commits/](daily-commits/). Problems found in the brief are in the [inconsistency log](docs/02-requirements/PDF_INCONSISTENCY_LOG.md), with final findings in [ERROR_DETECTION.md](docs/ERROR_DETECTION.md). AI use is recorded in [AI_USAGE.md](docs/AI_USAGE.md).
 
@@ -43,7 +44,7 @@ npm ci --omit=dev --prefix samples/event-model
 bash samples/event-contracts/run_checks.sh
 ```
 
-With Docker it also checks the Istio files and the Vault policies. `python samples/security/mesh_test.py` runs the policies in a small cluster (about 3 minutes).
+With Docker it also checks the Istio files, the Vault policies and the configuration of Envoy. `python samples/security/mesh_test.py` runs the policies in a small cluster (about 3 minutes). `python samples/gateway/gateway_test.py` sends HTTPS requests through two gateways (about 1 minute, needs `mvn install` in `samples/platform` and `JAVA` set to a Java 25).
 
 ## Labels
 
