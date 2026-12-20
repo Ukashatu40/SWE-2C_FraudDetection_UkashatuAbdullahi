@@ -1,0 +1,29 @@
+name: design-checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: bufbuild/buf-action@v1
+        with:
+          setup_only: true
+      - run: pip install -r samples/requirements.txt
+      - run: npm ci --omit=dev --prefix samples/event-model
+      # CI=true is set by GitHub, so a missing tool fails instead of being skipped.
+      - run: bash samples/event-contracts/run_checks.sh

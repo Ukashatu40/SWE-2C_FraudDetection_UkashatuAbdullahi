@@ -1,48 +1,33 @@
 # PROJECT_STATUS
 
-Last updated: 2026-11-28
+Last updated: 2026-12-20
 
-## Phase
+## By day
 
-| Phase | Scope | State |
+| Days | Scope | State |
 |---|---|---|
-| 1 | Document intelligence, requirements, checklist, inconsistency log | Drafted, awaiting owner review |
-| 2 | Architecture strategy (problem analysis, AS-IS/TO-BE, decomposition, tech matrix, ADRs) | Not started |
-| 3 | Engineering specifications (Days 4-14 content) | Not started |
-| 4 | Reference implementation and validation | Not started |
-| 5 | Final assembly, rubric review, presentation | Not started |
-
-## Completed
-
-- Full read of the 43-page brief (all six parts).
-- Requirements traceability matrix v0.1 (unreviewed).
-- 15-day checklist v0.1.
-- PDF inconsistency log v0.1 (candidates only, nothing confirmed as an embedded error yet).
-- ADR-001: implementation language and framework (provisional until versions are pinned).
-
-## Pending
-
-- Owner spot-check of the RTM against the PDF pages.
-- Confirm Day 1 start date and daily hours (not yet provided).
-- Create the private GitHub repo and make the first commit.
-- External verification items listed in the inconsistency log (RBI 2026 directions, PCI DSS version, data localisation vs Singapore DR, Cosmos figures).
-
-## Decisions
-
-| ID | Decision | State |
-|---|---|---|
-| ADR-001 | Java + Spring Boot for the core microservices; Python for model training; ML serving path decided on Day 8 | Provisional |
-
-## Blockers
-
-None.
+| 1 to 3 | Domain, decomposition, C4, SLAs, persistence, migration | Drafted |
+| 4 to 6 | Kafka, API contracts, events, sagas, read models, audit | Drafted, checked by scripts |
+| 7 to 9 | Rule engine, ML, graph | Not started |
+| 10 to 11 | Security, gateway | Not started |
+| 12 to 13 | Monitoring, observability | Not started |
+| 14 to 15 | Delivery, DR, assembly, presentation | Not started |
 
 ## Evidence
 
-No implemented feature exists yet. Nothing in this repo should be read as tested until a test result is linked here.
+- Specifications: `bash samples/event-contracts/run_checks.sh` checks schemas, topics, events, sagas, read models, audit design, gRPC policies, OpenAPI, diagrams, generated documents and links.
+- Audit chain: `samples/audit/hash_chain_demo.py` demonstrates tamper detection.
+- Latency figures are TARGET, ESTIMATE or SIMULATED. Nothing has been measured, because no service has been built yet.
 
-## Next steps
+## Next
 
-1. Owner reviews Phase 1 files and corrects anything misread.
-2. Create repo and commit Phase 1 pack.
-3. Begin Phase 2 only after review sign-off.
+1. Day 7: rule engine design, with rule-engine and feature-store as the first running services.
+2. Days 8 to 14: the design of each day together with its part of the running platform in `samples/platform/`.
+3. Day 15: assembly, rubric review, presentation.
+
+## Open with the owner
+
+- The GitHub repository is public, while the brief is marked private and confidential.
+- Hours worked are missing in the daily logs. Dates are missing for Days 1 to 5.
+- The owner action column in `docs/AI_USAGE.md` is empty.
+- The traceability matrix has not been reviewed against the brief by the owner.

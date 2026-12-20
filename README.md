@@ -1,23 +1,45 @@
 # SWE-2C Real-Time Fraud Detection Microservices Architecture
 
-Zetheta assessment 463549C. Design of a real-time fraud detection platform for the ShieldPay scenario (rules + ML anomaly detection + graph analysis feeding an explainable risk score).
+Zetheta assessment 463549C. Design of a real-time fraud detection platform for the ShieldPay scenario: rules, ML anomaly detection and graph analysis feed one explainable risk score.
 
-**Status:** Phase 1 (requirements intelligence). See [PROJECT_STATUS.md](PROJECT_STATUS.md).
+**Status:** Days 1 to 6 of 15 are drafted. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
-## Navigation (filled in as artifacts land)
+## Where to start
 
-| Area | Location |
+| If you want to know | Read |
 |---|---|
-| Requirements traceability | [docs/02-requirements/REQUIREMENTS_TRACEABILITY.md](docs/02-requirements/REQUIREMENTS_TRACEABILITY.md) |
-| 15-day checklist | [docs/02-requirements/DAY_CHECKLIST.md](docs/02-requirements/DAY_CHECKLIST.md) |
-| Issues found in the brief | [docs/02-requirements/PDF_INCONSISTENCY_LOG.md](docs/02-requirements/PDF_INCONSISTENCY_LOG.md), final: [docs/ERROR_DETECTION.md](docs/ERROR_DETECTION.md) |
-| Architecture decisions | [docs/adr/](docs/adr/) |
-| AI usage acknowledgement | [docs/AI_USAGE.md](docs/AI_USAGE.md) |
+| What the system looks like | [System context](diagrams/c4/c4-l1-system-context.md), [containers](diagrams/c4/c4-l2-container.md) |
+| Why there are 12 services | [Service decomposition](docs/03-architecture/service-decomposition.md) |
+| How a decision fits in 100 ms | [Latency budget](docs/03-architecture/latency-budget.md) |
+| Why a decision was taken | [Architecture decision records](docs/adr/) |
+| Whether the brief is covered | [Requirements traceability](docs/02-requirements/REQUIREMENTS_TRACEABILITY.md) |
 
-Required top-level folders (from the brief): `docs/ diagrams/ api-specs/ configs/ samples/ presentation/ daily-commits/`. Folders are created when they hold real content.
+## Deliverables by day
 
-## Labels used in this repo
+| Day | Topic | Documents | Specifications |
+|---|---|---|---|
+| 1 | Domain | [Glossary](docs/01-domain/glossary.md), [monolith analysis](docs/01-domain/monolith-analysis.md) | [As-is Event Storming](diagrams/event-storming/day01-as-is.md) |
+| 2 | Decomposition | [Bounded contexts](docs/03-architecture/bounded-contexts.md), [services](docs/03-architecture/service-decomposition.md), [migration](docs/03-architecture/migration.md) | [Context map](diagrams/ddd/context-map.md), [C4 level 1](diagrams/c4/c4-l1-system-context.md) |
+| 3 | C4, SLAs, persistence | [SLAs](docs/03-architecture/sla.md), [latency budget](docs/03-architecture/latency-budget.md), [persistence](docs/03-architecture/persistence.md) | [C4 levels 2 and 3](diagrams/c4/) |
+| 4 | Kafka | [Topology](docs/04-events/kafka-topology.md), [schemas](docs/04-events/event-schemas.md), [registry](docs/04-events/schema-registry.md), [DLQ](docs/04-events/dlq-strategy.md) | [Topics](configs/kafka/topics.yaml), [event schemas](api-specs/protobuf/fraud/events/v1/) |
+| 5 | API contracts | [gRPC](docs/05-apis/grpc-contracts.md), [gateway routing](docs/05-apis/gateway-routing.md), [authentication](docs/05-apis/auth.md), [contact resolution](docs/05-apis/contact-resolution.md) | [OpenAPI](api-specs/openapi/fraud-api.v1.yaml), [services](api-specs/protobuf/fraud/services/v1/), [RPC policies](configs/grpc/service-policies.yaml) |
+| 6 | Events, sagas, CQRS, audit | [Event catalogue](docs/04-events/event-catalogue.md), [sagas](docs/04-events/sagas.md), [read models](docs/04-events/cqrs-read-models.md), [consistency register](docs/04-events/consistency-register.md), [audit service](docs/06-compliance/audit-service-design.md) | [Event model](configs/events/event-model.yaml), [Event Storming](diagrams/event-storming/00-overview.md), [saga diagrams](diagrams/sequence/) |
+| 7 to 15 | Not started | | |
 
-- **[PDF]** required by the brief
-- **[ENH]** enhancement beyond the brief
-- **TARGET / ESTIMATE / MEASURED** provenance of any number
+Daily logs are in [daily-commits/](daily-commits/). Problems found in the brief are in the [inconsistency log](docs/02-requirements/PDF_INCONSISTENCY_LOG.md), with final findings in [ERROR_DETECTION.md](docs/ERROR_DETECTION.md). AI use is recorded in [AI_USAGE.md](docs/AI_USAGE.md).
+
+## Checking the design
+
+The YAML files in `configs/` are the source of truth. Scripts check them against each other and generate several documents and diagrams from them, which say so in their first lines.
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r samples/requirements.txt
+npm ci --omit=dev --prefix samples/event-model
+bash samples/event-contracts/run_checks.sh
+```
+
+## Labels
+
+- **[PDF]** required by the brief. **[ENH]** beyond the brief.
+- **TARGET** a goal, **ESTIMATE** reasoned, **ASSUMED** an input I chose, **SIMULATED** from a model, **MEASURED** from a run.

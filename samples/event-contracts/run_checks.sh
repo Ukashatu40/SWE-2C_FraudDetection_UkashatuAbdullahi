@@ -1,55 +1,112 @@
 #!/usr/bin/env bash
-# Run every contract check (Days 4 to 6) from the repository root.
+# Run every contract and design check from the repository root.
+#   bash samples/event-contracts/run_checks.sh        summary, full output of failures
+#   bash samples/event-contracts/run_checks.sh -v     full output of every check
 # Needs: pip install grpcio-tools protobuf pyyaml googleapis-common-protos jsonschema openapi-spec-validator
-# buf is optional (brew install bufbuild/buf/buf). The Mermaid check needs: npm install --no-save mermaid jsdom
-set -euo pipefail
-PROTO=api-specs/protobuf
-DESC=$(mktemp -t events.XXXXXX.desc)
+#        npm ci --prefix samples/event-model          (Mermaid check)
+#        brew install bufbuild/buf/buf                (schema lint)
+# A missing optional tool is reported as SKIPPED. With CI=true it is a failure.
+#
+# The schemas are compiled first because most checks read the descriptor. The remaining checks only
+# read the repository, so they run at the same time. Each has its own log and its own exit code.
+set -uo pipefail
+cd "$(dirname "$0")/../.."
 
-if command -v buf >/dev/null 2>&1; then
-  echo "== buf lint =="; (cd "$PROTO" && buf lint) && echo "buf lint OK"
-else
-  echo "== buf not installed, skipping lint (brew install bufbuild/buf/buf) =="
-fi
+VERBOSE=0
+[ "${1:-}" = "-v" ] && VERBOSE=1
+export PYTHONDONTWRITEBYTECODE=1
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+DESC="$WORK/api.desc"
+NAMES=()
+PIDS=()
+
+start() { # start <name> <command...>
+  local name=$1 log="$WORK/${#NAMES[@]}.log"
+  shift
+  NAMES+=("$name")
+  "$@" >"$log" 2>&1 &
+  PIDS+=($!)
+}
+
+skip() { # skip <reason>: exit code 77 means skipped
+  echo "$1"
+  [ "${CI:-}" = "true" ] && return 1
+  return 77
+}
+
+buf_lint() {
+  command -v buf >/dev/null 2>&1 || { skip "buf is not installed"; return; }
+  (cd api-specs/protobuf && buf lint) && echo "no lint findings"
+}
+
+mermaid() {
+  [ -d samples/event-model/node_modules/mermaid ] || { skip "run: npm ci --prefix samples/event-model"; return; }
+  node samples/event-model/check_mermaid.mjs diagrams docs
+}
+
+# Regenerate into a copy and compare, so a check never changes the working tree.
+generated_docs() {
+  local copy="$WORK/copy" rc=0 dir gen
+  mkdir -p "$copy"
+  tar --exclude=node_modules --exclude=target -cf - configs docs diagrams api-specs samples | tar -xf - -C "$copy" || return 1
+  for gen in samples/event-model/generate_*.py samples/audit/generate_*.py samples/api-contracts/build_openapi.py; do
+    (cd "$copy" && python "$gen") || { echo "generator failed: $gen"; rc=1; }
+  done
+  for dir in docs diagrams api-specs; do
+    diff -rq -x .DS_Store "$dir" "$copy/$dir" || rc=1
+  done
+  [ $rc -eq 0 ] && echo "generated files match their sources"
+  return $rc
+}
 
 echo "== protoc compile =="
-python -m grpc_tools.protoc -I "$PROTO" --include_imports --descriptor_set_out="$DESC" \
-  $PROTO/fraud/*/v1/*.proto && echo "protoc OK"
+python -m grpc_tools.protoc -I api-specs/protobuf --include_imports --descriptor_set_out="$DESC" \
+  api-specs/protobuf/fraud/*/v1/*.proto || { echo "FAILED: protoc. The other checks need its output."; exit 1; }
+echo "protoc OK"
 
-echo "== topology sizing and config checks =="
-python samples/kafka-sizing/kafka_sizing.py configs/kafka/topics.yaml configs/kafka/schema-compatibility.yaml | tail -2
+TOPICS=configs/kafka/topics.yaml
+MODEL=configs/events/event-model.yaml
+POLICIES=configs/grpc/service-policies.yaml
+ROUTES=configs/gateway/routes.yaml
 
-echo "== schema to topic cross-check =="
-python samples/event-contracts/check_schemas.py "$DESC" configs/kafka/topics.yaml
+start "buf lint" buf_lint
+start "topology sizing" python samples/kafka-sizing/kafka_sizing.py $TOPICS configs/kafka/schema-compatibility.yaml
+start "schemas against topics" python samples/event-contracts/check_schemas.py "$DESC" $TOPICS
+start "event model" python samples/event-model/check_event_model.py $MODEL $TOPICS "$DESC"
+start "sagas" python samples/event-model/check_sagas.py $MODEL configs/events/sagas.yaml $POLICIES
+start "read models" python samples/event-model/check_read_models.py $MODEL $TOPICS configs/events/read-models.yaml
+start "audit design" python samples/audit/check_audit_design.py $MODEL configs/audit/audit-design.yaml "$DESC"
+start "audit hash chain" python samples/audit/hash_chain_demo.py
+start "gRPC contracts" python samples/api-contracts/check_grpc_contracts.py "$DESC" $POLICIES $ROUTES
+start "OpenAPI" python -W ignore samples/api-contracts/check_openapi.py "$DESC" api-specs/openapi/fraud-api.v1.yaml $ROUTES $POLICIES
+start "event round trip" python samples/event-contracts/event_roundtrip.py
+start "Mermaid syntax" mermaid
+start "C4 level 2" python samples/event-model/check_c4.py diagrams/c4/c4-l2-container.md $POLICIES $TOPICS
+start "diagram exports" node samples/event-model/export_diagrams.mjs --check
+start "generated docs" generated_docs
+start "relative links" python samples/event-contracts/check_links.py
 
-echo "== event model against topics and schemas =="
-python samples/event-model/check_event_model.py configs/events/event-model.yaml configs/kafka/topics.yaml "$DESC"
+failed=0
+skipped=0
+for i in "${!NAMES[@]}"; do
+  wait "${PIDS[$i]}"
+  rc=$?
+  log="$WORK/$i.log"
+  case $rc in
+    0) state=PASS ;;
+    77) state=SKIPPED; skipped=$((skipped + 1)) ;;
+    *) state="FAIL($rc)"; failed=$((failed + 1)) ;;
+  esac
+  printf '%-9s %-24s %s\n' "$state" "${NAMES[$i]}" "$(tail -1 "$log")"
+  if [ $VERBOSE -eq 1 ] || { [ $rc -ne 0 ] && [ $rc -ne 77 ]; }; then
+    sed 's/^/    /' "$log"
+  fi
+done
 
-echo "== sagas against the event model and policies =="
-python samples/event-model/check_sagas.py configs/events/event-model.yaml configs/events/sagas.yaml configs/grpc/service-policies.yaml
-
-echo "== CQRS read models and consistency register =="
-python samples/event-model/check_read_models.py configs/events/event-model.yaml configs/kafka/topics.yaml configs/events/read-models.yaml
-
-echo "== audit design against the event model and schemas =="
-python -m grpc_tools.protoc -I api-specs/protobuf --include_imports --descriptor_set_out=/tmp/api.desc api-specs/protobuf/fraud/*/v1/*.proto
-python samples/audit/check_audit_design.py configs/events/event-model.yaml configs/audit/audit-design.yaml /tmp/api.desc
-echo "== audit chain demonstration =="
-python samples/audit/hash_chain_demo.py
-
-echo "== gRPC contracts, deadlines and gateway routes =="
-python samples/api-contracts/check_grpc_contracts.py "$DESC" configs/grpc/service-policies.yaml configs/gateway/routes.yaml
-
-echo "== OpenAPI against routes, policies and protos =="
-python -W ignore samples/api-contracts/check_openapi.py "$DESC" api-specs/openapi/fraud-api.v1.yaml configs/gateway/routes.yaml configs/grpc/service-policies.yaml
-
-echo "== round trip and decision checks =="
-python samples/event-contracts/event_roundtrip.py | tail -2
-
-if [ -d node_modules/mermaid ] && command -v node >/dev/null 2>&1; then
-  echo "== Mermaid syntax of every diagram =="
-  node samples/event-model/check_mermaid.mjs diagrams
-else
-  echo "== Mermaid check skipped (npm install --no-save mermaid jsdom to enable) =="
+echo
+if [ $failed -gt 0 ]; then
+  echo "$failed of ${#NAMES[@]} CHECKS FAILED"
+  exit 1
 fi
-echo "ALL CONTRACT CHECKS PASSED"
+echo "ALL CHECKS PASSED (${#NAMES[@]} checks, $skipped skipped)"

@@ -1,6 +1,6 @@
-# C4 Level 2: Container diagram (final for Day 3)
+# C4 Level 2: Container diagram
 
-Solid arrows are synchronous calls, labelled with the RPC or REST route. Dashed arrows are Kafka events, labelled with topics. Topic names are provisional until Day 4. Every service also publishes fraud.audit.events.
+Solid arrows are synchronous calls, labelled with the RPC or REST route. Dashed arrows are Kafka events, labelled with topics. Every service also publishes fraud.audit.events. The arrows are checked against configs/grpc/service-policies.yaml and configs/kafka/topics.yaml by samples/event-model/check_c4.py.
 
 ```mermaid
 flowchart TB
@@ -80,10 +80,11 @@ flowchart TB
   RS -->|"AnomalyDetectionService.Score"| AD
   RS -->|"GraphAnalysisService.AnalyseRelationships"| GA
   RE -->|"FeatureStoreService.GetFeatures"| FS
-  CM ---|"CustomerProfileService.UpdateProfile"| CP
-  TI ---|"ReferenceDataService.GetSnapshot"| RD
-  RE ---|"ReferenceDataService.GetSnapshot"| RD
-  RS ---|"ReferenceDataService.GetSnapshot"| RD
+  CM -->|"CustomerProfileService.UpdateProfile"| CP
+  NT -->|"ContactResolutionService.ResolveContactPoints"| CP
+  TI -->|"ReferenceDataService.GetSnapshot"| RD
+  RE -->|"ReferenceDataService.GetSnapshot"| RD
+  RS -->|"ReferenceDataService.GetSnapshot"| RD
   AD -->|"FeatureStoreService.GetFeatures"| FS
 
   TI -->|"HTTPS device-risk lookup"| TPE
@@ -135,21 +136,22 @@ flowchart TB
   VAULT -.-|"secrets and keys"| SVC
 ```
 
-## Provisional topics (confirmed on Day 4)
+## Topics
 
-| Topic                       | Maps to name in the brief | Producer              | Consumers                                           |
-| --------------------------- | ------------------------- | --------------------- | --------------------------------------------------- |
-| fraud.transactions.raw      | transactions.raw (p.6)    | transaction-ingestion | none yet (replay and audit)                         |
-| fraud.transactions.enriched | transactions.enriched     | transaction-ingestion | graph-analysis, feature-store, rule-engine (shadow) |
-| fraud.decisions             | fraud.decisions           | risk-scoring          | customer-profile, analytics                         |
-| fraud.alerts                | fraud.alerts              | risk-scoring          | case-management                                     |
-| fraud.rules.evaluations     | new                       | rule-engine           | analytics                                           |
-| fraud.ml.scores             | new                       | anomaly-detection     | analytics                                           |
-| fraud.cases.events          | new                       | case-management       | customer-profile, graph-analysis, analytics         |
-| fraud.notifications         | notifications.outbound    | case-management       | notification                                        |
-| fraud.notifications.status  | new                       | notification          | none yet                                            |
-| fraud.profiles.updates      | new                       | customer-profile      | feature-store                                       |
-| fraud.reference.updates     | new                       | reference-data        | ingestion, rule-engine, risk-scoring                |
-| fraud.audit.events          | audit.events              | every service         | audit-compliance                                    |
+| Topic | Name in the brief | Producers | Consumers |
+|---|---|---|---|
+| fraud.transactions.raw | transactions.raw (p.6) | transaction-ingestion | none (replay and forensics) |
+| fraud.transactions.enriched | transactions.enriched (p.6) | transaction-ingestion | graph-analysis, feature-store, rule-engine, analytics |
+| fraud.decisions | fraud.decisions (p.6) | risk-scoring | customer-profile, analytics |
+| fraud.alerts | fraud.alerts (p.6) | risk-scoring | case-management, analytics |
+| fraud.rules.evaluations | added | rule-engine | analytics |
+| fraud.ml.scores | added | anomaly-detection | analytics |
+| fraud.graph.signals | added | graph-analysis | none (kept for replay and analysis) |
+| fraud.cases.events | added | case-management | customer-profile, graph-analysis, analytics |
+| fraud.notifications | notifications.outbound (p.7) | risk-scoring, case-management | notification |
+| fraud.notifications.status | added | notification | case-management |
+| fraud.profiles.updates | added | customer-profile | feature-store |
+| fraud.reference.updates | added | reference-data | transaction-ingestion, rule-engine, risk-scoring |
+| fraud.audit.events | audit.events (p.6) | every service | audit-compliance |
 
 `graph.updates` (p.7) is not used. graph-analysis consumes fraud.transactions.enriched directly (p.34).
