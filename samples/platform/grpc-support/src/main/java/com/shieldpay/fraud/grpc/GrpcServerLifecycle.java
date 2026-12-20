@@ -2,6 +2,8 @@ package com.shieldpay.fraud.grpc;
 
 import io.grpc.BindableService;
 import io.grpc.Server;
+import io.grpc.ServerInterceptor;
+import io.grpc.ServerInterceptors;
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
 import io.grpc.protobuf.services.HealthStatusManager;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -20,9 +22,9 @@ public final class GrpcServerLifecycle implements SmartLifecycle {
     private final Server server;
     private volatile boolean running;
 
-    public GrpcServerLifecycle(int port, MeterRegistry metrics, BindableService service) {
+    public GrpcServerLifecycle(int port, MeterRegistry metrics, BindableService service, ServerInterceptor... interceptors) {
         this.server = NettyServerBuilder.forPort(port).executor(Executors.newVirtualThreadPerTaskExecutor())
-                .intercept(new MetricCollectingServerInterceptor(metrics)).addService(service).addService(health.getHealthService()).build();
+                .intercept(new MetricCollectingServerInterceptor(metrics)).addService(ServerInterceptors.intercept(service, interceptors)).addService(health.getHealthService()).build();
     }
 
     @Override

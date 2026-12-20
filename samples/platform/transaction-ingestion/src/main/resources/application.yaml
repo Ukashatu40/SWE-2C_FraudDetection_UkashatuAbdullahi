@@ -1,0 +1,18 @@
+spring.application.name: transaction-ingestion
+server.port: ${HTTP_PORT:8086}
+grpc.port: ${GRPC_PORT:9096}
+platform.config-dir: ${CONFIG_DIR:../../configs}
+ingestion: # deadlines: configs/grpc/service-policies.yaml
+  cell: ${CELL:IN} # jurisdiction of configs/security/data-protection.yaml; payments of other cells are refused
+  key-dir: ${KEY_DIR:/run/keys} # card.json and person.json, written by the Vault agent into memory
+  postgres-uri: ${POSTGRES_URI:jdbc:postgresql://localhost:5432/ingestion}
+  postgres-user: ${POSTGRES_USER:ingestion}
+  postgres-password: ${POSTGRES_PASSWORD:}
+  connections: 30
+  statement-timeout: 100ms # then the payment fails closed; the caller has 150 ms
+  kafka-servers: ${KAFKA_SERVERS:localhost:9092}
+  risk-scoring-target: ${RISK_SCORING_TARGET:localhost:9094}
+  customer-profile-target: ${CUSTOMER_PROFILE_TARGET:localhost:9097}
+management.metrics.distribution.slo.submission: 25ms,50ms,70ms,100ms,150ms
+management.endpoints.web.exposure.include: health,prometheus
+management.endpoint.health.probes.enabled: true

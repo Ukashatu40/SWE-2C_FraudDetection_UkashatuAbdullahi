@@ -186,6 +186,19 @@ class DeciderTest {
         }
     }
 
+    /** Found by the smoke test of Day 10: a very sure model outvoted the device of a confirmed fraudster. */
+    @Test
+    void theDeviceOfAFraudsterIsNeverApprovedHoweverSureTheModelIs() {
+        for (AggregationStrategy strategy : new AggregationStrategy[] {WEIGHTED, MAX, BAYES}) {
+            RiskDecision d = decide(strategy, ONLINE, signals(rules(0), ml(1), graph(800).setHopsToKnownFraud(1)));
+            assertThat(d.getAction()).isNotEqualTo(DecisionAction.DECISION_ACTION_AUTO_APPROVE);
+        }
+        RiskDecision d = decide(BAYES, ONLINE, signals(rules(0), ml(1), graph(800).setHopsToKnownFraud(1)));
+        assertThat(d.getAction()).isEqualTo(DECISION_ACTION_STEP_UP_AUTH);
+        assertThat(d.getExplanationText()).contains("The graph demands a step-up");
+        assertThat(decide(BAYES, ONLINE, signals(rules(0), ml(1), graph(600).setHopsToKnownFraud(2))).getAction()).as("two steps are no proof").isEqualTo(DecisionAction.DECISION_ACTION_AUTO_APPROVE);
+    }
+
     @Test
     void theExplanationHasWhatPage13AsksForAndNoPersonalData() {
         RuleResult rule = RuleResult.newBuilder().setRuleId("VEL-001").setRuleName("Many transactions").setTriggered(true).putMatchedValues("txn_count_10m", "6").build();

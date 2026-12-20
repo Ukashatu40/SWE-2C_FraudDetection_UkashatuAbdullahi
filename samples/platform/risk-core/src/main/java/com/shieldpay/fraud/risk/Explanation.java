@@ -33,7 +33,7 @@ final class Explanation {
         return codes;
     }
 
-    static String text(RiskDecisionOrBuilder d, boolean block, boolean stepUp) {
+    static String text(RiskDecisionOrBuilder d, boolean block, boolean ruleStepUp, boolean graphStepUp) {
         StringBuilder s = new StringBuilder("Score ").append(d.getRiskScore()).append(" of 1000, ").append(switch (d.getAction()) {
             case DECISION_ACTION_AUTO_APPROVE -> "approved";
             case DECISION_ACTION_STEP_UP_AUTH -> "step-up authentication";
@@ -50,8 +50,11 @@ final class Explanation {
         if (d.getTriggeredRulesCount() > 0) {
             s.append(" Triggered rules: ").append(d.getTriggeredRulesList().stream().map(r -> r.getRuleId() + " " + r.getRuleName()).collect(Collectors.joining("; "))).append('.');
         }
-        if (block || stepUp) {
+        if (block || ruleStepUp) {
             s.append(block ? " A rule demands a decline." : " A rule demands a step-up.");
+        }
+        if (graphStepUp && !block) {
+            s.append(" The graph demands a step-up.");
         }
         List<FeatureContribution> raised = d.getTopFeaturesList().stream().filter(f -> f.getContribution() > 0).toList();
         if (!raised.isEmpty()) {

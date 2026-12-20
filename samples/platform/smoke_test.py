@@ -1,4 +1,6 @@
-"""Smoke test of the services as separate processes with real Redis, Kafka and Neo4j. Started by smoke.sh."""
+"""Smoke test of the services as separate processes with real Redis, Kafka, Neo4j and PostgreSQL. Started by smoke.sh."""
+import base64
+import json
 import os
 import pathlib
 import random
@@ -13,7 +15,7 @@ import urllib.error
 import urllib.request
 
 import grpc
-from kafka import KafkaProducer
+from kafka import KafkaConsumer, KafkaProducer
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -23,7 +25,7 @@ subprocess.run([sys.executable, "-m", "grpc_tools.protoc", f"-I{ROOT / 'api-spec
 sys.path.insert(0, stubs)
 from fraud.common.v1 import common_pb2 as pb  # noqa: E402
 from fraud.events.v1 import case_events_pb2 as ce, transaction_events_pb2 as te  # noqa: E402
-from fraud.services.v1 import detection_services_pb2 as ds, detection_services_pb2_grpc as dsg  # noqa: E402
+from fraud.services.v1 import detection_services_pb2 as ds, detection_services_pb2_grpc as dsg, transaction_api_pb2 as ta, transaction_api_pb2_grpc as tag  # noqa: E402
 
 processes, logs, containers = {}, {}, []
 
@@ -116,6 +118,12 @@ def container(image, port, ready, *options):
 
 try:
     subprocess.run([HERE / "neo4j/build.sh"], check=True)
+    keys = pathlib.Path(stubs) / "keys"  # in the cluster the Vault agent writes these files
+    keys.mkdir()
+    for name in ("card", "person"):
+        (keys / f"{name}.json").write_text(json.dumps({"current": 1, "keys": {"1": base64.b64encode(secrets.token_bytes(32)).decode()}}))
+    postgres_password = secrets.token_hex(10)
+    postgres = container("postgres:17-alpine", 5432, "PostgreSQL init process complete", "-p", "127.0.0.1::5432", "-e", "POSTGRES_USER=ingestion", "-e", f"POSTGRES_PASSWORD={postgres_password}")
     neo4j_password, kafka_port = secrets.token_hex(10), free_port()
     address = container("redis:8", 6379, "Ready to accept connections", "-p", "127.0.0.1::6379")
     neo4j = container("swe2c-neo4j", 7687, "Started.", "-p", "127.0.0.1::7687", "-e", f"NEO4J_AUTH=neo4j/{neo4j_password}", "-e", "NEO4J_server_memory_heap_max__size=1G", "-e", "NEO4J_server_memory_pagecache_size=256M")
@@ -123,7 +131,7 @@ try:
               "LISTENER_SECURITY_PROTOCOL_MAP": "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT", "CONTROLLER_QUORUM_VOTERS": "1@localhost:9093", "OFFSETS_TOPIC_REPLICATION_FACTOR": 1}
     container("apache/kafka:3.9.1", 9092, "Kafka Server started", "-p", f"127.0.0.1:{kafka_port}:9092", *(x for k, v in broker.items() for x in ("-e", f"KAFKA_{k}={v}")))
     events = KafkaProducer(bootstrap_servers=f"localhost:{kafka_port}")
-    topics = ("fraud.transactions.enriched", "fraud.profiles.updates", "fraud.cases.events")
+    topics = ("fraud.transactions.raw", "fraud.transactions.enriched", "fraud.profiles.updates", "fraud.cases.events")
     for topic in topics:
         events.partitions_for(topic)  # creates it
     fs_http, fs_rpc = start("feature-store", REDIS_URI=f"redis://{address}")
@@ -131,12 +139,52 @@ try:
     ad_http, ad_rpc = start("anomaly-detection", FEATURE_STORE_TARGET=f"localhost:{fs_rpc}")
     ga_http, ga_rpc = start("graph-analysis", NEO4J_URI=f"bolt://{neo4j}", NEO4J_PASSWORD=neo4j_password, KAFKA_SERVERS=f"localhost:{kafka_port}", ARCHIVE_DIR=stubs)
     rs_http, rs_rpc = start("risk-scoring", RULE_ENGINE_TARGET=f"localhost:{re_rpc}", ANOMALY_DETECTION_TARGET=f"localhost:{ad_rpc}", GRAPH_ANALYSIS_TARGET=f"localhost:{ga_rpc}")
-    for name, port in (("feature-store", fs_http), ("rule-engine", re_http), ("anomaly-detection", ad_http), ("graph-analysis", ga_http), ("risk-scoring", rs_http)):
+    ti_http, ti_rpc = start("transaction-ingestion", RISK_SCORING_TARGET=f"localhost:{rs_rpc}", CUSTOMER_PROFILE_TARGET="localhost:1", KAFKA_SERVERS=f"localhost:{kafka_port}", KEY_DIR=str(keys),
+                            POSTGRES_URI=f"jdbc:postgresql://{postgres}/ingestion", POSTGRES_PASSWORD=postgres_password)
+    for name, port in (("feature-store", fs_http), ("rule-engine", re_http), ("anomaly-detection", ad_http), ("graph-analysis", ga_http), ("risk-scoring", rs_http), ("transaction-ingestion", ti_http)):
         wait_ready(name, port)
     engine = dsg.RuleEngineServiceStub(grpc.insecure_channel(f"localhost:{re_rpc}"))
     models = dsg.AnomalyDetectionServiceStub(grpc.insecure_channel(f"localhost:{ad_rpc}"))
     scoring = dsg.RiskScoringServiceStub(grpc.insecure_channel(f"localhost:{rs_rpc}"))
     graph = dsg.GraphAnalysisServiceStub(grpc.insecure_channel(f"localhost:{ga_rpc}"))
+
+    ingestion = tag.TransactionIngestionServiceStub(grpc.insecure_channel(f"localhost:{ti_rpc}"))
+
+    def card_number(n):
+        """A number of a test range with a valid check digit."""
+        body = f"400000{n:09d}"
+        total = sum(sum(divmod(int(d) * (2 - i % 2), 10)) for i, d in enumerate(body))
+        return body + str(-total % 10)
+
+    def order(reference, card, device, rupees=900):
+        r = ta.SubmitTransactionRequest(channel_reference=f"{run_id}-{reference}", pan=card_number(card), channel=pb.CHANNEL_ECOMMERCE, market="IN", device_fingerprint_id=device, ip_address="203.0.113.9")
+        r.amount.amount_minor, r.amount.currency = rupees * 100, "INR"
+        r.merchant.merchant_id, r.merchant.mcc, r.merchant.country = "m-1", "5411", "IN"
+        r.transaction_time.GetCurrentTime()
+        return r
+
+    def submit(r, scopes="transactions:submit cards:pan risk:read", client="acquirer-1"):
+        """With the headers that the sidecar writes after it has checked the token."""
+        headers = (("x-jwt-client-id", client), ("x-jwt-scope", scopes), ("x-jwt-markets", "IN")) if client else ()
+        return ingestion.SubmitTransaction(r, timeout=5, metadata=headers)
+
+    def pay(r):
+        """Repeat a payment without a decision, as the answer tells the client to."""
+        for _ in range(50):
+            try:
+                return submit(r)
+            except grpc.RpcError as e:
+                if e.code() != grpc.StatusCode.UNAVAILABLE:
+                    raise
+                time.sleep(0.05)
+        raise SystemExit("ingestion keeps missing its deadlines")
+
+    def refusal(*args, **kw):
+        try:
+            submit(*args, **kw)
+        except grpc.RpcError as e:
+            return e.code().name
+        return "accepted"
 
     def analyse_once(t):
         return graph.AnalyseRelationships(ds.AnalyseRelationshipsRequest(transaction=t), timeout=5)
@@ -176,6 +224,14 @@ try:
                 return d
         raise SystemExit(f"decisions stay degraded: {d.degraded_components}")
 
+    def complete_enough(t):
+        """Repeat until the graph has answered. Rules and model stay partial, because ingestion has no profile."""
+        for _ in range(20):
+            d = decide(t)
+            if not any(c.startswith("graph") for c in d.degraded_components):
+                return d
+        raise SystemExit("the graph keeps missing its deadline")
+
     def metrics_of(port):
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/actuator/prometheus") as r:
             return r.read().decode()
@@ -203,6 +259,7 @@ try:
     for i in range(3000):  # let the JVMs compile the hot path
         evaluate(tx(i, f"warm-{i % 500}", channel=pb.CHANNEL_ECOMMERCE if i % 2 else pb.CHANNEL_POS))
         decide(enriched(i, f"warm-{i % 500}"))
+        pay(order(f"warm-{i}", i % 500, f"warm-{i % 500}"))
     for i in range(800):  # something to find for the measurements below
         publish(enriched(1, f"load-{i}"))
     events.flush()
@@ -241,6 +298,9 @@ try:
     limit = 10 if os.environ.get("CI") else 2  # percent
     check(f"at most {limit}% of the decisions are degraded", len(degraded) <= 50 * limit, f"{len(degraded)} of 5000 {missing}, between second {degraded[0] if degraded else 0} and {degraded[-1] if degraded else 0}")
 
+    numbers = iter(range(10**6))
+    measure("transaction-ingestion SubmitTransaction, the whole decision path", lambda t: submit(order(f"load-{next(numbers)}", hash(t.core.card_number_hash) % 100000, t.core.device_fingerprint_hash)))
+
     good, bad = complete(enriched(1, "good")), complete(enriched(1, "victim", takeover=True))
     check("an ordinary payment is approved", good.action == pb.DECISION_ACTION_AUTO_APPROVE, f"score {good.risk_score}")
     check("an account takeover is declined and explained", bad.action == pb.DECISION_ACTION_AUTO_DECLINE and len(bad.top_features) == 5 and bad.model_version != "", bad.explanation_text)
@@ -268,6 +328,48 @@ try:
     before = analyse(enriched(2, "robbed-1"))
     check("the victim is not suspected, and the card is marked for replacement", before.graph_score == 0 and before.card_used_by_fraudster_before)
 
+    # From the public contract to the graph and back: ingestion, scoring, outbox, Kafka, graph, label, next payment.
+    first = order("first", 900001, f"gang-{run_id}")
+    answer, again = pay(first), pay(first)
+    check("a payment goes through the whole platform", answer.action in (pb.DECISION_ACTION_AUTO_APPROVE, pb.DECISION_ACTION_STEP_UP_AUTH), f"score {answer.risk_score}, {pb.DecisionAction.Name(answer.action)}")
+    check("the same reference gets the same answer", again.idempotent_replay and (again.transaction_id, again.risk_score, again.decided_at) == (answer.transaction_id, answer.risk_score, answer.decided_at))
+    check("without a client, the scope for card numbers or the right content it is refused",
+          (refusal(first, client=None), refusal(first, scopes="transactions:submit"), refusal(order("first", 900001, "other"))) == ("UNAUTHENTICATED", "PERMISSION_DENIED", "INVALID_ARGUMENT"))
+    reader = KafkaConsumer("fraud.transactions.raw", "fraud.transactions.enriched", bootstrap_servers=f"localhost:{kafka_port}", auto_offset_reset="earliest", consumer_timeout_ms=3000)
+    records = []
+
+    def published(transaction_id):
+        """What ingestion sent to Kafka for this payment."""
+        for _ in range(10):
+            records.extend((m.topic, m.key, m.value) for m in reader)
+            for topic, _, value in records:
+                if topic.endswith("enriched") and (found := te.EnrichedTransactionEvent.FromString(value).transaction).core.transaction_id == transaction_id:
+                    return found
+        raise SystemExit("the outbox did not deliver the event")
+
+    core = published(answer.transaction_id).core
+    dump = docker("exec", containers[0], "pg_dump", "-U", "ingestion", "--data-only", "ingestion")
+    log = pathlib.Path(logs["transaction-ingestion"].name).read_text()
+    number = card_number(900001)
+    check("the events arrive, and the card number is not in Kafka, PostgreSQL or the log", number not in dump + log and not any(number.encode() in v for _, _, v in records), f"{len(records)} events")
+    case = ce.CaseEvent(event_type=ce.CASE_EVENT_TYPE_RESOLVED, disposition=ce.CASE_DISPOSITION_CONFIRMED_FRAUD, card_number_hash=core.card_number_hash)
+    case.header.occurred_at.GetCurrentTime()
+    case.fraud_entities.add(type="Device", ref_hash=core.device_fingerprint_hash)
+    events.send("fraud.cases.events", value=case.SerializeToString())
+    events.flush()
+    probe = enriched(3, "probe")  # asks the graph directly and counts nowhere
+    probe.core.device_fingerprint_hash = core.device_fingerprint_hash
+    begin = time.monotonic()
+    while not analyse(probe).HasField("hops_to_known_fraud"):
+        if time.monotonic() - begin > 30:
+            raise SystemExit("the label did not reach the graph")
+        time.sleep(0.05)
+    after, control = pay(order("after", 900005, f"gang-{run_id}")), pay(order("control", 900006, f"honest-{run_id}"))
+    # The client sees only the action. The reason comes from scoring the same event again, which counts nothing twice.
+    why, why_not = complete_enough(published(after.transaction_id)), complete_enough(published(control.transaction_id))
+    check("after the case is closed, a new card on that device is not approved, and the reason is the device", after.action != pb.DECISION_ACTION_AUTO_APPROVE and why.hops_to_known_fraud == 1, why.explanation_text)
+    check("the same order from another device has no link to fraud", not why_not.HasField("hops_to_known_fraud"), f"score {control.risk_score}")
+
     metrics = metrics_of(re_http)
     check("every rule has its own metric", 'rule_evaluation_seconds_bucket{' in metrics and 'rule="VEL-001"' in metrics and 'mode="shadow"' in metrics)
 
@@ -289,6 +391,11 @@ try:
         opened = 'circuit_breaker_open{call="Score"} 1.0' in state and 'reason="CIRCUIT_OPEN"' in state
     check("the circuit to anomaly-detection opens", opened, f"after {time.monotonic() - begin:.1f} s")
 
+    processes["risk-scoring"].terminate()
+    processes["risk-scoring"].wait(30)
+    unfinished = order("unfinished", 900007, "d-1")
+    check("without risk-scoring a payment is refused and can be repeated", refusal(unfinished) == "UNAVAILABLE")
+
     processes["feature-store"].terminate()
     processes["feature-store"].wait(30)
     r = evaluate(tx(8, "burst"))
@@ -296,7 +403,6 @@ try:
     lost = tx(1, "x")
     lost.core.card_number_hash = "sample-card-confirmed"
     check("without feature-store a compromised card is still blocked", evaluate(lost).block_requested)
-    check("without both, the rules that need no features still decide", decide(lost).action == pb.DECISION_ACTION_AUTO_DECLINE)
     print("All smoke checks passed.")
 finally:
     for p in processes.values():

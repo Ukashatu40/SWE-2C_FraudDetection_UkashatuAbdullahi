@@ -80,17 +80,18 @@ public final class Decider {
         }
         policy.enabled().stream().sorted().filter(e -> !scores.containsKey(e)).forEach(e -> decision.addContributions(EngineContribution.newBuilder().setEngine(e)));
         boolean block = signals.rules().isPresent() && signals.rules().get().getBlockRequested();
-        boolean stepUp = signals.rules().isPresent() && signals.rules().get().getStepUpRequested();
+        boolean ruleStepUp = signals.rules().isPresent() && signals.rules().get().getStepUpRequested();
+        boolean graphStepUp = scores.getOrDefault(Engine.ENGINE_GRAPH, 0) >= policy.graphStepUpFrom();
         if (block) {
             score = Math.max(score, profile.declineFrom());
-        } else if (stepUp) {
+        } else if (ruleStepUp || graphStepUp) {
             score = Math.max(score, profile.approveBelow());
         }
         evidence(decision, signals);
         decision.setTransactionId(tx.getCore().getTransactionId()).setCardNumberHash(tx.getCore().getCardNumberHash()).setRiskScore(score).setAction(action(score, profile))
                 .setThresholdProfileId(profile.id()).setMarket(tx.getCore().getMarket()).setChannel(tx.getCore().getChannel()).setCardProduct(tx.getCard().getProductType())
                 .setDegraded(!degraded.isEmpty()).addAllDegradedComponents(degraded).setSafetyMarginApplied(margin);
-        return decision.addAllReasonCodes(Explanation.reasonCodes(decision)).setExplanationText(Explanation.text(decision, block, stepUp));
+        return decision.addAllReasonCodes(Explanation.reasonCodes(decision)).setExplanationText(Explanation.text(decision, block, ruleStepUp, graphStepUp));
     }
 
     private static Integer score(Engine engine, Signals s) {

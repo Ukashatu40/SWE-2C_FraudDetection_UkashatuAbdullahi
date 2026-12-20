@@ -18,12 +18,14 @@ The decision path in code, built day by day next to the design. It uses the same
 | graph-neo4j | the graph in Neo4j; runs the Cypher files of configs/graph | graph-core |
 | risk-core | strategies, limits, fallbacks, explanation | contracts |
 | grpc-client | calls to other services: deadline, retry, circuit breaker | features-core |
+| card-core | card number to keyed hash, key versions, one name per card | - |
 | architecture-rules | dependency rules that every service is tested against | - |
 | feature-store | service: windows and batch features in Redis | features-core, grpc-support |
 | rule-engine | service: evaluates the rule set | rules-core, grpc-client, grpc-support |
 | anomaly-detection | service: scores with the champion, challengers in shadow | ml-onnx, grpc-client, grpc-support |
 | graph-analysis | service: graph lookups, Kafka consumers, nightly jobs | graph-neo4j, grpc-support |
 | risk-scoring | service: asks the engines and decides | risk-core, grpc-client, grpc-support |
+| transaction-ingestion | service: accepts a payment, protects card and personal data, stores it, looks up, asks for the decision, publishes | card-core, grpc-client, grpc-support |
 
 Structure inside a service ([ADR-012](../../docs/adr/ADR-012-ports-and-adapters.md)):
 
@@ -39,8 +41,8 @@ Needs Java 25, Maven, Docker and the Python environment from the main README.
 
 | Command | What it does |
 |---|---|
-| `mvn install` | builds and runs all tests; the tests of Redis, Neo4j and Kafka start containers |
-| `./smoke.sh` | starts Redis, Kafka, Neo4j and all services, checks them together, then stops one service after the other and checks the fallbacks |
+| `mvn install` | builds and runs all tests; the tests of Redis, Neo4j, Kafka and PostgreSQL start containers |
+| `./smoke.sh` | starts Redis, Kafka, Neo4j, PostgreSQL and all services, sends payments through the public contract, then stops one service after the other and checks the fallbacks |
 | `./backtest.sh` | generates 31 days of synthetic data and writes [the report](../../docs/06-rules/backtest-report.md) |
 | `./train.sh` | exports the training data, trains the models in a container, writes `models/` and [the report](../../docs/07-ml/model-report.md) |
 | `./graph-study.sh` | replays the month through Neo4j, writes [the study](../../docs/08-graph/graph-study.md) and the graph answers for the decision study; about 15 minutes |
@@ -48,7 +50,7 @@ Needs Java 25, Maven, Docker and the Python environment from the main README.
 | `./decision-study.sh` | replays 9 days with every strategy and every failure, writes [the study](../../docs/09-risk-scoring/decision-study.md) |
 | `./benchmark.sh` | measures the evaluator; run it with nothing else running |
 
-Settings come from environment variables: `GRPC_PORT`, `HTTP_PORT`, `CONFIG_DIR`, `REDIS_URI`, `REDIS_CLUSTER`, `MODEL_DIR`, `FEATURE_STORE_TARGET`, `RULE_ENGINE_TARGET`, `ANOMALY_DETECTION_TARGET`, `GRAPH_ANALYSIS_TARGET`, `NEO4J_URI`, `NEO4J_ANALYTICS_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`, `KAFKA_SERVERS`, `ARCHIVE_DIR`. Deadlines, retries and the circuit breaker are in `configs/grpc/service-policies.yaml`.
+Settings come from environment variables: `GRPC_PORT`, `HTTP_PORT`, `CONFIG_DIR`, `REDIS_URI`, `REDIS_CLUSTER`, `MODEL_DIR`, `FEATURE_STORE_TARGET`, `RULE_ENGINE_TARGET`, `ANOMALY_DETECTION_TARGET`, `GRAPH_ANALYSIS_TARGET`, `NEO4J_URI`, `NEO4J_ANALYTICS_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`, `KAFKA_SERVERS`, `ARCHIVE_DIR`, `RISK_SCORING_TARGET`, `CUSTOMER_PROFILE_TARGET`, `POSTGRES_URI`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `KEY_DIR`, `CELL`. Deadlines, retries and the circuit breaker are in `configs/grpc/service-policies.yaml`.
 
 ## How to change it
 
@@ -64,16 +66,21 @@ Settings come from environment variables: `GRPC_PORT`, `HTTP_PORT`, `CONFIG_DIR`
 | Other graph database | implement the three interfaces of graph-core |
 | Other weights, limits or fallbacks | edit `configs/risk-scoring/policy.yaml`, run `decision-study.sh` |
 | Other inference engine | implement `ModelRunner` |
+| New market | add it to a cell in `configs/security/data-protection.yaml`; no code |
+| New call between services | add the caller in `configs/grpc/service-policies.yaml`, run `samples/security/generate_security.py`; without it the mesh refuses the call |
+| New table or column of ingestion | add a migration `V2__...sql`; never change an old one |
 | Other database for the windows | implement `FeatureRepository` in a new adapter |
 | New service | depend on grpc-support, follow the package structure, add the architecture test |
 
 ## Not built
 
-- Only graph-analysis reads Kafka. No service writes to it yet: no events with evaluations, scores, graph signals or decisions, no repair consumer, no updates of reference data. Shadow rules and challengers run in the process instead of in a consumer.
+- transaction-ingestion writes the raw and the enriched events, and graph-analysis reads them. Missing: events with evaluations, scores, graph signals or decisions, no repair consumer, no updates of reference data. Shadow rules and challengers run in the process instead of in a consumer.
 - Rules come from files. PostgreSQL, the management API and the scheduled release of a new rule set to running pods are specified only.
 - Batch features are read from Redis. The daily job that writes them is specified only.
-- Decisions are not stored. risk-scoring gets its PostgreSQL table and outbox together with ingestion (Days 10 to 13).
-- The graph has no replica (Enterprise Edition), its archive is a directory, and the daily comparison with the ledger waits for transaction-ingestion.
-- No TLS or authentication between the services. In the cluster this is the task of Istio (Day 10).
+- transaction-ingestion stores the action and the score. The full decision with its reasons is not stored yet: risk-scoring gets its PostgreSQL table and outbox with the audit service (Days 11 to 13).
+- transaction-ingestion asks customer-profile, which does not exist, and has no device-risk provider, no location database and no exchange rates. Every payment is therefore marked degraded, and the approval limit is stricter ([what that costs](../../docs/09-risk-scoring/decision-study.md)).
+- The deletion of old payments and card links is specified only.
+- The graph has no replica (Enterprise Edition), its archive is a directory, and the daily comparison with the ledger waits for a read API of the ledger.
+- No TLS between the services here. In the cluster it comes from Istio. transaction-ingestion trusts the headers that the sidecar writes, so without the mesh anyone who can reach its port can claim to be any client.
 - Redis Cluster is supported by the client and the key design. It was tested for slot placement, not against a running cluster.
 - customer-profile, reference-data, case-management, notification and analytics are specified, not planned as code.

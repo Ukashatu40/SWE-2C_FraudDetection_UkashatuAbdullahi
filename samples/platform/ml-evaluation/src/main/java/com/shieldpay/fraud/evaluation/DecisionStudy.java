@@ -3,6 +3,7 @@ package com.shieldpay.fraud.evaluation;
 import com.shieldpay.fraud.common.v1.Channel;
 import com.shieldpay.fraud.common.v1.DecisionAction;
 import com.shieldpay.fraud.common.v1.EnrichedTransaction;
+import com.shieldpay.fraud.common.v1.IpEnrichment;
 import com.shieldpay.fraud.common.v1.ProfileSummary;
 import com.shieldpay.fraud.events.v1.AggregationStrategy;
 import com.shieldpay.fraud.events.v1.RiskDecision;
@@ -228,6 +229,7 @@ public final class DecisionStudy {
             strategies.forEach((name, decider) -> byStrategy.computeIfAbsent(name, k -> new Tally()).add(item, decider.decide(tx, all).getAction()));
             EnrichedTransaction noProfile = tx.toBuilder().setProfile(ProfileSummary.newBuilder().setIsDefaultProfile(true)).build();
             EnrichedTransaction noDeviceRisk = tx.hasDevice() ? tx.toBuilder().setDevice(tx.getDevice().toBuilder().clear().setLookupSkipped(true)).build() : tx;
+            EnrichedTransaction noLookups = noDeviceRisk.toBuilder().setProfile(noProfile.getProfile()).setIp(IpEnrichment.newBuilder().setIpHash(tx.getIp().getIpHash())).build();
             Map<String, Signals> failures = new LinkedHashMap<>();
             failures.put("Nothing", all);
             failures.put("anomaly-detection", new Signals(r, Optional.empty(), g));
@@ -238,6 +240,7 @@ public final class DecisionStudy {
             failures.put("feature-store", new Signals(rules(tx, Map.of(), everything), Optional.of(ml(tx, Map.of(), everything, List.of())), g));
             failures.put("customer-profile", new Signals(rules(noProfile, store, Set.of()), Optional.of(ml(noProfile, store, Set.of(), List.of())), g));
             failures.put("device-risk lookup", new Signals(rules(noDeviceRisk, store, Set.of()), Optional.of(ml(noDeviceRisk, store, Set.of(), List.of())), g));
+            failures.put("profile, device risk and location (transaction-ingestion today)", new Signals(rules(noLookups, store, Set.of()), Optional.of(ml(noLookups, store, Set.of(), List.of())), g));
             failures.forEach((name, s) -> {
                 RiskDecision.Builder decision = configured.decide(tx, s);
                 byFailure.computeIfAbsent(name, k -> new Tally()).add(item, decision.getAction());

@@ -32,6 +32,8 @@
     <module>anomaly-detection</module>
     <module>graph-analysis</module>
     <module>risk-scoring</module>
+    <module>card-core</module>
+    <module>transaction-ingestion</module>
   </modules>
 
   <properties>
@@ -59,6 +61,7 @@
       <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>grpc-client</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>graph-core</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>graph-neo4j</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>card-core</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.google.re2j</groupId><artifactId>re2j</artifactId><version>${re2j.version}</version></dependency>
       <dependency><groupId>com.networknt</groupId><artifactId>json-schema-validator</artifactId><version>${json-schema-validator.version}</version></dependency>
     </dependencies>

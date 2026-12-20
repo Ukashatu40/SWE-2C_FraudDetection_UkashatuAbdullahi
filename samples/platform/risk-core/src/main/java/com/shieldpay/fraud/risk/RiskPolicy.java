@@ -22,7 +22,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /** configs/risk-scoring/policy.yaml, checked when it is loaded. Immutable. */
 public record RiskPolicy(String version, Set<Engine> enabled, List<Scoped<AggregationStrategy>> strategies, List<Scoped<Map<Engine, Double>>> weights, double prior, Map<Engine, Double> trust,
-                         Map<Engine, double[][]> evidence, List<Scoped<Profile>> profiles, Map<Engine, Fallback> fallbacks, int nothingKnownScore) {
+                         Map<Engine, double[][]> evidence, List<Scoped<Profile>> profiles, Map<Engine, Fallback> fallbacks, int nothingKnownScore, int graphStepUpFrom) {
 
     /** Null matches everything. */
     public record Scope(String market, Channel channel, String product) {
@@ -99,7 +99,7 @@ public record RiskPolicy(String version, Set<Engine> enabled, List<Scoped<Aggreg
             throw new IllegalArgumentException("a fallback limit at or below the prior would stop every customer");
         }
         return new RiskPolicy(root.get("version").asString(), Set.copyOf(enabled), strategies, weights, prior, perEngine(b.get("trust"), JsonNode::asDouble), evidence, profiles,
-                fallbacks, root.at("/fallbacks/all/score").asInt());
+                fallbacks, root.at("/fallbacks/all/score").asInt(), root.at("/minimum/graph_step_up_from").asInt(1001));
     }
 
     private static double[][] table(JsonNode rows) {
@@ -152,6 +152,6 @@ public record RiskPolicy(String version, Set<Engine> enabled, List<Scoped<Aggreg
 
     /** The same policy with one strategy for everything. Used to compare strategies. */
     public RiskPolicy withStrategy(AggregationStrategy strategy) {
-        return new RiskPolicy(version, enabled, List.of(new Scoped<>(new Scope(null, null, null), strategy)), weights, prior, trust, evidence, profiles, fallbacks, nothingKnownScore);
+        return new RiskPolicy(version, enabled, List.of(new Scoped<>(new Scope(null, null, null), strategy)), weights, prior, trust, evidence, profiles, fallbacks, nothingKnownScore, graphStepUpFrom);
     }
 }
