@@ -51,9 +51,9 @@ Part D assigns no day to the Part C designs, fallback matrix, chaos experiments 
 - [x] Gate: all 20 rules validate against the schema
 
 ## Day 8 - Day08_ML_Architecture
-- [ ] D08-01 to D08-06 registry, pipeline, engine ADR, feature store, monitoring, champion-challenger
-- [ ] (placed) CS-03 fallback matrix
-- [ ] Gate: how drift and performance are monitored given 30-90 day label lag
+- [x] D08-01 to D08-06 registry, pipeline, engine ADR, feature store, monitoring, champion-challenger
+- [x] (placed) CS-03 fallback matrix
+- [x] Gate: how drift and performance are monitored given 30-90 day label lag
 
 ## Day 9 - Day09_Graph_Analysis_Design
 - [ ] D09-01 to D09-06 schema, 5+ Cypher, 3 templates, sync, sync-vs-async numbers, thresholds

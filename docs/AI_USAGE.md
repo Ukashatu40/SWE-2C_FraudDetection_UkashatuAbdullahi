@@ -7,5 +7,6 @@ Required by section E5 of the brief. This file records where AI assistance was u
 | 2026-11-28 | Claude | Reading the brief, drafting the requirements matrix, checklist and inconsistency log, comparing implementation languages | To be completed by owner after review |
 | 2026-12-20 | Claude Code | Day 6 close-out: migration plan, check runner, link and diagram export checks, CI workflow, README, status and traceability updates. Plan for Days 7 to 15 | To be completed by owner after review |
 | 2026-12-20 | Claude Code | Day 7: rule schema, 20 rules, lifecycle, simulation, shadow mode, monitoring, ADR-010 to ADR-012, Cosmos case, and the Java code of rule-engine, feature-store and the backtest | To be completed by owner after review |
+| 2026-12-20 | Claude Code | Day 8: training pipeline and two models on synthetic data, ML documents, risk scoring policy, fallback matrix, decision study, ADR-013 to ADR-015, and the Java code of anomaly-detection and risk-scoring | To be completed by owner after review |
 
 Policy reminder: AI output is a draft. Every design decision in the final submission must be one the owner can explain without notes.

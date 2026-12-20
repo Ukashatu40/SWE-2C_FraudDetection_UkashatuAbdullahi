@@ -2,7 +2,7 @@
 
 Zetheta assessment 463549C. Design of a real-time fraud detection platform for the ShieldPay scenario: rules, ML anomaly detection and graph analysis feed one explainable risk score.
 
-**Status:** Days 1 to 7 of 15 are drafted. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
+**Status:** Days 1 to 8 of 15 are drafted. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## Where to start
 
@@ -25,7 +25,8 @@ Zetheta assessment 463549C. Design of a real-time fraud detection platform for t
 | 5 | API contracts | [gRPC](docs/05-apis/grpc-contracts.md), [gateway routing](docs/05-apis/gateway-routing.md), [authentication](docs/05-apis/auth.md), [contact resolution](docs/05-apis/contact-resolution.md) | [OpenAPI](api-specs/openapi/fraud-api.v1.yaml), [services](api-specs/protobuf/fraud/services/v1/), [RPC policies](configs/grpc/service-policies.yaml) |
 | 6 | Events, sagas, CQRS, audit | [Event catalogue](docs/04-events/event-catalogue.md), [sagas](docs/04-events/sagas.md), [read models](docs/04-events/cqrs-read-models.md), [consistency register](docs/04-events/consistency-register.md), [audit service](docs/06-compliance/audit-service-design.md) | [Event model](configs/events/event-model.yaml), [Event Storming](diagrams/event-storming/00-overview.md), [saga diagrams](diagrams/sequence/) |
 | 7 | Rule engine | [Design](docs/06-rules/rule-engine-design.md), [catalogue](docs/06-rules/rule-catalogue.md), [lifecycle and versions](docs/06-rules/lifecycle-and-versions.md), [simulation](docs/06-rules/simulation.md), [shadow mode](docs/06-rules/shadow-mode.md), [monitoring](docs/06-rules/monitoring.md), [Cosmos Bank case](docs/14-case-studies/cosmos.md) | [Rule schema](configs/rules/rule.schema.json), [20 rules](configs/rules/catalogue/), [running services](samples/platform/README.md) |
-| 8 to 15 | Not started | | |
+| 8 | ML, risk scoring, fallbacks | [Serving](docs/07-ml/serving.md), [registry and pipeline](docs/07-ml/registry.md), [feature store](docs/07-ml/feature-store.md), [monitoring](docs/07-ml/monitoring.md), [champion and challenger](docs/07-ml/champion-challenger.md), [risk scoring](docs/09-risk-scoring/risk-scoring-design.md), [fallback of every service](docs/14-case-studies/fallbacks.md), [Netflix case](docs/14-case-studies/netflix.md) | [ML settings](configs/ml/), [scoring policy](configs/risk-scoring/policy.yaml), [model report](docs/07-ml/model-report.md), [decision study](docs/09-risk-scoring/decision-study.md) |
+| 9 to 15 | Not started | | |
 
 Daily logs are in [daily-commits/](daily-commits/). Problems found in the brief are in the [inconsistency log](docs/02-requirements/PDF_INCONSISTENCY_LOG.md), with final findings in [ERROR_DETECTION.md](docs/ERROR_DETECTION.md). AI use is recorded in [AI_USAGE.md](docs/AI_USAGE.md).
 

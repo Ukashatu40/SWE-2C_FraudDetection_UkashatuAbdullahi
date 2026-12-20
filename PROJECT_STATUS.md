@@ -9,7 +9,8 @@ Last updated: 2026-12-20
 | 1 to 3 | Domain, decomposition, C4, SLAs, persistence, migration | Drafted |
 | 4 to 6 | Kafka, API contracts, events, sagas, read models, audit | Drafted, checked by scripts |
 | 7 | Rule engine, Cosmos case | Drafted, checked by scripts; rule-engine and feature-store run |
-| 8 to 9 | ML, graph | Not started |
+| 8 | ML, risk scoring, Netflix case | Drafted, checked by scripts; anomaly-detection and risk-scoring run |
+| 9 | Graph | Not started |
 | 10 to 11 | Security, gateway | Not started |
 | 12 to 13 | Monitoring, observability | Not started |
 | 14 to 15 | Delivery, DR, assembly, presentation | Not started |
@@ -18,13 +19,13 @@ Last updated: 2026-12-20
 
 - Specifications: `bash samples/event-contracts/run_checks.sh` checks schemas, topics, events, sagas, read models, audit design, gRPC policies, OpenAPI, diagrams, generated documents and links.
 - Audit chain: `samples/audit/hash_chain_demo.py` demonstrates tamper detection.
-- Running code: `samples/platform` with 75 tests, a smoke test of both services and a backtest on synthetic data. What is missing there is listed in [its README](samples/platform/README.md).
-- Latency figures are TARGET, ESTIMATE or SIMULATED, except the first MEASURED ones in the [rule engine design](docs/06-rules/rule-engine-design.md). Those come from one laptop and one caller.
+- Running code: `samples/platform` with 119 tests, a smoke test of four services, a backtest, trained models and a decision study on synthetic data. What is missing there is listed in [its README](samples/platform/README.md).
+- Latency figures are TARGET, ESTIMATE or SIMULATED, except the first MEASURED ones in the [rule engine design](docs/06-rules/rule-engine-design.md) and the [serving design](docs/07-ml/serving.md). Those come from one laptop and one caller.
 
 ## Next
 
-1. Day 8: ML architecture, with anomaly-detection and risk-scoring as the next running services.
-2. Days 9 to 14: the design of each day together with its part of the running platform in `samples/platform/`.
+1. Day 9: graph analysis, with graph-analysis as the next running service.
+2. Days 10 to 14: the design of each day together with its part of the running platform in `samples/platform/`.
 3. Day 15: assembly, rubric review, presentation.
 
 ## Open with the owner
