@@ -76,9 +76,18 @@ From configs/features/windows.yaml. A rule with any other window is rejected whe
 
 | Feature | Stream | Aggregate | Of | Window |
 |---|---|---|---|---|
+| txn_count_1m | card_all | count | transaction.id | 1m |
+| txn_count_5m | card_all | count | transaction.id | 5m |
 | txn_count_10m | card_all | count | transaction.id | 10m |
+| txn_count_30m | card_all | count | transaction.id | 30m |
 | txn_count_60m | card_all | count | transaction.id | 60m |
 | distinct_merchants_30m | card_all | count_distinct | transaction.merchant_id | 30m |
+| distinct_merchants_60m | card_all | count_distinct | transaction.merchant_id | 60m |
+| distinct_countries_24h | card_all | count_distinct | transaction.merchant_country | 24h |
+| seconds_since_previous | card_all | previous_age_s | transaction.id | 24h |
+| amount_sum_1h | card_all | sum | transaction.amount_inr | 1h |
+| amount_sum_6h | card_all | sum | transaction.amount_inr | 6h |
+| amount_sum_12h | card_all | sum | transaction.amount_inr | 12h |
 | amount_sum_24h | card_all | sum | transaction.amount_inr | 24h |
 | amount_min_24h | card_all | min | transaction.amount_inr | 24h |
 | amount_max_24h | card_all | max | transaction.amount_inr | 24h |

@@ -8,7 +8,7 @@ Sources: pp.3-5, 28. Count: 12 services (brief range 8-12). Technology follows A
 | --- | --------------------- | --------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------ |
 | 1   | transaction-ingestion | Transaction Ingestion | Receive, validate, normalise, enrich, publish; entry to decision path | Java, Spring Boot                                                   | PostgreSQL: transactions, idempotency_keys, outbox                     | Intake                   |
 | 2   | rule-engine           | Fraud Analysis        | Evaluate rules; rule lifecycle and versions                           | Java, Spring Boot, in-memory rule cache                             | PostgreSQL: rules, rule_versions, approvals, rule_stats                | Rules                    |
-| 3   | anomaly-detection     | Fraud Analysis        | Serve ML models; explanations; drift monitoring                       | Java, Spring Boot (serving path decided Day 8); Python for training | Model registry plus object storage                                     | ML                       |
+| 3   | anomaly-detection     | Fraud Analysis        | Serve ML models; explanations; drift monitoring                       | Java, Spring Boot, ONNX Runtime; Python for training             | Model registry plus object storage                                     | ML                       |
 | 4   | graph-analysis        | Fraud Analysis        | Fraud graph, relationship signals, topology matches                   | Java, Spring Boot, Neo4j driver                                     | Neo4j: 9 node types, relationship types                                | Graph                    |
 | 5   | risk-scoring          | Risk Scoring          | Aggregate signals, thresholds, explanation, decision                  | Java, Spring Boot                                                   | PostgreSQL: threshold_configs, weight_configs, decisions, explanations | Decisioning              |
 | 6   | feature-store         | Customer Profile      | Batch and real-time features; online serving                          | Java, Spring Boot, Kafka Streams                                    | Redis (online); PostgreSQL (offline)                                   | ML                       |
@@ -85,5 +85,5 @@ Total 31 engineers, within the 30-40 range the VP of Engineering lens assumes (p
 ## 7. Open items
 
 - Critical-path orchestration owner (Day 3, Day 5).
-- Overlap between rule-engine windowed counters and feature-store velocity features (Day 7, Day 8).
+- Closed on Day 7: rule-engine keeps no counters; feature-store owns every window ([ADR-010](../adr/ADR-010-velocity-counters-at-decision-time.md)).
 - Whether reference-data exposes gRPC, REST or both (Day 5).

@@ -97,7 +97,7 @@ Reading it:
 2. p99 of a sum is not the sum of p99s. With three parallel calls each at its own p99, the chance that all three finish inside it is about 0.99^3 = 97%, so the group p99 is above each member. That is why the group target (30) exceeds the slowest member (25).
 3. Tails are correlated in practice (GC pauses, noisy neighbours, a shared Redis). The f rows show the sensitivity.
 4. Queueing is not modelled. The budget assumes CPU utilisation of about 60% or less per pod (ASSUMED).
-5. There are no retries on the decision path. A retry would consume the budget, so timeouts lead to fallbacks.
+5. A time-out is never retried, because the budget is gone; it leads to the fallback. A refused connection (UNAVAILABLE) is retried once inside the same deadline, so it adds no time to the worst case ([service policies](../../configs/grpc/service-policies.yaml)). The simulation does not include it.
 6. Replace the TARGET inputs with measured ones when any implementation exists (ENH-05), and relabel those numbers MEASURED.
 
 ## 6. Open items

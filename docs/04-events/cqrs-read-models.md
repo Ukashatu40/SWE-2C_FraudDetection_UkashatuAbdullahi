@@ -124,7 +124,7 @@ Purpose: Champion and challenger performance against matured labels, and drift.
 
 Query side: AUC, precision and recall at the active threshold, score distribution and PSI per model version, role and label cohort; champion versus challenger after the shadow period.
 
-Limit to know: Performance for the most recent days is provisional because labels are incomplete. Every value carries its cohort age, and only cohorts of 30 days and older are used for promotion decisions (ADR to follow on Day 8).
+Limit to know: Performance for the most recent days is provisional because labels are incomplete. Every value carries its cohort age, and only cohorts of 30 days and older are used for promotion decisions (docs/07-ml/champion-challenger.md).
 
 ### Topology
 

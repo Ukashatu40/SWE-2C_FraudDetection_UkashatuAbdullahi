@@ -45,6 +45,6 @@ Sources: p.5-6, p.29, p.33-34. Labels: [PDF], [ENH], ASSUMED.
 
 ## 5. Open items
 
-- Redis key schema and eviction policy (Day 8).
+- Closed on Day 8: Redis key schema, memory and eviction policy are in the [feature store design](../07-ml/feature-store.md).
 - Neo4j edition and replica design (Day 9).
 - Retention per store (Days 10 and 13).

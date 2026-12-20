@@ -1,6 +1,6 @@
 # C4 Level 3: anomaly-detection
 
-The inference runtime (in-process ONNX Runtime in Java or a separate Python service) is decided on Day 8 (ADR-001). Components below are runtime-neutral.
+ONNX Runtime runs inside the Java process ([ADR-013](../../docs/adr/ADR-013-inference-engine.md)). Design: [serving](../../docs/07-ml/serving.md).
 
 ```mermaid
 flowchart TB
@@ -21,10 +21,10 @@ flowchart TB
   subgraph DOM["Domain service layer"]
     FA["FeatureAssembler<br/>vector build, missing-feature defaults"]
     MR["ModelRouter<br/>champion, traffic split, challenger shadow"]
-    IE["InferenceEngine<br/>runtime decided Day 8"]
-    EC["EnsembleCombiner<br/>supervised, unsupervised, sequence"]
-    EP["ExplanationProvider<br/>top 5 contributions, method decided Day 8"]
-    DM["DriftMonitor<br/>PSI hourly, KS test"]
+    IE["InferenceEngine<br/>ONNX Runtime, in process"]
+    EC["EnsembleCombiner<br/>stacking, novelty rule"]
+    EP["ExplanationProvider<br/>top 5, exact SHAP values"]
+    DM["DriftMonitor<br/>PSI and KS distance, hourly over 24 h"]
     ML["ModelLoader and WarmUp"]
   end
 
@@ -74,4 +74,4 @@ Notes:
 
 - Readiness is reported only after models are loaded and warmed, so no request hits a cold model.
 - Fallback when this service fails is rules-only scoring with a stricter threshold, applied by risk-scoring.
-- Open: where top-5 feature contributions are computed without exceeding the inference budget.
+- The top 5 contributions are calculated in this service during the request ([ADR-014](../../docs/adr/ADR-014-ensemble-and-explanation.md)).

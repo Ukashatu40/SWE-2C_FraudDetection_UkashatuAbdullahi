@@ -207,7 +207,7 @@ Not tested: registration in a live Schema Registry; any Kafka broker.
 ## 8. Open items
 
 - How notification resolves a contact point from recipient_ref (Day 6).
-- Where top-5 feature contributions are computed (Day 8).
+- Closed on Day 8: the top 5 feature contributions are computed in anomaly-detection during the request ([ADR-014](../adr/ADR-014-ensemble-and-explanation.md)).
 - Protobuf subjects that import other files need those files registered first and passed as schema references. CI must register common.proto and envelope.proto before the dependent subjects.
 - EventHeader.market and TransactionCore.market overlap; decide whether to keep both (Day 5).
 - Whether the audit event for a decision embeds the full enriched input or references it (size and GDPR trade-off, Day 6 and Day 10).

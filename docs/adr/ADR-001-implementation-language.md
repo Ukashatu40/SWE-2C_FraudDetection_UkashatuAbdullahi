@@ -21,14 +21,14 @@ The platform has latency-critical services (rule evaluation, risk scoring, inges
 
 - Core services: Java (current LTS, Java 25 at time of writing) with Spring Boot 4.x. Spring Boot 3.5 free releases ended in June 2026, so 3.x is not chosen.
 - Model training and offline feature jobs: Python (scikit-learn, LightGBM, PySpark as the brief describes).
-- Model serving path (in-process ONNX Runtime Java vs a separate Python service) is decided in the Day 8 ADR, because it trades one network hop against independent model rollout.
+- Model serving path (in-process ONNX Runtime Java vs a separate Python service) trades one network hop against independent model rollout. Decided on Day 8: in process ([ADR-013](ADR-013-inference-engine.md)).
 - Frontends (Case Management UI, Analytics Dashboard, Rule Console) appear in the C4 diagrams only. No UI is built unless time remains.
 
 ## Consequences
 
 - One backend language reduces cross-service drift in contracts and tooling.
 - Image size, startup time and memory need measurement (Day 14). If under 100 MB is not met, record the measured size and the reason.
-- SHAP-style explanations are easy in Python and harder in the JVM. Where they are computed is an open question for Day 8 and Day 10.
+- SHAP-style explanations are easy in Python and harder in the JVM. Decided on Day 8: in the JVM, checked against LightGBM ([ADR-014](ADR-014-ensemble-and-explanation.md)).
 - The reference implementation, if built, is small and in Java, so it takes longer to write than a TypeScript one. That cost is accepted.
 
 ## How this will be validated
