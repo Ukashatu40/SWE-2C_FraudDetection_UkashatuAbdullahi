@@ -46,9 +46,9 @@ Part D assigns no day to the Part C designs, fallback matrix, chaos experiments 
 - [x] (placed) CS-04 Audit service design
 
 ## Day 7 - Day07_Rule_Engine_Design
-- [ ] D07-01 to D07-08 schema, JSON Schema, 20 rules, lifecycle, versioning, simulation, shadow, monitoring
-- [ ] (placed) CS-02 geo-velocity design
-- [ ] Gate: all 20 rules validate against the schema
+- [x] D07-01 to D07-08 schema, JSON Schema, 20 rules, lifecycle, versioning, simulation, shadow, monitoring
+- [x] (placed) CS-02 geo-velocity design
+- [x] Gate: all 20 rules validate against the schema
 
 ## Day 8 - Day08_ML_Architecture
 - [ ] D08-01 to D08-06 registry, pipeline, engine ADR, feature store, monitoring, champion-challenger
