@@ -1,7 +1,7 @@
 # API gateway routing table (Day 5): external REST path to internal gRPC method.
-# Implementation: gRPC-JSON transcoding at the edge (Kong grpc-gateway plugin or Envoy gRPC-JSON transcoder; Day 11).
+# Implementation: Envoy with its gRPC-JSON transcoder (ADR-021). envoy.yaml in this folder is generated from this file.
 # The mapping is driven by google.api.http annotations in api-specs/protobuf/fraud/services/v1/.
-# Rate limit numbers are set on Day 11; here each route only names the applicable tiers.
+# Rate limit numbers are in rate-limits.yaml; here each route only names the applicable tiers.
 
 version: 1
 
@@ -159,3 +159,16 @@ routes:
           market: market,
           channel: channel,
         }
+
+# Not gRPC: the audit API of audit-compliance speaks HTTP (configs/audit/audit-design.yaml, http_calls in mesh.yaml).
+http_routes:
+  - id: audit-query
+    method: GET
+    prefix: /audit/v1/
+    service: audit-compliance
+    auth:
+      schemes: [oidc_jwt]
+      scopes: [audit:read]
+    rate_limit_tiers: [per-ip, per-endpoint, global]
+    timeout_ms: 5100
+    gateway_retries: 0

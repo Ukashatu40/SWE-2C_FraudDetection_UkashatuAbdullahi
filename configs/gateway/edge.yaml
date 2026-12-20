@@ -1,0 +1,29 @@
+# Settings of the edge proxy (Day 11) that are neither a route nor a limit. samples/gateway/generate_gateway.py turns them,
+# routes.yaml, configs/security/mesh.yaml and configs/grpc/service-policies.yaml into envoy.yaml.
+version: 1
+envoy: { version: 1.40.2 } # a minor version gets security fixes for one year
+ports: { public: 8443, stats: 8082, guard_grpc: 9090, guard_http: 8080 }
+
+tls: { minimum: TLSv1_3, partner_ca: /etc/envoy/tls/partners.pem, certificate: /etc/envoy/tls/tls.crt, key: /etc/envoy/tls/tls.key } # [PDF p.14]
+
+jwt: { clock_skew_s: 60, keys_cache_s: 300 } # issuer and audience: configs/security/mesh.yaml
+
+request: # ASSUMED
+  max_body_bytes: 65536 # a payment has about 1 KB
+  max_headers_kb: 16
+  headers_timeout_s: 5 # against clients that send one byte at a time
+  request_timeout_s: 10
+  idle_timeout_s: 60
+  streams_per_connection: 100
+
+guard: { timeout_ms: 50 } # no answer means 503. A request is never let through unchecked
+cache: { route: get-risk-score, timeout_ms: 20 } # without the cache the request goes on to the service
+
+# Circuit breaker of the gateway [PDF p.35]. Two parts for every service:
+#   open calls   at most so many at once (the number of the mesh: peak x deadline / pods x 2). A slow service cannot use up the gateway
+#   error rate   numbers of service-policies.yaml: 50% of at least 20 calls in 10 s [PDF p.23]. Then 503 at once for 5 s
+breaker:
+  never_opens: [transaction-ingestion]
+  # There is no other answer for a payment. If half of the payments fail, an open circuit would stop the good half too.
+  # Broken pods are taken out by the mesh, and the limit of open calls still holds.
+  retry_budget_percent: 20 # retries are at most this share of the calls, so they cannot make an outage worse

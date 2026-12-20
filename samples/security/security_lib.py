@@ -31,6 +31,7 @@ class Model:
         self.policies = load(f"{root}/configs/grpc/service-policies.yaml")
         self.topics = load(f"{root}/configs/kafka/topics.yaml")
         self.routes = load(f"{root}/configs/gateway/routes.yaml")
+        self.edge = load(f"{root}/configs/gateway/edge.yaml")
         self.rpc_owner = {}
         self.services = self.mesh["services"]
         self.calls = self._calls()
@@ -177,8 +178,7 @@ def service_file(m, name):
         if scope:
             rule["when"] = [{"key": "request.auth.claims[scope]", "values": [scope]}]
         rules.append(rule)
-    prom = m.mesh["platform"]["prometheus"]
-    rules.append({"from": [{"source": {"principals": [f"{istio['trust_domain']}/ns/{prom['namespace']}/sa/{prom['service_account']}"]}}],
+    rules.append({"from": [{"source": {"principals": [platform_principal(m, "prometheus")]}}],
                   "to": [{"operation": {"methods": ["GET"], "paths": ["/actuator/prometheus"], "ports": [str(m.port("http"))]}}]})
     docs.append(obj(SEC, "AuthorizationPolicy", meta(name, ns), {"selector": selector(name), "action": "ALLOW", "rules": rules}))
     # how to connect
@@ -228,7 +228,7 @@ def sidecar(m, name):
 
 
 def rate_limit(m, name):
-    """Last protection of one pod. The limits per client are in the gateway (Day 11).
+    """Last protection of one pod. The limits per client are in the gateway (docs/05-apis/rate-limiting.md).
 
     It runs directly before the router, so after the permission check: a caller that is refused cannot use up the limit."""
     limit = m.rate_limit(name)
@@ -244,14 +244,23 @@ def rate_limit(m, name):
 
 
 def gateway_file(m):
-    ns, istio, http = m.namespace("api-gateway"), m.mesh["istio"], 8443
+    """The public port of the gateway pod belongs to its own Envoy (configs/gateway/envoy.yaml, ADR-021). The sidecar leaves
+    it out (annotation below), and protects the other two ports and everything that the gateway calls."""
+    ns, ports = m.namespace("api-gateway"), m.edge["ports"]
+    rule = lambda who, method, path, port: {"from": [{"source": {"principals": [platform_principal(m, who)]}}], "to": [{"operation": {"methods": [method], "paths": [path], "ports": [str(port)]}}]}  # noqa: E731
     return dump([
-        obj(NET, "Gateway", meta("public", ns), {"selector": {"app": "api-gateway"}, "servers": [{
-            "port": {"number": http, "name": "https", "protocol": "HTTPS"}, "hosts": [istio["ingress_host"]],
-            "tls": {"mode": "OPTIONAL_MUTUAL", "credentialName": "public-api-certificate", "minProtocolVersion": "TLSV1_3"}}]}),
-        obj(SEC, "AuthorizationPolicy", meta("api-gateway", ns), {"selector": selector("api-gateway"), "action": "ALLOW", "rules": [{"to": [{"operation": {"ports": [str(http)], "hosts": [istio["ingress_host"]]}}]}]}),
+        obj(SEC, "AuthorizationPolicy", meta("api-gateway", ns), {"selector": selector("api-gateway"), "action": "ALLOW", "rules": [
+            rule("prometheus", "GET", "/actuator/prometheus", ports["guard_http"]), rule("prometheus", "GET", "/stats/prometheus", ports["stats"]), rule("alertmanager", "POST", "/internal/alerts", ports["guard_http"])]}),
         sidecar(m, "api-gateway"),
-    ], "The only entrance. TLS 1.3 [PDF p.14]. Clients that send card numbers must show a certificate (ADR-018). Routes, limits and transcoding: Day 11.")
+    ], f"Inside of the mesh, the gateway is reached only by the monitoring. Annotation of its pod: {EXCLUDE}: \"{ports['public']}\".")
+
+
+EXCLUDE = "traffic.sidecar.istio.io/excludeInboundPorts"
+
+
+def platform_principal(m, name):
+    p = m.mesh["platform"][name]
+    return f"{m.mesh['istio']['trust_domain']}/ns/{p['namespace']}/sa/{p['service_account']}"
 
 
 def egress_file(m):
@@ -295,6 +304,8 @@ def foundation(m):
         docs.append({"apiVersion": "v1", "kind": "ServiceAccount", "metadata": meta(s, m.namespace(s)), "automountServiceAccountToken": False})
         ports = [{"name": "https", "port": 443, "targetPort": 8443}] if s == "api-gateway" else [{"name": n, "port": p, "targetPort": p} for n, p in m.mesh["ports"].items()]
         docs.append(obj("v1", "Service", meta(s, m.namespace(s), labels={"app": s}), {"selector": {"app": s}, "ports": ports}))
+        if s == "api-gateway":  # an own name, so that the load balancer never publishes this port
+            docs.append(obj("v1", "Service", meta("gateway-guard", m.namespace(s), labels={"app": s}), {"selector": {"app": s}, "ports": [{"name": "http", "port": m.edge["ports"]["guard_http"], "targetPort": m.edge["ports"]["guard_http"]}]}))
     return dump(docs, "Zones, identities and addresses. An identity of the mesh is the service account. Deployments: Day 14.\nThe level restricted also applies to the sidecar: set seccompProfile RuntimeDefault for the pod, not for the container (found by mesh_test.py).")
 
 
@@ -320,7 +331,9 @@ def network_policies(m, zone):
             if callers:
                 ingress.append({"from": [peer(m.namespace(c), c) for c in callers], "ports": tcp(m.port(port))})
         if s == "api-gateway":
-            ingress.append({"ports": tcp(8443)})
+            ports = m.edge["ports"]
+            ingress += [{"ports": tcp(ports["public"])}, {"from": [peer(plat["prometheus"]["namespace"], plat["prometheus"]["app"])], "ports": tcp(ports["guard_http"], ports["stats"])},
+                        {"from": [peer(plat["alertmanager"]["namespace"], plat["alertmanager"]["app"])], "ports": tcp(ports["guard_http"])}]
         else:
             ingress.append({"from": [peer(plat["prometheus"]["namespace"], plat["prometheus"]["app"])], "ports": tcp(m.port("http"))})
         egress = [{"to": [peer(plat["dns"]["namespace"], plat["dns"]["app"], plat["dns"]["label"])], "ports": [{"protocol": "UDP", "port": 53}, {"protocol": "TCP", "port": 53}]}]

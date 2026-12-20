@@ -111,6 +111,16 @@ def findings(m, files):
     if istio_allows(docs, "fraud-decision", "rule-engine", m.principal("notification"), "/fraud.services.v1.RuleEngineService/Evaluate", 9090, set()):
         errors.append("istio: notification can call the rule engine, the example that the brief forbids (p.14)")
 
+    gate, who = m.namespace("api-gateway"), {n: f"shieldpay.internal/ns/monitoring/sa/{n}" for n in ("prometheus", "alertmanager")}
+    for principal in [*who.values(), *(m.principal(s) for s in services), "shieldpay.internal/ns/default/sa/default"]:
+        for path, port, method, allowed in (("/internal/alerts", 8080, "POST", "alertmanager"), ("/actuator/prometheus", 8080, "GET", "prometheus"), ("/stats/prometheus", 8082, "GET", "prometheus"), ("/actuator/env", 8080, "GET", None)):
+            if istio_allows(docs, gate, "api-gateway", principal, path, port, set(), method) != (principal == who.get(allowed)):
+                errors.append(f"istio: wrong answer for {principal} at {path} of the gateway")
+    for app in ("prometheus", "alertmanager", "grafana"):
+        for port, allowed in ((8080, ("prometheus", "alertmanager")), (8082, ("prometheus",))):
+            if network_allows(docs, "monitoring", app, gate, "api-gateway", port) != (app in allowed):
+                errors.append(f"network: {app} -> api-gateway:{port} is wrong")
+
     # 2. connections, from both ends
     pairs = {(c["caller"], c["callee"], m.port(c["port"])) for c in m.calls}
     for a in services:
@@ -239,6 +249,8 @@ def mistakes():
         ("any identity may call the rule engine", re_file, risk, "- '*'"),
         ("whole namespace instead of one service", re_file, risk, "- shieldpay.internal/ns/fraud-decision/*"),
         ("all methods instead of one", re_file, "- /fraud.services.v1.RuleEngineService/Evaluate\n        ports", "- /*\n        ports"),
+        ("any identity may change the limits of the gateway", "configs/istio/02-gateway.yaml", "- shieldpay.internal/ns/monitoring/sa/alertmanager", "- '*'"),
+        ("the whole monitoring zone reaches the gateway", ns + "fraud-edge.yaml", "app: alertmanager", "app: grafana"),
         ("caller removed", re_file, risk, "- shieldpay.internal/ns/fraud-decision/sa/nobody"),
         ("scope not checked", re_file, "      - rules:write", "      - rules:read\n      - rules:write"),
         ("plain text accepted", "configs/istio/01-mesh-security.yaml", "mode: STRICT", "mode: PERMISSIVE"),

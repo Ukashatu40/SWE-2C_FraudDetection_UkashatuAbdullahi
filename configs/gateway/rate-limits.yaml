@@ -1,0 +1,46 @@
+# The five tiers of rate limits (Day 11) [PDF pp.14, 15, 35]. Read by gateway-guard, by the OpenAPI builder and by the
+# generator of docs/05-apis/gateway-reference.md. Why each number: docs/05-apis/rate-limiting.md.
+# A limit is written as count/window, with the windows s (second) and min (minute).
+version: "2026-12-20.1"
+
+# Tier 1, per client. A client is the party that has the contract: an acquirer, a merchant, an issuer. The merchant of a
+# single payment is counted by the rule engine (rules VEL-*), because only the body names it.
+contracts:
+  large-acquirer: { submit: 1000/s, read: 100/s } # [PDF p.14]; read ASSUMED
+  small-merchant: { submit: 100/s, read: 10/s } # [PDF p.14]; read ASSUMED
+  issuer-core: { read: 50/s } # ASSUMED
+  legacy: { submit: 50/s } # ASSUMED, API key only
+default_contract: small-merchant # a client with a valid token that is not in clients.yaml yet
+
+# Tier 2, per address. Counts only requests without valid credentials, so it stops guessing of keys and tokens. A client
+# with a valid token is counted by its contract: an acquirer with 1,000 payments per second comes from a few addresses.
+anonymous: { per_ip: 50/min, ipv6_prefix: 64 } # [PDF p.14]; one IPv6 customer owns a whole /64
+
+# Tier 3, per endpoint. all_clients protects the service behind the route: peak x headroom of configs/security/mesh.yaml
+# (checked). per_person is the limit of one signed-in person.
+endpoints:
+  submit-transaction: { kind: submit, all_clients: 9000/s }
+  get-risk-score: { kind: read, all_clients: 300/s, per_person: 120/min }
+  list-cases: { kind: read, all_clients: 300/s, per_person: 120/min }
+  decide-case: { kind: write, all_clients: 60/s, per_person: 60/min }
+  list-rules: { kind: read, all_clients: 300/s, per_person: 120/min }
+  create-rule: { kind: write, all_clients: 60/s, per_person: 20/min }
+  dashboard-metrics: { kind: read, all_clients: 300/s, per_person: 60/min }
+  audit-query: { kind: read, all_clients: 150/s, per_person: 30/min }
+
+# Tier 4, all requests with valid credentials together.
+global: 50000/s # [PDF p.15]
+
+# Tier 5, adaptive: the payment limit of one client shrinks while its fraud rate is high.
+adaptive:
+  applies_to: submit
+  factor: 0.5 # [PDF p.15]
+  alert: ClientFraudRateHigh # sent by Alertmanager to gateway-guard. The alert rule follows on Day 12
+  fraud_rate_above: 0.05 # [PDF p.15]; measured as the share of declined payments, because real labels take 30 to 90 days
+  released_below: 0.03 # ASSUMED; lower than the trigger, so the limit does not jump up and down
+  window_min: 5 # ASSUMED
+  minimum_payments: 200 # ASSUMED; one declined payment of a small shop is not an attack
+  expires_after_s: 600 # ends by itself if the alerting stops. Alertmanager repeats the alert every 5 minutes
+
+store:
+  timeout_ms: 5 # then each pod counts alone, with its share of the limit

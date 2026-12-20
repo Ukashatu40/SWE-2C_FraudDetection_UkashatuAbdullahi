@@ -5,7 +5,7 @@
 # Needs: pip install grpcio-tools protobuf pyyaml googleapis-common-protos jsonschema openapi-spec-validator
 #        npm ci --prefix samples/event-model          (Mermaid check)
 #        brew install bufbuild/buf/buf                (schema lint)
-#        Docker                                       (Istio and Vault checks)
+#        Docker                                       (Istio, Vault and Envoy checks)
 # A missing optional tool is reported as SKIPPED. With CI=true it is a failure.
 #
 # The schemas are compiled first because most checks read the descriptor. The remaining checks only
@@ -62,12 +62,23 @@ vault_policies() {
   python samples/security/vault_test.py
 }
 
+# Envoy reads the whole configuration, the contracts and the certificates, and starts nothing.
+envoy_config() {
+  docker_runs || { skip "Docker does not run"; return; }
+  local dir="$WORK/envoy"
+  mkdir -p "$dir/tls" && cp configs/gateway/envoy.yaml configs/gateway/secret-*.yaml "$dir/" && cp "$DESC" "$dir/api.desc" || return 1
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=check -keyout "$dir/tls/tls.key" -out "$dir/tls/tls.crt" 2>/dev/null || return 1
+  cp "$dir/tls/tls.crt" "$dir/tls/partners.pem"
+  chmod -R a+rX "$WORK" && chmod a+r "$dir/tls/tls.key"
+  docker run --rm -v "$dir:/etc/envoy:ro" envoyproxy/envoy:v1.40.2 envoy --mode validate -l warning -c /etc/envoy/envoy.yaml
+}
+
 # Regenerate into a copy and compare, so a check never changes the working tree.
 generated_docs() {
   local copy="$WORK/copy" rc=0 dir gen
   mkdir -p "$copy"
   tar --exclude=node_modules --exclude=target --exclude=samples/platform/data/out -cf - configs docs diagrams api-specs samples | tar -xf - -C "$copy" || return 1
-  for gen in samples/event-model/generate_*.py samples/audit/generate_*.py samples/rules/generate_*.py samples/ml/generate_*.py samples/graph/generate_*.py samples/security/generate_*.py samples/api-contracts/build_openapi.py; do
+  for gen in samples/event-model/generate_*.py samples/audit/generate_*.py samples/rules/generate_*.py samples/ml/generate_*.py samples/graph/generate_*.py samples/security/generate_*.py samples/gateway/generate_*.py samples/api-contracts/build_openapi.py; do
     (cd "$copy" && python "$gen") || { echo "generator failed: $gen"; rc=1; }
   done
   for dir in configs docs diagrams api-specs; do
@@ -101,6 +112,8 @@ start "ML and fallbacks" python samples/ml/check_ml.py
 start "graph design" python samples/graph/check_graph.py
 start "security design" python samples/security/check_security.py
 start "Istio files" istio_files
+start "gateway design" python samples/gateway/check_gateway.py
+start "Envoy configuration" envoy_config
 start "Vault policies" vault_policies
 start "gRPC contracts" python samples/api-contracts/check_grpc_contracts.py "$DESC" $POLICIES $ROUTES
 start "OpenAPI" python -W ignore samples/api-contracts/check_openapi.py "$DESC" api-specs/openapi/fraud-api.v1.yaml $ROUTES $POLICIES

@@ -61,6 +61,14 @@ keys:
     period_days: 365
     rotation: "New key, old public keys are kept as long as the segments"
     if_leaked: "Not exportable. The daily root in the second account shows what was signed before"
+  - id: gateway-client
+    algorithm: RSA 2048, signature RS256
+    protects: "The login of the gateway at the identity provider, when it exchanges an API key for a token"
+    readers: [api-gateway]
+    vault: { engine: kv, path: "gateway/client-assertion", held: in_memory }
+    period_days: 365
+    rotation: "The identity provider knows both public keys for one day. Ends when the last client has left the API key"
+    if_leaked: "Tokens for the legacy clients only, scope transactions:submit. Remove the public key at the identity provider"
   - id: service-certificates
     algorithm: ECDSA P-256, 24 hours
     protects: "Kafka connections and the signature of audit events"

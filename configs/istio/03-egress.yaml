@@ -15,7 +15,7 @@ spec:
       name: tls-0
       protocol: TLS
     hosts:
-    - api.device-risk.example
+    - id.shieldpay.example
     tls:
       mode: ISTIO_MUTUAL
   - port:
@@ -23,7 +23,7 @@ spec:
       name: tls-1
       protocol: TLS
     hosts:
-    - legacy.shieldpay.example
+    - api.device-risk.example
     tls:
       mode: ISTIO_MUTUAL
   - port:
@@ -31,7 +31,7 @@ spec:
       name: tls-2
       protocol: TLS
     hosts:
-    - objects.ap-south-1.example
+    - legacy.shieldpay.example
     tls:
       mode: ISTIO_MUTUAL
   - port:
@@ -39,7 +39,7 @@ spec:
       name: tls-3
       protocol: TLS
     hosts:
-    - cards.issuer.example
+    - objects.ap-south-1.example
     tls:
       mode: ISTIO_MUTUAL
   - port:
@@ -47,7 +47,7 @@ spec:
       name: tls-4
       protocol: TLS
     hosts:
-    - core.issuer.example
+    - cards.issuer.example
     tls:
       mode: ISTIO_MUTUAL
   - port:
@@ -55,7 +55,7 @@ spec:
       name: tls-5
       protocol: TLS
     hosts:
-    - disputes.network.example
+    - core.issuer.example
     tls:
       mode: ISTIO_MUTUAL
   - port:
@@ -63,7 +63,7 @@ spec:
       name: tls-6
       protocol: TLS
     hosts:
-    - sms.provider.example
+    - disputes.network.example
     tls:
       mode: ISTIO_MUTUAL
   - port:
@@ -71,7 +71,7 @@ spec:
       name: tls-7
       protocol: TLS
     hosts:
-    - mail.provider.example
+    - sms.provider.example
     tls:
       mode: ISTIO_MUTUAL
   - port:
@@ -79,7 +79,7 @@ spec:
       name: tls-8
       protocol: TLS
     hosts:
-    - push.provider.example
+    - mail.provider.example
     tls:
       mode: ISTIO_MUTUAL
   - port:
@@ -87,12 +87,20 @@ spec:
       name: tls-9
       protocol: TLS
     hosts:
-    - returns.regulator.example
+    - push.provider.example
     tls:
       mode: ISTIO_MUTUAL
   - port:
       number: 8443
       name: tls-10
+      protocol: TLS
+    hosts:
+    - returns.regulator.example
+    tls:
+      mode: ISTIO_MUTUAL
+  - port:
+      number: 8443
+      name: tls-11
       protocol: TLS
     hosts:
     - feeds.reference.example
@@ -107,6 +115,14 @@ metadata:
 spec:
   host: egress-gateway.istio-egress.svc.cluster.local
   subsets:
+  - name: id-shieldpay-example
+    trafficPolicy:
+      portLevelSettings:
+      - port:
+          number: 8443
+        tls:
+          mode: ISTIO_MUTUAL
+          sni: id.shieldpay.example
   - name: api-device-risk-example
     trafficPolicy:
       portLevelSettings:
@@ -210,6 +226,14 @@ spec:
   - from:
     - source:
         principals:
+        - shieldpay.internal/ns/fraud-edge/sa/api-gateway
+    when:
+    - key: connection.sni
+      values:
+      - id.shieldpay.example
+  - from:
+    - source:
+        principals:
         - shieldpay.internal/ns/fraud-card/sa/transaction-ingestion
     when:
     - key: connection.sni
@@ -297,6 +321,62 @@ spec:
     - key: connection.sni
       values:
       - feeds.reference.example
+---
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: id-shieldpay-example
+  namespace: fraud-edge
+spec:
+  hosts:
+  - id.shieldpay.example
+  exportTo:
+  - .
+  - istio-egress
+  location: MESH_EXTERNAL
+  resolution: DNS
+  ports:
+  - number: 443
+    name: tls
+    protocol: TLS
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: id-shieldpay-example
+  namespace: fraud-edge
+spec:
+  hosts:
+  - id.shieldpay.example
+  exportTo:
+  - .
+  - istio-egress
+  gateways:
+  - mesh
+  - istio-egress/egress
+  tls:
+  - match:
+    - gateways:
+      - mesh
+      port: 443
+      sniHosts:
+      - id.shieldpay.example
+    route:
+    - destination:
+        host: egress-gateway.istio-egress.svc.cluster.local
+        subset: id-shieldpay-example
+        port:
+          number: 8443
+  tcp:
+  - match:
+    - gateways:
+      - istio-egress/egress
+      port: 8443
+    route:
+    - destination:
+        host: id.shieldpay.example
+        port:
+          number: 443
 ---
 apiVersion: networking.istio.io/v1
 kind: ServiceEntry

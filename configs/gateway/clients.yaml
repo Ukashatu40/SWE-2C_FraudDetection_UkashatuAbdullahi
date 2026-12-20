@@ -1,0 +1,15 @@
+# Clients of the public API and their contracts (Day 11). Examples, ASSUMED. In production the file is written when the
+# contract is signed and the client is registered at the identity provider.
+# An API key is 32 random bytes, so a plain SHA-256 cannot be guessed. Only the hash is stored here.
+version: 1
+clients:
+  - { id: acquirer-large-1, contract: large-acquirer }
+  - { id: merchant-small-1, contract: small-merchant }
+  - { id: issuer-core-1, contract: issuer-core }
+  - id: legacy-pos-1
+    contract: legacy
+    markets: [IN]
+    api_key:
+      sha256: 1f0c6ae1c28b0a4f5b0d8f8c4c7f5de3b0a6d1f27f1f3f9f1f6f2f0a9b8c7d6e # of a key that nobody has
+      networks: [198.51.100.0/24]
+      expires: 2027-03-31 # at most 90 days, then a new key or a token

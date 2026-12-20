@@ -10,10 +10,10 @@ info:
     - Fields with default values (0, false, empty) are omitted from responses; treat a missing field as its default.
     - Errors are google.rpc.Status JSON with a gRPC status code. Every response carries X-Correlation-ID.
     - Versioning: additive changes stay in /api/v1/. A breaking change creates /api/v2/ and v1 is kept during a migration window.
-    - Rate limits are shown per operation in requests per minute (x-rate-limit). Values marked ASSUMED are confirmed on Day 11.
+    - Rate limits are shown per operation in requests per minute (x-rate-limit) and counted over one second for machines and one minute for people. See docs/05-apis/rate-limiting.md.
     - Authentication and roles: docs/05-apis/auth.md.
 servers:
-- url: https://api.fraud.shieldpay.example
+- url: https://api.shieldpay.example
   description: Placeholder host
 tags:
 - name: Transactions
@@ -29,7 +29,7 @@ paths:
       summary: Submit a transaction for a fraud decision
       description: Submit a transaction and receive the fraud decision synchronously.
       x-grpc-method: fraud.services.v1.TransactionIngestionService/SubmitTransaction
-      x-rate-limit: {unit: requests per minute, per_client_rpm: {large_acquirer: 60000, small_merchant: 6000}, basis: '1,000 and 100 TPS examples [PDF p.14]; contract tier decides'}
+      x-rate-limit: {unit: requests per minute, per_client_rpm: {large_acquirer: 60000, small_merchant: 6000, legacy: 3000}, basis: docs/05-apis/rate-limiting.md}
       security: [{oauth2: ['transactions:submit']}, {apiKeyLegacy: []}]
       x-idempotency: channelReference is unique per client. Repeating it returns the stored decision with idempotentReplay true. The gateway never retries this POST.
       requestBody:
@@ -70,7 +70,7 @@ paths:
       summary: Get the risk score of a transaction
       description: Risk score inquiry. Explanation is returned only to clients holding scope risk:explain.
       x-grpc-method: fraud.services.v1.DecisionQueryService/GetRiskScore
-      x-rate-limit: {unit: requests per minute, per_client_rpm: 6000, basis: 'ASSUMED; responses cached 5 s [PDF p.14]'}
+      x-rate-limit: {unit: requests per minute, per_client_rpm: {large_acquirer: 6000, small_merchant: 600, issuer_core: 3000}, per_user_rpm: 120, basis: docs/05-apis/rate-limiting.md}
       security: [{oauth2: ['risk:read']}, {oidc: ['risk:read']}]
       x-extra-scope-when: {query: includeExplanation=true, scope: 'risk:explain'}
       parameters:
@@ -105,7 +105,7 @@ paths:
       summary: List fraud cases
       description: ''
       x-grpc-method: fraud.services.v1.CaseService/ListCases
-      x-rate-limit: {unit: requests per minute, per_user_rpm: 120, basis: ASSUMED}
+      x-rate-limit: {unit: requests per minute, per_user_rpm: 120, basis: docs/05-apis/rate-limiting.md}
       security: [{oidc: ['cases:read']}]
       parameters:
       - {name: pageSize, in: query, required: false, description: 'Page size, default 50, maximum 200.', schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
@@ -140,7 +140,7 @@ paths:
       summary: Record the analyst decision on a case
       description: ''
       x-grpc-method: fraud.services.v1.CaseService/DecideCase
-      x-rate-limit: {unit: requests per minute, per_user_rpm: 60, basis: ASSUMED}
+      x-rate-limit: {unit: requests per minute, per_user_rpm: 60, basis: docs/05-apis/rate-limiting.md}
       security: [{oidc: ['cases:decide']}]
       x-concurrency: expectedVersion must equal the case version last read, otherwise 409 (ABORTED).
       parameters:
@@ -180,7 +180,7 @@ paths:
       summary: List fraud detection rules
       description: ''
       x-grpc-method: fraud.services.v1.RuleManagementService/ListRules
-      x-rate-limit: {unit: requests per minute, per_user_rpm: 120, basis: ASSUMED}
+      x-rate-limit: {unit: requests per minute, per_user_rpm: 120, basis: docs/05-apis/rate-limiting.md}
       security: [{oidc: ['rules:read']}]
       parameters:
       - {name: pageSize, in: query, required: false, description: 'Page size, default 50, maximum 200.', schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
@@ -212,7 +212,7 @@ paths:
       summary: Create a rule in draft
       description: Creates a rule in DRAFT. Activation goes through review and approval (lifecycle, Day 7).
       x-grpc-method: fraud.services.v1.RuleManagementService/CreateRule
-      x-rate-limit: {unit: requests per minute, per_user_rpm: 20, basis: ASSUMED}
+      x-rate-limit: {unit: requests per minute, per_user_rpm: 20, basis: docs/05-apis/rate-limiting.md}
       security: [{oidc: ['rules:write']}]
       requestBody:
         required: true
@@ -248,7 +248,7 @@ paths:
       summary: Get aggregated dashboard statistics
       description: ''
       x-grpc-method: fraud.services.v1.DashboardService/GetDashboardMetrics
-      x-rate-limit: {unit: requests per minute, per_user_rpm: 60, basis: ASSUMED}
+      x-rate-limit: {unit: requests per minute, per_user_rpm: 60, basis: docs/05-apis/rate-limiting.md}
       security: [{oidc: ['dashboard:read']}]
       parameters:
       - {name: view, in: query, required: true, description: Which read model to return., schema: {$ref: '#/components/schemas/DashboardView'}}
@@ -281,14 +281,14 @@ components:
       description: Machine clients (acquirers, issuer systems). Access tokens are JWTs signed with RS256.
       flows:
         clientCredentials:
-          tokenUrl: https://auth.shieldpay.example/oauth2/token
+          tokenUrl: https://id.shieldpay.example/oauth2/token
           scopes:
             transactions:submit: Submit transactions
             risk:read: Read risk scores
             risk:explain: Read decision explanations
     oidc:
       type: openIdConnect
-      openIdConnectUrl: https://idp.shieldpay.example/.well-known/openid-configuration
+      openIdConnectUrl: https://id.shieldpay.example/.well-known/openid-configuration
       description: 'People (analysts, rule managers, viewers) sign in with OpenID Connect, authorisation code with PKCE. Scopes: cases:read, cases:decide, rules:read, rules:write, dashboard:read, risk:read, risk:explain. Tokens are JWTs signed with RS256.'
     apiKeyLegacy:
       type: apiKey

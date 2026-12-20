@@ -48,3 +48,4 @@ jobs:
         working-directory: samples/platform
       - run: ./smoke.sh
         working-directory: samples/platform
+      - run: python samples/gateway/gateway_test.py

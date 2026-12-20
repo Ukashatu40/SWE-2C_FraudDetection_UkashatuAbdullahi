@@ -37,12 +37,13 @@ platform:
   vault: { namespace: vault, app: vault, ports: [8200] }
   telemetry: { namespace: monitoring, app: otel-collector, ports: [4317] }
   prometheus: { namespace: monitoring, app: prometheus, service_account: prometheus }
+  alertmanager: { namespace: monitoring, app: alertmanager, service_account: alertmanager } # may only tell the gateway about an attack (Day 11)
   egress_gateway: { namespace: istio-egress, app: egress-gateway, ports: [8443] }
 
 # replicas: smallest number of pods in production (ASSUMED until the load test of Day 14). It sizes the pools.
 # peak_rps: from docs/03-architecture/sla.md. Rate limit of one pod = peak_rps / replicas * headroom.
 services:
-  api-gateway: { zone: edge, replicas: 6, peak_rps: 3000, stores: [redis-gateway], mesh_role: gateway }
+  api-gateway: { zone: edge, replicas: 6, peak_rps: 3000, stores: [redis-gateway], external: [identity-provider], mesh_role: gateway }
   transaction-ingestion: { zone: card, replicas: 6, peak_rps: 3000, stores: [postgres], external: [device-risk, legacy-monolith] }
   risk-scoring: { zone: decision, replicas: 6, peak_rps: 3000, stores: [postgres] }
   rule-engine: { zone: decision, replicas: 6, peak_rps: 3000, stores: [postgres], release: blue-green }
@@ -73,6 +74,7 @@ kafka: { app: kafka, port: 9093, auth: "client certificate from Vault PKI, name 
 # The only names outside of the cluster that a pod can reach. Hosts are ASSUMED. personal_data decides whether a
 # contract with the receiver and a transfer check are needed (docs/10-security/compliance.md).
 external:
+  identity-provider: { hosts: [id.shieldpay.example], personal_data: "none", purpose: "Public keys for tokens, and tokens for clients that still use an API key" }
   device-risk: { hosts: [api.device-risk.example], personal_data: "device id, IP address", purpose: "Device reputation" }
   legacy-monolith: { hosts: [legacy.shieldpay.example], personal_data: "the original request", purpose: "Parallel run during the migration, then removed" }
   object-storage: { hosts: [objects.ap-south-1.example], personal_data: "hashes", purpose: "Models, graph archive, audit segments. One bucket and one role per service" }

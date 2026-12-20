@@ -215,10 +215,19 @@ def arr(ref): return {'type': 'array', 'items': Flow({'$ref': '#/components/sche
 PAGE = lambda: [qparam('pageSize', {'type': 'integer', 'minimum': 1, 'maximum': 200, 'default': 50}, 'Page size, default 50, maximum 200.'),
                 qparam('pageToken', {'type': 'string'}, 'Token from nextPageToken of the previous page.')]
 OPS = {}
-def op(path, method, rpc, tag, summary, security, rate, params=None, body=None, responses=None, extra=None):
+LIMITS, MESH = (yaml.safe_load(open(f'configs/{f}.yaml')) for f in ('gateway/rate-limits', 'security/mesh'))
+def per_minute(rate):
+    count, window = rate.split('/')
+    return int(count) * {'s': 60, 'min': 1}[window]
+def rate_of(rpc):
+    e = LIMITS['endpoints'][next(r['id'] for r in yaml.safe_load(open('configs/gateway/routes.yaml'))['routes'] if r['grpc'] == rpc)]
+    clients = {c.replace('-', '_'): per_minute(v[e['kind']]) for c, v in LIMITS['contracts'].items() if e['kind'] in v} if e['kind'] == 'submit' or 'GetRiskScore' in rpc else {}
+    return {'unit': 'requests per minute', **({'per_client_rpm': clients} if clients else {}), **({'per_user_rpm': per_minute(e['per_person'])} if 'per_person' in e else {}), 'basis': 'docs/05-apis/rate-limiting.md'}
+
+def op(path, method, rpc, tag, summary, security, params=None, body=None, responses=None, extra=None):
     mt = methods[rpc]
     o = {'operationId': mt['name'], 'tags': [tag], 'summary': summary, 'description': rpc_doc.get(rpc, ''),
-         'x-grpc-method': rpc, 'x-rate-limit': rate, 'security': security}
+         'x-grpc-method': rpc, 'x-rate-limit': rate_of(rpc), 'security': security}
     if extra: o.update(extra)
     if params: o['parameters'] = params
     if body: o['requestBody'] = body
@@ -229,7 +238,6 @@ def op(path, method, rpc, tag, summary, security, rate, params=None, body=None, 
 
 op('/api/v1/transactions', 'post', 'fraud.services.v1.TransactionIngestionService/SubmitTransaction', 'Transactions', 'Submit a transaction for a fraud decision',
    [{'oauth2': ['transactions:submit']}, {'apiKeyLegacy': []}],
-   {'unit': 'requests per minute', 'per_client_rpm': {'large_acquirer': 60000, 'small_merchant': 6000}, 'basis': '1,000 and 100 TPS examples [PDF p.14]; contract tier decides'},
    body={'required': True, 'content': {'application/json': {'schema': {'$ref': '#/components/schemas/SubmitTransactionRequest'}, 'examples': {
        'ecommerce_network_token': ex({'channelReference': 'PSP-88172', 'networkToken': 'tok_9f2c71ab', 'amount': {'amountMinor': '8500000', 'currency': 'INR'}, 'channel': 'CHANNEL_ECOMMERCE',
             'entryMode': 'ENTRY_MODE_ONLINE', 'merchant': {'merchantId': 'M-90412', 'name': 'ExampleElectronics', 'mcc': '5732', 'country': 'IN', 'city': 'Pune'},
@@ -240,39 +248,38 @@ op('/api/v1/transactions', 'post', 'fraud.services.v1.TransactionIngestionServic
    extra={'x-idempotency': 'channelReference is unique per client. Repeating it returns the stored decision with idempotentReplay true. The gateway never retries this POST.'})
 op('/api/v1/transactions/{transaction_id}/risk-score', 'get', 'fraud.services.v1.DecisionQueryService/GetRiskScore', 'Transactions', 'Get the risk score of a transaction',
    [{'oauth2': ['risk:read']}, {'oidc': ['risk:read']}],
-   {'unit': 'requests per minute', 'per_client_rpm': 6000, 'basis': 'ASSUMED; responses cached 5 s [PDF p.14]'},
    params=[{'name': 'transaction_id', 'in': 'path', 'required': True, 'description': 'Transaction id returned by the submission.', 'schema': Flow({'type': 'string', 'format': 'uuid'})},
            qparam('includeExplanation', {'type': 'boolean', 'default': False}, 'Include the full decision explanation. Requires scope risk:explain.')],
    responses=ok('Risk score and action.', 'GetRiskScoreResponse', {'summary_only': ex({'transactionId': '7d2f4c0e-3b1a-4f7e-9c55-1d0a2b3c4d5e', 'riskScore': 628, 'action': 'DECISION_ACTION_MANUAL_REVIEW', 'decidedAt': T}),
        'with_explanation': ex({'transactionId': '7d2f4c0e-3b1a-4f7e-9c55-1d0a2b3c4d5e', 'riskScore': 628, 'action': 'DECISION_ACTION_MANUAL_REVIEW', 'decidedAt': T, 'explanation': EXPL}, 'includeExplanation=true with risk:explain')}),
    extra={'x-extra-scope-when': {'query': 'includeExplanation=true', 'scope': 'risk:explain'}})
 op('/api/v1/cases', 'get', 'fraud.services.v1.CaseService/ListCases', 'Cases', 'List fraud cases',
-   [{'oidc': ['cases:read']}], {'unit': 'requests per minute', 'per_user_rpm': 120, 'basis': 'ASSUMED'},
+   [{'oidc': ['cases:read']}],
    params=PAGE() + [qparam('status', arr('CaseStatus'), 'Filter by status. Repeat the parameter for several values.'), qparam('priority', arr('CasePriority'), 'Filter by priority.'),
                     qparam('assigneeId', {'type': 'string'}, 'Filter by assignee.'), qparam('createdAfter', {'type': 'string', 'format': 'date-time'}, 'Created at or after.'),
                     qparam('createdBefore', {'type': 'string', 'format': 'date-time'}, 'Created before.')],
    responses=ok('A page of cases.', 'ListCasesResponse', {'page': ex({'cases': [CASE], 'nextPageToken': 'eyJvIjo1MH0'})}))
 op('/api/v1/cases/{case_id}/decision', 'put', 'fraud.services.v1.CaseService/DecideCase', 'Cases', 'Record the analyst decision on a case',
-   [{'oidc': ['cases:decide']}], {'unit': 'requests per minute', 'per_user_rpm': 60, 'basis': 'ASSUMED'},
+   [{'oidc': ['cases:decide']}],
    params=[{'name': 'case_id', 'in': 'path', 'required': True, 'description': 'Case id.', 'schema': Flow({'type': 'string'})}],
    body={'required': True, 'content': {'application/json': {'schema': {'$ref': '#/components/schemas/DecideCaseRequest'}, 'examples': {
        'false_positive': ex({'disposition': 'CASE_DISPOSITION_FALSE_POSITIVE', 'justification': 'Customer confirmed the purchase by phone', 'expectedVersion': '3'})}}}},
    responses=ok('The updated case.', 'DecideCaseResponse', {'resolved': ex({'case': {**CASE, 'status': 'CASE_STATUS_RESOLVED', 'disposition': 'CASE_DISPOSITION_FALSE_POSITIVE', 'version': '4'}})}),
    extra={'x-concurrency': 'expectedVersion must equal the case version last read, otherwise 409 (ABORTED).'})
 op('/api/v1/rules', 'get', 'fraud.services.v1.RuleManagementService/ListRules', 'Rules', 'List fraud detection rules',
-   [{'oidc': ['rules:read']}], {'unit': 'requests per minute', 'per_user_rpm': 120, 'basis': 'ASSUMED'},
+   [{'oidc': ['rules:read']}],
    params=PAGE() + [qparam('category', {'type': 'string'}, 'Filter by category, for example velocity.'), qparam('status', arr('RuleStatus'), 'Filter by lifecycle status.'),
                     qparam('severity', {'$ref': '#/components/schemas/Severity'}, 'Filter by severity.')],
    responses=ok('A page of rules.', 'ListRulesResponse', {'page': ex({'rules': [RULE], 'nextPageToken': ''})}))
 op('/api/v1/rules', 'post', 'fraud.services.v1.RuleManagementService/CreateRule', 'Rules', 'Create a rule in draft',
-   [{'oidc': ['rules:write']}], {'unit': 'requests per minute', 'per_user_rpm': 20, 'basis': 'ASSUMED'},
+   [{'oidc': ['rules:write']}],
    body={'required': True, 'content': {'application/json': {'schema': {'$ref': '#/components/schemas/CreateRuleRequest'}, 'examples': {
        'velocity_rule': ex({'definition': {'ruleId': 'VEL-001', 'name': 'More than 5 transactions in 10 minutes', 'category': 'velocity', 'severity': 'high', 'scope': 'cardholder',
                                            'condition': {'field': 'transactions', 'operator': 'gt', 'value': 5, 'temporalWindow': {'aggregate': 'count', 'duration': '10m'}}, 'action': {'type': 'flag'}},
                             'comment': 'Initial version. Illustrative definition; the schema is fixed on Day 7.'})}}}},
    responses=ok('The created draft rule.', 'CreateRuleResponse', {'draft': ex({'rule': RULE, 'warnings': []})}))
 op('/api/v1/dashboard/metrics', 'get', 'fraud.services.v1.DashboardService/GetDashboardMetrics', 'Dashboard', 'Get aggregated dashboard statistics',
-   [{'oidc': ['dashboard:read']}], {'unit': 'requests per minute', 'per_user_rpm': 60, 'basis': 'ASSUMED'},
+   [{'oidc': ['dashboard:read']}],
    params=[qparam('view', {'$ref': '#/components/schemas/DashboardView'}, 'Which read model to return.', True),
            qparam('startTime', {'type': 'string', 'format': 'date-time'}, 'Start of the period.'), qparam('endTime', {'type': 'string', 'format': 'date-time'}, 'End of the period.'),
            qparam('granularity', {'$ref': '#/components/schemas/Granularity'}, 'Bucket size.'), qparam('market', {'type': 'string'}, 'Optional market filter.'),
@@ -289,17 +296,17 @@ spec = {
                           '- Fields with default values (0, false, empty) are omitted from responses; treat a missing field as its default.\n'
                           '- Errors are google.rpc.Status JSON with a gRPC status code. Every response carries X-Correlation-ID.\n'
                           '- Versioning: additive changes stay in /api/v1/. A breaking change creates /api/v2/ and v1 is kept during a migration window.\n'
-                          '- Rate limits are shown per operation in requests per minute (x-rate-limit). Values marked ASSUMED are confirmed on Day 11.\n'
+                          '- Rate limits are shown per operation in requests per minute (x-rate-limit) and counted over one second for machines and one minute for people. See docs/05-apis/rate-limiting.md.\n'
                           '- Authentication and roles: docs/05-apis/auth.md.')},
- 'servers': [{'url': 'https://api.fraud.shieldpay.example', 'description': 'Placeholder host'}],
+ 'servers': [{'url': 'https://' + MESH['istio']['ingress_host'], 'description': 'Placeholder host'}],
  'tags': [{'name': 'Transactions'}, {'name': 'Cases'}, {'name': 'Rules'}, {'name': 'Dashboard'}],
  'paths': OPS,
  'components': {
    'securitySchemes': {
      'oauth2': {'type': 'oauth2', 'description': 'Machine clients (acquirers, issuer systems). Access tokens are JWTs signed with RS256.',
-                'flows': {'clientCredentials': {'tokenUrl': 'https://auth.shieldpay.example/oauth2/token', 'scopes': {
+                'flows': {'clientCredentials': {'tokenUrl': MESH['istio']['jwt']['issuer'] + 'oauth2/token', 'scopes': {
                     'transactions:submit': 'Submit transactions', 'risk:read': 'Read risk scores', 'risk:explain': 'Read decision explanations'}}}},
-     'oidc': {'type': 'openIdConnect', 'openIdConnectUrl': 'https://idp.shieldpay.example/.well-known/openid-configuration',
+     'oidc': {'type': 'openIdConnect', 'openIdConnectUrl': MESH['istio']['jwt']['issuer'] + '.well-known/openid-configuration',
               'description': 'People (analysts, rule managers, viewers) sign in with OpenID Connect, authorisation code with PKCE. Scopes: cases:read, cases:decide, rules:read, rules:write, dashboard:read, risk:read, risk:explain. Tokens are JWTs signed with RS256.'},
      'apiKeyLegacy': {'type': 'apiKey', 'in': 'header', 'name': 'X-API-Key', 'description': 'Legacy integrations only, on POST /api/v1/transactions. Bound to a client, scope and IP allowlist.'}},
    'headers': HEADERS, 'responses': components_responses, 'schemas': schemas}}
