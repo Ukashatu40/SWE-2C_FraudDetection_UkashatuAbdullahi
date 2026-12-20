@@ -29,9 +29,9 @@ Bayesian, in log-odds, where logit(p) = ln(p / (1 - p)) and the prior is 1%, log
 |---|---:|---:|---:|---:|---:|
 | Rules 520 | 92.3% | 2.489 | 7.084 | 0.5 | 3.542 |
 | ML 640 | 64.0% | 0.575 | 5.170 | 1.0 | 5.170 |
-| Graph 760 | 68.6% | 0.784 | 5.379 | 0.5 | 2.689 |
+| Graph 760 | 78.0% | 1.266 | 5.861 | 0.5 | 2.930 |
 
--4.595 + 3.542 + 5.170 + 2.689 = 6.806, which is a probability of 99.9%. Three independent warnings are far stronger than one. Weighted linear averages them and sees a medium risk.
+-4.595 + 3.542 + 5.170 + 2.930 = 7.047, which is a probability of 99.9%. Three independent warnings are far stronger than one. Weighted linear averages them and sees a medium risk.
 
 Weights depend on market and channel, for example more weight on the graph for UPI in India, where mule accounts matter most.
 
@@ -53,6 +53,7 @@ The profile with the most matching keys wins. All except the default are ASSUMED
 | Triggered rules with matched values | `triggered_rules` |
 | Top 5 features | `top_features`, SHAP values in log-odds |
 | Path to known fraud | `hops_to_known_fraud`, `graph_relationships` |
+| Known fraud patterns in the graph | `topology_matches` (added on Day 9) |
 | Community suspicion, centrality rank | `community_suspicion_score`, `graph_centrality_rank` (added today) |
 | Weight of each engine | `contributions` with score, weight and points |
 | Readable text | `explanation_text` |
@@ -67,12 +68,13 @@ The text names rules and features, never a person, card or amount. Versions of m
 
 The [decision study](decision-study.md) replays 9 days through the production code (SIMULATED):
 
-- 83% of the fraud is not approved, 99% by amount. Of the 108 approved cases, 51 are card testing with tiny amounts and 45 are low and slow fraud.
+- 84.5% of the fraud is not approved, 99% by amount. Of the 99 approved cases, 51 are card testing with tiny amounts, 36 are low and slow fraud and 12 belong to stolen cards.
+- The graph adds little to the total: 1.4 points at the same limits. Its benefit is low and slow fraud, where 37 instead of 22 of 85 cases are declined.
 - 1.05% of genuine payments get a step-up, 0.012% are declined.
 - Losing feature-store costs far more detection than losing any engine.
 
 ## Not built
 
 - Decisions are not stored in PostgreSQL and not published to Kafka. `GetRiskScore` therefore has no data source yet (Days 10 to 13).
-- The graph engine is switched off in the policy until Day 9. Its evidence table is ASSUMED.
+- The evidence table of the graph rests on 50 invented fraud cases ([graph study](../08-graph/graph-study.md)). It has to be measured again with real data.
 - Changes to the policy need a restart.

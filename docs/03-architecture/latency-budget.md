@@ -24,7 +24,7 @@ Y = X + gateway + response overhead. I read "from transaction ingestion to risk 
 | Feature retrieval by engines                             | Sync                              | Decision needs current features                                |
 | Rules, ML score, graph lookup                            | Sync, parallel                    | The detection itself                                           |
 | Aggregate, thresholds, explanation, persist decision     | Sync                              | The response                                                   |
-| Graph update from the transaction                        | Async (Day 9 confirms)            | Brief: 1-5 s staleness vs 5-15 ms added if sync [PDF p.12]     |
+| Graph update from the transaction                        | Async                             | [ADR-017](../adr/ADR-017-asynchronous-graph-update.md): 1-5 s staleness vs 5-15 ms added if sync [PDF p.12] |
 | Deep graph analytics (community, PageRank, centrality)   | Async batch on a read replica     | Runs for minutes [PDF p.34]; decision path reads stored scores |
 | Notification, case creation, audit, analytics            | Async via outbox and Kafka        | Not needed to answer the caller                                |
 | Step-up authentication                                   | After the decision, SLA under 5 s | [PDF p.12]                                                     |
@@ -104,4 +104,4 @@ Reading it:
 
 - Closed on Day 7: feature-store owns the counters and records during the read ([ADR-010](../adr/ADR-010-velocity-counters-at-decision-time.md)). First measurements are in the [rule engine design](../06-rules/rule-engine-design.md).
 - Fail-closed persistence is a policy choice. Whether the issuer uses network stand-in processing during an outage is a business decision reviewed on Day 14.
-- Graph sync strategy formal evaluation (Day 9).
+- Closed on Day 9: the graph is updated asynchronously. With a synchronous write (p50 5 ms, p99 15 ms) the same simulation gives X p99 of 48 to 70 ms, and 0.75 to 1.70% of the decisions would miss a deadline ([sync](../08-graph/sync.md)).

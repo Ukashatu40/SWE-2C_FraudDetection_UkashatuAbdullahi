@@ -52,7 +52,7 @@ Language: signal, rule, score, relationship. One context, three services.
 - Responsibilities: maintain the fraud graph; relationship signals; topology template matching; community and centrality analysis on a read replica.
 - Owned data: Neo4j graph (cards, accounts, customers, devices, IPs, phones, emails, addresses, merchants).
 - Exposed API: gRPC `GraphAnalysisService.AnalyseRelationships`.
-- Consumes: transaction_enriched, case_resolved (confirmed fraud marks nodes).
+- Consumes: transaction_enriched, customer_profile_updated (phones, emails, home addresses), case_resolved and chargeback_outcome_received (confirmed fraud marks nodes).
 - Publishes: graph_signals_computed.
 
 ## 3. Risk Scoring

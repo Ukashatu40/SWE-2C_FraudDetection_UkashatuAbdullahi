@@ -56,8 +56,8 @@ Part D assigns no day to the Part C designs, fallback matrix, chaos experiments 
 - [x] Gate: how drift and performance are monitored given 30-90 day label lag
 
 ## Day 9 - Day09_Graph_Analysis_Design
-- [ ] D09-01 to D09-06 schema, 5+ Cypher, 3 templates, sync, sync-vs-async numbers, thresholds
-- [ ] Gate: Cypher executed on sample data, output saved
+- [x] D09-01 to D09-06 schema, 5+ Cypher, 3 templates, sync, sync-vs-async numbers, thresholds
+- [x] Gate: Cypher executed on sample data, output saved
 
 ## Day 10 - Day10_Security_Design
 - [ ] D10-01 to D10-05 Istio, communication matrix, encryption, PCI mapping, Vault

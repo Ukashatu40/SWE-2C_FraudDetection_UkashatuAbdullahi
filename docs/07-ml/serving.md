@@ -33,8 +33,11 @@ Source: pp.10-11, 33. Decisions: [ADR-013](../adr/ADR-013-inference-engine.md), 
 | Models, ensemble and SHAP | 0.88 ms | 1.6 to 2.2 ms | MEASURED |
 | Score, with feature-store and network | 3.2 ms | 7.0 to 13.9 ms | MEASURED |
 | ComputeScore, with both engines | 4.2 to 4.3 ms | 10.1 to 10.8 ms | MEASURED |
+| ComputeScore, also with the graph (Day 9, 4 runs) | 5.1 to 8.8 ms | 13.5 to 69 ms | MEASURED |
 
-MEASURED: two runs of `smoke.sh` on 2026-12-20, one laptop (Intel i9-9880H), all processes on the same machine, one caller, 5,000 calls per figure. There is no real network and no load in it, so it shows that the computation fits the budget and not that production will meet it. The graph engine is missing. 0.2 to 0.4% of the decisions were degraded because a deadline was missed.
+MEASURED: two runs of `smoke.sh` on 2026-12-20, one laptop (Intel i9-9880H), all processes on the same machine, one caller, 5,000 calls per figure. There is no real network and no load in it, so it shows that the computation fits the budget and not that production will meet it. 0.2 to 0.4% of the decisions were degraded because a deadline was missed.
+
+With the graph (Day 9) the four runs had 15, 1,917, 23 and 55 degraded decisions of 5,000. The second run is the one with a p99 of 69 ms. It did not happen again, and its cause is not known. Other programs were using the laptop, but that is not proven to be the reason. The smoke test now names the missing engine and fails above 2%.
 
 ## Other requirements of p.11
 
