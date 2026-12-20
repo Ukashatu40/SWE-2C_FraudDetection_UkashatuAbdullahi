@@ -1,0 +1,100 @@
+# Who runs where and who may talk to whom (Day 10) [PDF p.14, 16, 35].
+#
+# This file adds what the contracts do not say: zones, databases, external systems, pool sizes. The calls themselves
+# are NOT repeated here. They come from
+#   configs/grpc/service-policies.yaml   callers of every RPC, deadlines
+#   configs/kafka/topics.yaml            producers and consumers
+#   configs/gateway/routes.yaml          scopes of the public routes
+# samples/security/generate_security.py turns the four files into the Istio policies, the network policies, the Kafka
+# permissions, the Vault policies and the communication matrix. Nobody edits those by hand.
+version: 1
+
+istio:
+  version: 1.32.2 # supported until about June 2027 (istio.io, read 2026-12-20)
+  trust_domain: shieldpay.internal # one per jurisdiction cell in production, see docs/10-security/compliance.md
+  ingress_host: api.shieldpay.example # ASSUMED
+  jwt:
+    issuer: https://id.shieldpay.example/ # ASSUMED identity provider
+    jwks_uri: https://id.shieldpay.example/.well-known/jwks.json
+    audience: fraud-api
+
+ports: { grpc: 9090, http: 8080 } # http carries metrics and health only, except for the audit API
+
+# A zone is a Kubernetes namespace. The environment (production, staging, development) is a different cluster or
+# cluster set, so that production card data and test data never share one [PCI DSS 6.5.3, 6.5.5].
+zones:
+  edge: { namespace: fraud-edge, card_data: true, purpose: "Single entry point. Sees the request body, so it sees a PAN if a client sends one" }
+  card: { namespace: fraud-card, card_data: true, purpose: "The only place that turns a card number into a hash" }
+  decision: { namespace: fraud-decision, card_data: false, purpose: "Scores payments. Works with hashes" }
+  business: { namespace: fraud-business, card_data: false, purpose: "Cases, customers, notices, reports. Holds contact data" }
+  audit: { namespace: fraud-audit, card_data: false, purpose: "Evidence. Nothing in the platform can call it except the gateway" }
+  data: { namespace: fraud-data, card_data: false, purpose: "Databases and Kafka, not part of the mesh" }
+
+# namespace and label of the parts of the cluster that are not ours
+platform:
+  istio: { namespace: istio-system, app: istiod, ports: [15012] }
+  dns: { namespace: kube-system, app: kube-dns, label: k8s-app, ports: [53] } # Kubernetes uses another label here; found by mesh_test.py
+  vault: { namespace: vault, app: vault, ports: [8200] }
+  telemetry: { namespace: monitoring, app: otel-collector, ports: [4317] }
+  prometheus: { namespace: monitoring, app: prometheus, service_account: prometheus }
+  egress_gateway: { namespace: istio-egress, app: egress-gateway, ports: [8443] }
+
+# replicas: smallest number of pods in production (ASSUMED until the load test of Day 14). It sizes the pools.
+# peak_rps: from docs/03-architecture/sla.md. Rate limit of one pod = peak_rps / replicas * headroom.
+services:
+  api-gateway: { zone: edge, replicas: 6, peak_rps: 3000, stores: [redis-gateway], mesh_role: gateway }
+  transaction-ingestion: { zone: card, replicas: 6, peak_rps: 3000, stores: [postgres], external: [device-risk, legacy-monolith] }
+  risk-scoring: { zone: decision, replicas: 6, peak_rps: 3000, stores: [postgres] }
+  rule-engine: { zone: decision, replicas: 6, peak_rps: 3000, stores: [postgres], release: blue-green }
+  anomaly-detection: { zone: decision, replicas: 6, peak_rps: 3000, stores: [postgres], external: [object-storage], release: canary }
+  graph-analysis: { zone: decision, replicas: 6, peak_rps: 3000, stores: [neo4j], external: [object-storage] }
+  feature-store: { zone: decision, replicas: 6, peak_rps: 6000, stores: [redis-features, postgres] }
+  customer-profile: { zone: business, replicas: 4, peak_rps: 3000, stores: [postgres] }
+  reference-data: { zone: business, replicas: 2, peak_rps: 50, stores: [postgres], external: [reference-feeds] }
+  case-management: { zone: business, replicas: 2, peak_rps: 100, stores: [postgres], external: [card-management, core-banking, chargeback] }
+  notification: { zone: business, replicas: 2, peak_rps: 100, stores: [postgres], external: [messaging] }
+  analytics: { zone: business, replicas: 2, peak_rps: 100, stores: [timescaledb] }
+  audit-compliance: { zone: audit, replicas: 2, peak_rps: 50, stores: [postgres], external: [object-storage, regulator] }
+
+# A REST route that is not gRPC: the audit API (configs/audit/audit-design.yaml).
+http_calls:
+  - { caller: api-gateway, callee: audit-compliance, methods: [GET], path: "/audit/v1/*", scope: "audit:read", timeout_ms: 5000, purpose: "Questions of a regulator or assessor" }
+
+# Databases are reached with their own TLS, not with mesh TLS: the server checks a user, the sidecar cannot.
+# One database, user and password per service (docs/03-architecture/persistence.md).
+stores:
+  postgres: { port: 5432, per_service: true, auth: "user of 1 hour from Vault", tls: "verify-full" }
+  timescaledb: { port: 5432, per_service: true, auth: "user of 1 hour from Vault", tls: "verify-full" }
+  neo4j: { port: 7687, per_service: false, auth: "password from Vault, changed every 30 days", tls: "bolt+s" }
+  redis-features: { port: 6380, per_service: false, auth: "ACL user from Vault", tls: "required" }
+  redis-gateway: { port: 6380, per_service: false, auth: "ACL user from Vault", tls: "required" }
+kafka: { app: kafka, port: 9093, auth: "client certificate from Vault PKI, name = service", tls: "mutual" }
+
+# The only names outside of the cluster that a pod can reach. Hosts are ASSUMED. personal_data decides whether a
+# contract with the receiver and a transfer check are needed (docs/10-security/compliance.md).
+external:
+  device-risk: { hosts: [api.device-risk.example], personal_data: "device id, IP address", purpose: "Device reputation" }
+  legacy-monolith: { hosts: [legacy.shieldpay.example], personal_data: "the original request", purpose: "Parallel run during the migration, then removed" }
+  object-storage: { hosts: [objects.ap-south-1.example], personal_data: "hashes", purpose: "Models, graph archive, audit segments. One bucket and one role per service" }
+  card-management: { hosts: [cards.issuer.example], personal_data: "reference of the payment, last four digits", purpose: "Freeze, block and replace a card" }
+  core-banking: { hosts: [core.issuer.example], personal_data: "account reference", purpose: "Account status" }
+  chargeback: { hosts: [disputes.network.example], personal_data: "reference of the payment", purpose: "Chargebacks" }
+  messaging: { hosts: [sms.provider.example, mail.provider.example, push.provider.example], personal_data: "phone, email, device token", purpose: "Notices and step-up" }
+  regulator: { hosts: [returns.regulator.example], personal_data: "report content", purpose: "Fraud returns and STR after approval by a person" }
+  reference-feeds: { hosts: [feeds.reference.example], personal_data: "none", purpose: "Card ranges, exchange rates, watchlists" }
+
+traffic:
+  pool_headroom: 2 # times the calls that can be open at once at the design peak (rate x deadline)
+  rps_by_class: { read: 100, admin: 20 } # calls of people (ASSUMED); decision-path calls use the peak of the services
+  rate_limit_headroom: 3 # times the share of one pod at peak: half of the pods can be lost and the limit still holds
+  timeout_margin_ms: 3 # the application stops first, the mesh is the safety net
+  retries: 0 # the application retries (service-policies.yaml). A second layer would multiply the calls of an outage
+  connect_timeout_ms: 250
+  outlier:
+    consecutive_gateway_errors: 5 # 502, 503, 504 and refused connections: this pod is gone, not slow
+    interval_s: 5
+    base_ejection_s: 30
+    max_ejection_percent: 50 # never take out more than half: if all pods fail, the cause is elsewhere
+  release:
+    canary: { stable: 100, canary: 0, steps: [5, 25, 50, 100] } # [PDF p.16]
+    blue-green: { blue: 100, green: 0 } # always 100 and 0, never a mix of two rule sets [PDF p.17]

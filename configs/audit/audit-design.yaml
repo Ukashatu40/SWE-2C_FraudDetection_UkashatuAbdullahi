@@ -169,7 +169,7 @@ storage:
         holds: "archive-class segments and a summary index; restore in hours",
         basis: "RBI: 7 years for transaction records",
       }
-  dr: "Segments of a chain are replicated only to locations inside the region of its jurisdiction when data localisation applies. OPEN: the Singapore DR site in the brief is outside India, so the IN chain needs an in-country second site; to be checked against the RBI directive."
+  dr: "Segments of a chain are replicated only to locations inside the region of its jurisdiction when data localisation applies. The second site of the IN chain is in India, not in Singapore as in the brief, because payment data may only be stored in India (ADR-019)."
   residual_risks:
     - {
         risk: "Cloud account or organisation takeover",
@@ -178,7 +178,7 @@ storage:
       }
     - {
         risk: "A compromised chain builder appends false entries",
-        mitigation: "mTLS between producers and the audit service, producers sign their audit events (Day 10 security design)",
+        mitigation: "mTLS between producers and the audit service, producers sign their audit events (docs/10-security/encryption.md)",
         residual: "A false entry would be chained like a true one; the chain proves order and integrity, not truth.",
       }
     - {

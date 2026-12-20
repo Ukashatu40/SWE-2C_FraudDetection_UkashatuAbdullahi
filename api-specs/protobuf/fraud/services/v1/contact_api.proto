@@ -33,7 +33,7 @@ enum ContactPurpose {
 }
 
 message ResolveContactPointsRequest {
-  string card_number_hash = 1; // required; HMAC of the card number, the same key as GetProfileRequest
+  string card_number_hash = 1; // [PSEUDONYM] required; the same value as in GetProfileRequest
   ContactPurpose purpose = 2; // required; limits which channels are returned
   string notification_id = 3; // required; idempotency key, and the link from the audit entry to the notification
 }

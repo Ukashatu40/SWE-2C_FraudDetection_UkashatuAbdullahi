@@ -454,6 +454,7 @@ components:
         ipAddress: {type: string, description: '[PII] of the end user''s device'}
         upi: {$ref: '#/components/schemas/UpiPayload'}
         shippingAddress: {$ref: '#/components/schemas/PostalAddress', description: '[PII] online orders with delivery; hashed and discarded like the IP address'}
+        paymentAccountReference: {type: string, description: '[PSEUDONYM]'}
       required: [channelReference, amount, channel, merchant, transactionTime, market]
       oneOf: [{required: [networkToken]}, {required: [pan]}]
       x-proto-message: fraud.services.v1.SubmitTransactionRequest

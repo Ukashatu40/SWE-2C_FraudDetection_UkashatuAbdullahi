@@ -12,7 +12,7 @@ option java_package = "com.shieldpay.fraud.events.v1";
 message TransactionEvent {
   EventHeader header = 1;
   fraud.common.v1.TransactionCore core = 2;
-  string ip_address = 3; // [PII] only on this topic; retained 30 days; encrypted at rest
+  string ip_address = 3 [debug_redact = true]; // [PII] only on this topic; retained 30 days; encrypted at rest
 }
 
 // Topic fraud.transactions.enriched. Key: card_number_hash.

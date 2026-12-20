@@ -1,6 +1,6 @@
 # How risk-scoring turns engine signals into a decision [PDF pp.12, 13, 25].
 # Every number here is a starting value. A change needs the risk-director (event threshold_profile_changed, audited).
-version: "2026-12-20.2"
+version: "2026-12-20.3"
 
 engines: # enabled: false means not deployed. It is left out of the score and is no reason for a fallback.
   rules: {enabled: true}
@@ -24,8 +24,13 @@ bayesian:
     # A score of 0 is the prior: rules that stay silent are no proof of innocence.
     rules: [[0, 0.01], [150, 0.02], [250, 0.036], [450, 0.9], [600, 0.95], [1000, 0.97]]
     # graph-study.md: all 50 transactions above 600 were fraud. 50 invented cases do not prove certainty, so it stops at 0.95.
-    # Alone, one step from fraud (800) leads to a step-up. A decline needs a second engine that agrees.
+    # A decline needs a second engine that agrees. The step-up is guaranteed by "minimum" below, not by this table: a model
+    # that is very sure (score 1 to 10) brings even 800 down to a total of 29 to 232.
     graph: [[0, 0.01], [400, 0.05], [600, 0.3], [800, 0.9], [1000, 0.95]]
+
+# From this graph score on, the customer is asked at least for a step-up, whatever the other engines say. 800 is one step from
+# a confirmed fraudster. The model cannot know this, so its certainty is no counter-argument.
+minimum: {graph_step_up_from: 800}
 
 # The profile with the most matching keys wins. All limits are scores [PDF p.12].
 profiles:

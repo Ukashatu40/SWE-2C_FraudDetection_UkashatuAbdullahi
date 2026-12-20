@@ -5,6 +5,7 @@
 # Needs: pip install grpcio-tools protobuf pyyaml googleapis-common-protos jsonschema openapi-spec-validator
 #        npm ci --prefix samples/event-model          (Mermaid check)
 #        brew install bufbuild/buf/buf                (schema lint)
+#        Docker                                       (Istio and Vault checks)
 # A missing optional tool is reported as SKIPPED. With CI=true it is a failure.
 #
 # The schemas are compiled first because most checks read the descriptor. The remaining checks only
@@ -45,15 +46,31 @@ mermaid() {
   node samples/event-model/check_mermaid.mjs diagrams docs
 }
 
+docker_runs() {
+  docker info >/dev/null 2>&1
+}
+
+# analyze finds references that lead nowhere, validate finds wrong fields. Each has found something that the other did not.
+istio_files() {
+  docker_runs || { skip "Docker does not run"; return; }
+  local tool=(docker run --rm -v "$PWD/configs:/c:ro" istio/istioctl:1.32.2)
+  "${tool[@]}" analyze --use-kube=false /c/istio /c/kubernetes && "${tool[@]}" validate -f /c/istio && echo "istioctl: no findings"
+}
+
+vault_policies() {
+  docker_runs || { skip "Docker does not run"; return; }
+  python samples/security/vault_test.py
+}
+
 # Regenerate into a copy and compare, so a check never changes the working tree.
 generated_docs() {
   local copy="$WORK/copy" rc=0 dir gen
   mkdir -p "$copy"
   tar --exclude=node_modules --exclude=target --exclude=samples/platform/data/out -cf - configs docs diagrams api-specs samples | tar -xf - -C "$copy" || return 1
-  for gen in samples/event-model/generate_*.py samples/audit/generate_*.py samples/rules/generate_*.py samples/ml/generate_*.py samples/graph/generate_*.py samples/api-contracts/build_openapi.py; do
+  for gen in samples/event-model/generate_*.py samples/audit/generate_*.py samples/rules/generate_*.py samples/ml/generate_*.py samples/graph/generate_*.py samples/security/generate_*.py samples/api-contracts/build_openapi.py; do
     (cd "$copy" && python "$gen") || { echo "generator failed: $gen"; rc=1; }
   done
-  for dir in docs diagrams api-specs; do
+  for dir in configs docs diagrams api-specs; do
     diff -rq -x .DS_Store "$dir" "$copy/$dir" || rc=1
   done
   [ $rc -eq 0 ] && echo "generated files match their sources"
@@ -82,6 +99,9 @@ start "Cosmos case demo" python samples/cases/cosmos_demo.py
 start "rule catalogue" python samples/rules/check_rules.py "$DESC"
 start "ML and fallbacks" python samples/ml/check_ml.py
 start "graph design" python samples/graph/check_graph.py
+start "security design" python samples/security/check_security.py
+start "Istio files" istio_files
+start "Vault policies" vault_policies
 start "gRPC contracts" python samples/api-contracts/check_grpc_contracts.py "$DESC" $POLICIES $ROUTES
 start "OpenAPI" python -W ignore samples/api-contracts/check_openapi.py "$DESC" api-specs/openapi/fraud-api.v1.yaml $ROUTES $POLICIES
 start "event round trip" python samples/event-contracts/event_roundtrip.py

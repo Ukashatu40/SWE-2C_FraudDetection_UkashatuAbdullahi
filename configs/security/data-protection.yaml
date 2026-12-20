@@ -1,0 +1,159 @@
+# Keys, data classes, retention and jurisdictions (Day 10) [PDF p.13, 26, 35, 40].
+# Documents: samples/security/generate_security.py. Checks: samples/security/check_security.py.
+# Every legal statement has a source and the date it was read. This is a design by engineers, not legal advice:
+# entries with review: true need a decision of counsel before production.
+version: 1
+
+sources:
+  pci: { name: "PCI DSS v4.0.1, June 2024", url: "https://www.pcisecuritystandards.org/document_library/", read: 2026-12-20 }
+  pci-1573: { name: "PCI SSC FAQ 1573, keyed hashes", url: "https://pcisecuritystandards.org/faqs/1573", read: 2026-12-20 }
+  pci-1308: { name: "PCI SSC FAQ 1308, hash and truncation together", url: "https://www.pcisecuritystandards.org/faqs/1308/", read: 2026-12-20 }
+  pci-1374: { name: "PCI SSC FAQ 1374, PAR is not account data", url: "https://www.pcisecuritystandards.org/faqs/1374/", read: 2026-12-20 }
+  rbi-fraud: { name: "RBI (Commercial Banks - Fraud Risk Management) Directions, 2026, 31 July 2026", url: "https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=13641", read: 2026-12-20 }
+  rbi-auth: { name: "RBI (Authentication mechanisms for digital payment transactions) Directions, 2025, 25 September 2025", url: "https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=12898&Mode=0", read: 2026-12-20 }
+  rbi-card: { name: "RBI (Digital Payments - Card-based transaction) Directions, 2026, 27 November 2026", url: "https://rbi.org.in/SCRIPts/BS_ViewMasDirections.aspx?id=13760", read: 2026-12-20 }
+  rbi-storage: { name: "RBI FAQ on Storage of Payment System Data (circular of 6 April 2018)", url: "https://www.rbi.org.in/Scripts/FAQDisplay.aspx?Id=130", read: 2026-12-20 }
+  fiu: { name: "FIU-IND FAQ on the PMLA and the Maintenance of Records Rules 2005", url: "https://fiuindia.gov.in/files/FAQs/FAQs.html", read: 2026-12-20 }
+  gdpr-17: { name: "GDPR Article 17(3)(b)", url: "https://eur-lex.europa.eu/eli/reg/2016/679/oj", read: 2026-12-20 }
+  edpb-li: { name: "EDPB Guidelines 1/2024 on legitimate interest, version 2, November 2026, sections 4.3 and 4.7", url: "https://www.edpb.europa.eu/system/files/2026-11/edpb_guidelines_202401_legitimateinterest_v2_en.pdf", read: 2026-12-20 }
+  dpdp: { name: "PIB on the Digital Personal Data Protection Rules, 14 November 2025", url: "https://pib.gov.in/PressReleasePage.aspx?PRID=2190655", read: 2026-12-20 }
+
+# in_memory: the service holds the key itself, because it is used for every payment (ADR-018).
+# in_vault: the key never leaves Vault; the service sends data or a data key to Vault.
+keys:
+  - id: card-identity
+    algorithm: HMAC-SHA-256, 256 bit
+    protects: "card_number_hash: the card number, token or PAR of every payment"
+    readers: [transaction-ingestion]
+    vault: { engine: kv, path: "identity/card", held: in_memory }
+    period_days: 730
+    rotation: "Both versions for 400 days. A card seen in that time gets a link from its new hash to its first one, so limits, graph and history go on (ADR-018)"
+    if_leaked: "Card numbers can be recovered by trying, because the first 8 and last 4 digits are stored next to the hash. Rotate at once, replace the old hashes in all stores, report as a card data breach"
+  - id: person-identity
+    algorithm: HMAC-SHA-256, 256 bit, one derived key per kind of value
+    protects: "IP address, UPI address, device id, postal address, phone and email, where services compare them"
+    readers: [transaction-ingestion, customer-profile]
+    vault: { engine: kv, path: "identity/person", held: in_memory }
+    period_days: 730
+    rotation: "From the change on, devices and addresses get new hashes and start a new history. Old links age out after 180 days. Accepted: the alternative is a lookup for every value of every payment"
+    if_leaked: "An IP address or phone number can be recovered by trying. Rotate, replace, report as a personal data breach"
+  - id: contact-data
+    algorithm: AES-256-GCM
+    protects: "Name, phone, email and address columns of customer-profile"
+    readers: [customer-profile]
+    vault: { engine: transit, path: "contact-data", held: in_vault }
+    period_days: 365
+    rotation: "New version for new data, rewrap of old rows in the background. No plain text is read"
+    if_leaked: "Not exportable. With access to Vault as customer-profile: revoke the identity, rotate, rewrap"
+  - id: audit-tokens
+    algorithm: HMAC-SHA-256 and AES-256-GCM
+    protects: "Tokens in the audit trail and the vault that maps them back (ADR-009)"
+    readers: [audit-compliance]
+    vault: { engine: transit, path: "audit-tokens", held: in_vault }
+    period_days: 365
+    rotation: "One key per year (epoch). Destroyed one year after the last entry that uses it has expired"
+    if_leaked: "Rotate. Old tokens stay valid"
+  - id: audit-signing
+    algorithm: ECDSA P-256
+    protects: "Root of every audit segment (ADR-009)"
+    readers: [audit-compliance]
+    vault: { engine: transit, path: "audit-signing", held: in_vault }
+    period_days: 365
+    rotation: "New key, old public keys are kept as long as the segments"
+    if_leaked: "Not exportable. The daily root in the second account shows what was signed before"
+  - id: service-certificates
+    algorithm: ECDSA P-256, 24 hours
+    protects: "Kafka connections and the signature of audit events"
+    readers: [transaction-ingestion, risk-scoring, rule-engine, anomaly-detection, graph-analysis, feature-store, customer-profile, reference-data, case-management, notification, analytics, audit-compliance]
+    vault: { engine: pki, path: "kafka", held: in_memory }
+    period_days: 1
+    rotation: "Automatic, every 12 hours"
+    if_leaked: "Valid for at most 24 hours; the identity is blocked in the Kafka permissions"
+  - id: mesh-ca
+    algorithm: ECDSA P-256
+    protects: "mTLS between all services. Pod certificates live 24 hours"
+    readers: [istiod]
+    vault: { engine: pki, path: "mesh", held: in_memory }
+    period_days: 365
+    rotation: "Intermediate certificate from Vault every year, root offline for 10 years. Both roots are trusted during a change"
+    if_leaked: "New intermediate, restart of all pods in waves"
+  - id: volumes
+    algorithm: AES-256
+    protects: "Disks, snapshots, backups, object storage, etcd"
+    readers: [cloud-kms]
+    vault: { engine: none, path: "", held: kms }
+    period_days: 365
+    rotation: "Automatic in the KMS. Old versions decrypt old data"
+    if_leaked: "Not exportable"
+
+# How the platform handles each kind of data. Fields get their class from the tags in the protobuf files.
+classes:
+  PAN: { tag: "[PCI]", rule: "In memory of api-gateway and transaction-ingestion for one request. Never stored, logged, sent to Kafka or returned" }
+  SAD: { tag: none, rule: "CVV, PIN block and track data have no field in any contract, so no service can receive them" }
+  TRUNCATED: { tag: "[PCI] last four", rule: "First 8 and last 4 digits. Shown to analysts; stored next to the keyed hash, which is why the key decides about the safety of both" }
+  PII: { tag: "[PII]", rule: "Encrypted in customer-profile. Elsewhere only in memory, except for the IP address on fraud.transactions.raw (30 days, nobody subscribed)" }
+  PSEUDONYM: { tag: "[PSEUDONYM]", rule: "Keyed hash. Still personal data under the GDPR and the DPDP Act" }
+  NONE: { tag: none, rule: "Amount, channel, merchant category, time" }
+
+retention: # basis: LAW (with source), PDF, ASSUMED
+  - { store: "fraud.transactions.raw", owner: transaction-ingestion, data: "payment with IP address", period: "30 days", end: "Kafka deletes the segment", basis: "PDF p.30" }
+  - { store: "PostgreSQL of transaction-ingestion", owner: transaction-ingestion, data: "payment, decision, hashes", period: "13 months", end: "a nightly job deletes in small batches", basis: "ASSUMED: disputes and yearly comparison" }
+  - { store: "Card links after a key change", owner: transaction-ingestion, data: "two hashes", period: "until the card was not seen for 24 months", end: "row is deleted", basis: "ASSUMED" }
+  - { store: "PostgreSQL of risk-scoring", owner: risk-scoring, data: "decision with reasons", period: "13 months", end: "partition of the month is dropped; the audit trail has it for 7 years", basis: "ASSUMED" }
+  - { store: "Redis of feature-store", owner: feature-store, data: "counters per hash", period: "longest window of the rules, at most 90 days", end: "key expires", basis: "ASSUMED" }
+  - { store: "Neo4j", owner: graph-analysis, data: "links between hashes", period: "180 days after the last event", end: "job GM-01 moves the link to the archive", basis: "PDF p.34" }
+  - { store: "Graph archive", owner: graph-analysis, data: "links between hashes", period: "5 years after the last event", end: "object is deleted", basis: "ASSUMED, same as the legal minimum for transactions" }
+  - { store: "PostgreSQL of customer-profile", owner: customer-profile, data: "contact data, encrypted", period: "while the person is a customer, then 90 days", end: "row is deleted", basis: "ASSUMED" }
+  - { store: "PostgreSQL of case-management", owner: case-management, data: "case, notes, evidence", period: "7 years after the case is closed", end: "row is deleted", basis: "PDF p.4" }
+  - { store: "PostgreSQL of notification", owner: notification, data: "which notice was sent, no contact data", period: "13 months", end: "partition of the month is dropped", basis: "ASSUMED" }
+  - { store: "TimescaleDB of analytics", owner: analytics, data: "sums without hashes", period: "25 months", end: "chunk is dropped", basis: "ASSUMED" }
+  - { store: "Training data", owner: anomaly-detection, data: "features per payment, hashes", period: "24 months", end: "data set version is deleted", basis: "ASSUMED" }
+  - { store: "Audit trail", owner: audit-compliance, data: "decisions, changes, access; tokens", period: "7 years", end: "tokens can no longer be resolved; entries stay (ADR-009)", basis: "PDF p.26. Verified minimum: 5 years for transactions (fiu), 12 months for access logs (pci 10.5.1)" }
+  - { store: "Application and access logs", owner: platform, data: "masked", period: "12 months, 3 months online", end: "index is deleted", basis: "LAW pci 10.5.1" }
+
+# One cell per jurisdiction: own cluster, own databases, own keys, own trust domain. A payment is handled in the cell
+# of its market, and transaction-ingestion refuses a payment of another cell. region names are examples of one cloud provider.
+jurisdictions:
+  IN:
+    name: India
+    markets: [IN]
+    home: ap-south-1 (Mumbai)
+    second_site: ap-south-2 (Hyderabad)
+    data_leaves: "Never. Payment data may be processed abroad only if it is deleted there within 24 hours or one business day, and it is stored only in India [rbi-storage]. A copy of the domestic part of a cross-border payment may be kept abroad"
+    retention_years: 7
+    erasure: "Refused while the record must be kept, then automatic. Contact data without a duty is deleted at once"
+    lawful_basis: "Duties under RBI directions and PMLA; DPDP Act for the rest (Rules of 14 November 2025, in phases over 18 months)"
+    step_up: "Two factors for every domestic digital payment, one of them dynamic, unless exempt [rbi-auth]"
+    reports: "Fraud return (FMR) for every case classified as fraud, any amount, within 14 days [rbi-fraud 49]. Disputed and attempted payment fraud to CPFIR [rbi-fraud 48]. STR to FIU-IND within 7 working days after the suspicion is confirmed [fiu]"
+    review: true
+  EU:
+    name: "European Union"
+    markets: [AT, BE, DE, ES, FR, IE, IT, NL, PT]
+    home: eu-central-1 (Frankfurt)
+    second_site: eu-west-1 (Ireland)
+    data_leaves: "Only with a transfer instrument of GDPR chapter V"
+    retention_years: 5
+    erasure: "Granted unless a law of the Union or a member state, or a legal claim, needs the record [gdpr-17]. A law of India is not such a reason"
+    lawful_basis: "Legitimate interest with a written balancing test. It must name the kind of fraud; 'combating fraud' is not enough [edpb-li, 103 and 105]. Article 22 applies to automatic declines"
+    step_up: "Strong customer authentication under PSD2 (not checked in detail)"
+    reports: "To the national authority (not checked in detail)"
+    review: true
+  SG:
+    name: "Singapore and Southeast Asia"
+    markets: [SG, MY, TH, ID, PH, VN]
+    home: ap-southeast-1 (Singapore)
+    second_site: "another zone of the region until the local rules are checked"
+    data_leaves: "Not checked"
+    retention_years: 7
+    erasure: "Not checked; handled like IN"
+    lawful_basis: "Not checked"
+    step_up: "Policy of the issuer"
+    reports: "Not checked"
+    review: true
+
+conflicts: # where the three frameworks of the brief disagree, and what the platform does
+  - { topic: "Erasure against 7 years", answer: "The cell decides, not one rule for all. IN: the record stays and the contact data goes. EU: the record goes too, unless a law of the Union or a member state or a claim needs it" }
+  - { topic: "European card pays an Indian merchant", answer: "Each side keeps its own record: the Indian acquirer side in IN, the European issuer side in EU. The EU record is erased without touching the Indian one. Counsel has to confirm who is the controller of which side" }
+  - { topic: "Evidence against minimisation", answer: "The trail holds tokens. After expiry the entry stays provable and the person cannot be found any more" }
+  - { topic: "PCI DSS wants logs, GDPR wants few", answer: "Logs hold ids and masked values. 12 months" }
+  - { topic: "DR in Singapore against storage in India", answer: "The second site for India is in India (ADR-019). Singapore runs its own market" }

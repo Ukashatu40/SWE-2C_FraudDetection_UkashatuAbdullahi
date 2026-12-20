@@ -26,14 +26,14 @@ service TransactionIngestionService {
 
 // Raw VPAs as sent by the client; they are hashed on receipt and never stored in clear.
 message UpiPayload {
-  string payer_vpa = 1; // [PII]
-  string payee_vpa = 2; // [PII]
+  string payer_vpa = 1 [debug_redact = true]; // [PII]
+  string payee_vpa = 2 [debug_redact = true]; // [PII]
   bool is_collect_request = 3;
 }
 
 message PostalAddress {
-  string line1 = 1; // [PII]
-  string line2 = 2; // [PII]
+  string line1 = 1 [debug_redact = true]; // [PII]
+  string line2 = 2 [debug_redact = true]; // [PII]
   string city = 3;
   string state = 4;
   string country = 5; // ISO 3166-1 alpha-2
@@ -42,11 +42,11 @@ message PostalAddress {
 
 message SubmitTransactionRequest {
   string channel_reference = 1; // required; unique per client; idempotency key
-  // Exactly one of the two. Network token preferred; PAN only from clients assessed for PCI DSS.
-  // The PAN is hashed and discarded in memory; never stored or logged. Final rule on Day 10.
+  // Exactly one of the two. The token is the normal case. A PAN needs the scope cards:pan and a client certificate
+  // (docs/adr/ADR-018). Both are hashed and dropped in memory, and are never stored, logged or returned.
   oneof card {
-    string network_token = 2; // [PCI]
-    string pan = 3; // [PCI]
+    string network_token = 2 [debug_redact = true]; // [PCI]
+    string pan = 3 [debug_redact = true]; // [PCI]
   }
   fraud.common.v1.Money amount = 4; // required
   fraud.common.v1.Channel channel = 5; // required
@@ -56,9 +56,12 @@ message SubmitTransactionRequest {
   string market = 9; // ISO 3166-1 alpha-2; required
   bool is_card_on_file = 10;
   string device_fingerprint_id = 11; // opaque id from the fingerprint provider
-  string ip_address = 12; // [PII] of the end user's device
+  string ip_address = 12 [debug_redact = true]; // [PII] of the end user's device
   optional UpiPayload upi = 13;
   optional PostalAddress shipping_address = 14; // [PII] online orders with delivery; hashed and discarded like the IP address
+  // EMVCo payment account reference: the same for a card and all of its tokens. Send it whenever the network returns it.
+  // Without it, every merchant token of one card looks like a different card.
+  string payment_account_reference = 15; // [PSEUDONYM]
 }
 
 message SubmitTransactionResponse {

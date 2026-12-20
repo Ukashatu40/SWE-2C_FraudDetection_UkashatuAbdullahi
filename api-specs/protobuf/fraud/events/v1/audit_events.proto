@@ -40,6 +40,10 @@ message AuditEvent {
   string jurisdiction = 12; // drives retention and pseudonymisation
   repeated string subject_refs = 13; // [PSEUDONYM] data subjects, for erasure by pseudonymisation
   bytes payload_digest = 14; // SHA-256 over the canonical form of fields 2 to 13, set by the producer
+  // ECDSA P-256 over payload_digest and header.producer, made with the key of the producer's client certificate.
+  // audit-compliance refuses an event whose certificate does not carry the name in header.producer.
+  bytes producer_signature = 15;
+  string producer_certificate = 16; // SHA-256 fingerprint
 }
 
 // Stored form, returned by the regulatory query API. Not published to Kafka.

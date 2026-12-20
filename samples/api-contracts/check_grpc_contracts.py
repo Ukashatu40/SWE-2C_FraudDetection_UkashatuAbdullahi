@@ -98,9 +98,9 @@ d = lambda n: entries[f"{PKG}.{n}"]["deadline_ms"]
 cs = d("RiskScoringService/ComputeScore")
 engines = {"rule-engine": d("RuleEngineService/Evaluate"), "anomaly-detection": d("AnomalyDetectionService/Score"),
            "graph-analysis": d("GraphAnalysisService/AnalyseRelationships")}
-x_worst = b["intake_p99_ms"] + b["enrichment_deadline_ms"] + cs
+x_worst = b["intake_p99_ms"] + b["enrichment_deadline_ms"] + cs + b["record_p99_ms"]
 need_cs = b["riskscoring_pre_ms"] + b["hop_ms"] + max(engines.values()) + b["aggregation_ms"] + b["persist_deadline_ms"]
-print(f"decision path worst case X = {b['intake_p99_ms']} + {b['enrichment_deadline_ms']} + {cs} = {x_worst} ms (ceiling {b['x_ceiling_ms']})")
+print(f"decision path worst case X = {b['intake_p99_ms']} + {b['enrichment_deadline_ms']} + {cs} + {b['record_p99_ms']} = {x_worst} ms (ceiling {b['x_ceiling_ms']})")
 print(f"ComputeScore needs at least {need_cs} ms (deadline {cs})")
 if x_worst > b["x_ceiling_ms"]:
     errors.append(f"decision path worst case {x_worst} ms exceeds ceiling {b['x_ceiling_ms']} ms")

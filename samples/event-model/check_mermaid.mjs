@@ -18,6 +18,7 @@ for (const k of [
   "Node",
   "DOMParser",
   "MutationObserver",
+  "Option", // Mermaid tests the colour of a box with it
 ]) {
   try {
     globalThis[k] = dom.window[k];

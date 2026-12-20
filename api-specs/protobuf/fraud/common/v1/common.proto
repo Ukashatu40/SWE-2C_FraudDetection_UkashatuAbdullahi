@@ -80,7 +80,7 @@ message AddressRef {
 message TransactionCore {
   string transaction_id = 1; // assigned by transaction-ingestion (UUID)
   string channel_reference = 2; // the channel's own id; idempotency input
-  string card_number_hash = 3; // [PSEUDONYM] HMAC-SHA-256 of PAN or token; Kafka key
+  string card_number_hash = 3; // [PSEUDONYM] stable keyed hash of the card (ADR-018); Kafka key
   string card_bin = 4; // first 6 to 8 digits
   Money amount = 5;
   Channel channel = 6;

@@ -81,6 +81,8 @@ def problems(c):
     need(int(str(c["settings"]["graph-analysis"]["read-timeout"]).removesuffix("ms")) < rpc["deadline_ms"], "the database must give up before the caller does")
     need('"graph_update_lag"' in c["metrics"], "the age of the graph is not measured (consistency register CR-01)")
     need(c["scoring"]["engines"]["graph"]["enabled"], "the scoring policy does not use the graph")
+    _, one_step, two_steps = (1000 * h for h in c["policy"]["score"]["hops"])
+    need(two_steps < c["scoring"]["minimum"]["graph_step_up_from"] <= one_step, "one step from a fraudster must demand a step-up, two steps must not (ADR-015, point 7)")
     return e
 
 
@@ -105,6 +107,7 @@ broken = {
     "a consumer that is not designed": lambda c: c["consumers"].add(("fraud.decisions", "graph-analysis.x")),
     "a read timeout above the deadline": lambda c: c["settings"]["graph-analysis"].update({"read-timeout": "50ms"}),
     "a graph that nobody uses": lambda c: c["scoring"]["engines"]["graph"].update(enabled=False),
+    "a fraudster's device without a step-up": lambda c: c["policy"]["score"].update(hops=[0.95, 0.75, 0.6]),
 }
 base = copy.deepcopy(config)
 base["scoring"]["engines"]["graph"]["enabled"] = True

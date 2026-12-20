@@ -32,11 +32,10 @@ def run(f):
         z = np.sqrt(f) * zc + np.sqrt(1 - f) * rng.standard_normal(N)
         return p50 * np.exp(sigma * z)
 
-    ingest = stage(2, 6)
+    ingest = stage(1, 2) + np.minimum(stage(3, 8), 20)  # check and hash, then store the arrival (since Day 10 before enrichment)
     profile, geo = stage(3, 8), stage(1, 2)
     device = np.minimum(stage(5, 15), 15)      # 15 ms timeout, then fallback
-    persist1 = np.minimum(stage(3, 8), 20)     # 20 ms deadline
-    enrich = np.maximum.reduce([profile, geo, device, persist1])
+    enrich = np.maximum.reduce([profile, geo, device])
     hop, pre = stage(1, 3), stage(1, 2)
     rule = np.minimum(stage(6, 20), 30)
     anom = np.minimum(stage(6, 18), 25)
@@ -47,7 +46,8 @@ def run(f):
     fan = np.maximum.reduce([rule, anom, graph])
     agg = stage(1, 5)
     persist2 = np.minimum(stage(3, 8), 20)
-    x = ingest + enrich + hop + pre + fan + agg + persist2
+    record = np.minimum(stage(3, 8), 20)  # ingestion stores the decision and the enriched event
+    x = ingest + enrich + hop + pre + fan + agg + persist2 + record
     y = x + stage(3, 10) + stage(2, 5)
     degraded = (rule >= 30) | (anom >= 25) | (graph >= 35)
     q = lambda a: np.percentile(a, [50, 95, 99])
