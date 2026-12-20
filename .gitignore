@@ -3,3 +3,5 @@ __pycache__/
 .DS_Store
 463549C_Real_Time_Fraud_Detection_Microservices_Architecture.pdf
 node_modules/
+target/
+samples/platform/data/out/
