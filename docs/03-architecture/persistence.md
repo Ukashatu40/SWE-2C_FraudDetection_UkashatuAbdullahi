@@ -7,7 +7,7 @@ Sources: p.5-6, p.29, p.33-34. Labels: [PDF], [ENH], ASSUMED.
 1. Database per service: a separate logical database and separate credentials for each service. Physical clusters may be shared within a tier to limit cost (CFO lens). Tier 1 services (ingestion, risk-scoring) get dedicated clusters so a noisy neighbour cannot hit the decision path.
 2. No service reads another service's store. Data crosses through APIs or events [PDF p.5].
 3. Every service that writes state and publishes events uses a transactional outbox.
-4. The card number never appears in clear outside the tokenisation boundary. The partition key card_number_hash is an HMAC-SHA-256 of the PAN or token with a key held in Vault or a KMS. A plain unsalted hash is not enough, because the PAN space is small and guessable. Exact PCI DSS requirement mapping is Day 10.
+4. The card number never appears in clear outside the tokenisation boundary. The partition key card_number_hash is an HMAC-SHA-256 of the PAN or token with a key held in Vault or a KMS. A plain unsalted hash is not enough, because the PAN space is small and guessable. Decision: [ADR-018](../adr/ADR-018-card-data-boundary.md); requirements: [PCI DSS mapping](../10-security/pci-dss-mapping.md).
 5. The graph stores hashed identifiers only (the brief's property names end in \_hash, p.33).
 
 ## 2. Stores
@@ -47,4 +47,4 @@ Sources: p.5-6, p.29, p.33-34. Labels: [PDF], [ENH], ASSUMED.
 
 - Closed on Day 8: Redis key schema, memory and eviction policy are in the [feature store design](../07-ml/feature-store.md).
 - Closed on Day 9: Neo4j edition, replica and alternatives are in [ADR-016](../adr/ADR-016-graph-database.md).
-- Retention per store (Days 10 and 13).
+- Closed on Day 10: retention per store is in [compliance.md](../10-security/compliance.md).

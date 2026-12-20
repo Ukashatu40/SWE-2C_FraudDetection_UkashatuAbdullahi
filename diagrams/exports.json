@@ -8,7 +8,7 @@
   "c4/c4-l3-graph-analysis": "685c8241ca6b7c1e0e7c725b5ab5069953428cd7ffa2bf0bea03e5c66474365b",
   "c4/c4-l3-risk-scoring": "34c3f86093b0bca4db72099ab3b0d35230f29e044113a204b003f729717b65b4",
   "c4/c4-l3-rule-engine": "5c5e99ffc8ae1c7be05c5cb556a31a89d829d474b34da49110e9ba00074d1cf7",
-  "c4/c4-l3-transaction-ingestion": "583c091651b60ec545941ff2838c30e1f6d6020b926a3df12ebb33baaf7b8814",
+  "c4/c4-l3-transaction-ingestion": "99e76253e8c0bd5c629f54717cbe0e40d346306c6a2e7a6f7a2448d55be1a763",
   "cqrs/RM-CASE-BACKLOG": "450ce904146e91026c20620919076182c635bce4bce7aeab233cbd5cf532c569",
   "cqrs/RM-CASE-TIMELINE": "5581eba0c4632b89660e955406c67a9cc0c5d2bb0641f65bec3d37a5451cdddb",
   "cqrs/RM-FRAUD-STATS": "19d15a4568c88417b9c04a9af8c43a504bab515e6f1720204bb2c1a18ccc7a1f",
@@ -39,11 +39,13 @@
   "graph/templates-2": "939a3f90f23fa74a50eb9da18ff16c81a622c8d1666262abd2f32860d6421938",
   "graph/templates-3": "7fbb396141c3da68a05ddcf88c13041fa7d52009e512f201c17c9ae3da637863",
   "graph/templates-4": "52832a8d71a12384c0e5326a1d62febc859fbcba3dec19cb19aa42fd619908e0",
-  "ml/decision": "eaace90aaad97acecd8c28e0f81aa35772c0150e69c8c2560138f1c9f485d181",
+  "ml/decision": "4e2b8f193d28f2cf24af0433067b8f708341e3c0b85ec2572971f7a14e6c0f35",
   "ml/feature-store": "737e3857a14cb39781f8b6077e84c0194e99c81f1f96b20a92646d742917e653",
   "ml/pipeline": "0d3f8dc96d3c305454bc80a55bc2bb17c14a9fc732d62247d8bb26216481c560",
   "ml/serving": "883c48b7e37cdd098bfb4dd953f4698337bcfd262e106f3c2e2a0d7ffdae1dc9",
   "rules/lifecycle": "91f94478a52230ef604029de373b75e5e063062ae82c149cf21e0100309e16bf",
+  "security/01-zones": "d205758f0f714c7cd05752727052ca6f4f7f17e75677d1bd98678f13f0710eab",
+  "security/02-card-data-flow": "ec84a0934a04d5b3c6796ea21d358ac92ff79f8aa4c78869eefb28f3f5fa7f72",
   "sequence/saga-01-FraudInvestigationSaga-state-machine": "9504f5e8337b675b9635c9b42395c4a2d186aa87b0965dad0cef8542e87e939f",
   "sequence/saga-02-CardBlockingSaga-state-machine": "3d896ec797cbf200d457a3648c6d7c44ef778b721ac010fbbd7e3cf7e3dd4110",
   "sequence/saga-CardBlockingSaga-block_fails": "78e636d197d6592fbb34fbb2759fd0e61f8bf09f025c639892619b8bfe49bedc",
@@ -55,6 +57,6 @@
   "sequence/saga-FraudInvestigationSaga-false_positive_unwind": "fa89f7402e99c5a85a86da70387f90dc2f3e1dc368340c95cc5f41da6c636b41",
   "sequence/saga-FraudInvestigationSaga-freeze_fails": "3eb91cc4bc292993e44b63b819c911013b5cca8159f03d3f871d460a8af16783",
   "sequence/saga-FraudInvestigationSaga-unfreeze_fails": "03752e8ef30acd631ce412dc609b564b371adbcfc1cd04cdbcba782b416239ac",
-  "sequence/saga-TransactionProcessingSaga-graph_timeout": "a23e49a344b9a96e3c13947093b8a4af903a44416b1b41725b7e188206d031d5",
-  "sequence/saga-TransactionProcessingSaga-normal": "0e38b0a537eadefb2a63dac028c4dd94186e5e9d9969d6f8f8ce78c8b899414f"
+  "sequence/saga-TransactionProcessingSaga-graph_timeout": "39fa9ef45e3473cf579db74aa5a1fdffef1df2c5c31bcc06bf150bb921ad4c6b",
+  "sequence/saga-TransactionProcessingSaga-normal": "c7c85ad80a33d1abeec41acca2c352fbb8ae65210a0375dabd6a84b856bc430c"
 }

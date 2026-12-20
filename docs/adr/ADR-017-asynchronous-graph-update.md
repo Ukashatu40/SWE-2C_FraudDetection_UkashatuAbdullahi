@@ -18,8 +18,8 @@ p.12 offers two ways: update the graph during the decision (5 to 15 ms more, alw
 
 | | Synchronous | Asynchronous |
 |---|---|---|
-| Decision path p99 (SIMULATED) | +5 to +10 ms | 0 |
-| Decisions without a graph signal (SIMULATED) | 0.75 to 1.70% | 0.27 to 0.35% |
+| Decision path p99 (SIMULATED) | +5 to +9 ms | 0 |
+| Decisions without a graph signal (SIMULATED) | 0.75 to 1.68% | 0.27 to 0.35% |
 | Fraud whose link is younger than 5 s (SIMULATED) | 0 | 0.0% |
 | One write, 1 million cards (MEASURED) | p50 12 ms, p99 48 ms, on the path | not on the path |
 | Failure of the primary | stops decisions, or loses updates | decisions continue, updates wait |

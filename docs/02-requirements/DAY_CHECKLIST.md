@@ -60,8 +60,8 @@ Part D assigns no day to the Part C designs, fallback matrix, chaos experiments 
 - [x] Gate: Cypher executed on sample data, output saved
 
 ## Day 10 - Day10_Security_Design
-- [ ] D10-01 to D10-05 Istio, communication matrix, encryption, PCI mapping, Vault
-- [ ] Gate: regulatory claims carry source and date (RBI 2026 directions, PCI version)
+- [x] D10-01 to D10-05 Istio, communication matrix, encryption, PCI mapping, Vault
+- [x] Gate: regulatory claims carry source and date (RBI 2026 directions, PCI version)
 
 ## Day 11 - Day11_Gateway_Design
 - [ ] D11-01 to D11-04 gateway config, five rate-limit tiers, circuit breaker, auth flows

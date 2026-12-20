@@ -16,8 +16,8 @@ Source: pp.12, 34. Decision: [ADR-017](../adr/ADR-017-asynchronous-graph-update.
 |---|---|---|
 | Added time per decision, brief | 5 to 15 ms | 0 |
 | One payment written, 1 million cards | p50 12 ms, p99 48 ms (MEASURED). Slower than the brief assumes, and above the deadline of 35 ms for the whole graph call | not on the path |
-| p99 of the decision path (SIMULATED, see below) | 48 to 70 ms | 43 to 60 ms |
-| Decisions that miss a deadline (SIMULATED) | 0.75 to 1.70% | 0.27 to 0.35% |
+| p99 of the decision path (SIMULATED, see below) | 54 to 80 ms | 49 to 71 ms |
+| Decisions that miss a deadline (SIMULATED) | 0.75 to 1.68% | 0.27 to 0.35% |
 | Payments per second (MEASURED) | 81 with one writer, 283 with eight | 1,268 with one writer, 1,940 with four |
 | Primary fails over | every write fails, and the decisions with it | Kafka waits, decisions continue |
 | Age of the graph | 0 | 1 to 5 s [PDF], alert above 5 s |

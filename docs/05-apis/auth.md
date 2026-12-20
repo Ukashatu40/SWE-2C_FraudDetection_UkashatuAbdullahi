@@ -9,7 +9,7 @@ Sources: p.14 (gateway authentication), pp.31-32 (roles in the rule lifecycle), 
 | Machine client | Acquirers, issuer core systems                                     | OAuth 2.0 client credentials, JWT access token (RS256) [PDF p.14]       |
 | Person         | Fraud analyst, rule analyst, manager, director, compliance auditor | OpenID Connect, authorisation code with PKCE, JWT (RS256)               |
 | Legacy client  | Acquirer not yet migrated                                          | API key plus IP allowlist [PDF p.14], submit-transaction only (ASSUMED) |
-| Service        | Internal services                                                  | mTLS service identity and mesh policies (docs/10-security, Day 10)      |
+| Service        | Internal services                                                  | mTLS service identity and mesh policies ([design](../10-security/service-mesh.md)) |
 
 ## 2. Token rules
 
@@ -18,14 +18,17 @@ Sources: p.14 (gateway authentication), pp.31-32 (roles in the rule lifecycle), 
 - Required claims: iss, aud (the API gateway audience), sub, exp, iat, scope, and either client_id (machines) or roles (people).
 - `markets` claim: ISO country codes the principal may access, used for market-level isolation (RBI and GDPR jurisdictions).
 - Lifetimes (ASSUMED): machine access tokens 15 minutes; people 10 minutes with refresh through the identity provider session. Clock skew 60 seconds.
-- The gateway forwards the JWT. The mesh validates it again at each service (zero trust, Day 10).
-- Client authentication at the token endpoint: private_key_jwt or mTLS-bound tokens. Choice on Day 10.
+- The gateway forwards the JWT. The sidecar of the called service checks it again, removes it, and passes client, subject, scopes and markets as headers ([design](../10-security/service-mesh.md)).
+- Client authentication at the token endpoint: `private_key_jwt`. The identity provider stores only a public key, so there is no shared secret to steal. Clients with the scope cards:pan also use mutual TLS, and their token is bound to the certificate (RFC 8705), so a stolen token alone cannot send card numbers.
+- Revocation: tokens are short, so a normal change waits 15 minutes. In an emergency the client id is refused by a policy in the mesh, or the signing key is removed from the JWKS, which ends all tokens.
+- The identity provider fills `markets`: for machines from the registration of the client, for people from their group. Nobody can ask for a market in the token request.
 
 ## 3. Scopes
 
 | Scope               | Grants                                                             | Route                                                                                     |
 | ------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
 | transactions:submit | Submit a transaction                                               | POST /api/v1/transactions                                                                 |
+| cards:pan           | Send a card number instead of a network token ([ADR-018](../adr/ADR-018-card-data-boundary.md)) | POST /api/v1/transactions |
 | risk:read           | Read the risk score and action                                     | GET /api/v1/transactions/{id}/risk-score; also the riskScore field in the submit response |
 | risk:explain        | Read the full explanation                                          | includeExplanation=true on the same route                                                 |
 | cases:read          | List cases                                                         | GET /api/v1/cases                                                                         |
@@ -35,7 +38,7 @@ Sources: p.14 (gateway authentication), pp.31-32 (roles in the rule lifecycle), 
 | rules:review        | Reserved: move a rule from review to approved-for-director (Day 7) | none yet                                                                                  |
 | rules:approve       | Reserved: approve for activation (Day 7)                           | none yet                                                                                  |
 | dashboard:read      | Dashboard metrics                                                  | GET /api/v1/dashboard/metrics                                                             |
-| audit:read          | Reserved: regulatory queries (Day 6)                               | none yet                                                                                  |
+| audit:read          | Questions of a regulator or assessor                               | GET /audit/v1/*                                                                               |
 
 ## 4. Roles to scopes
 
@@ -43,7 +46,7 @@ Rule roles follow the lifecycle in the brief: analyst creates, manager reviews, 
 
 | Role                         | Scopes                                                            |
 | ---------------------------- | ----------------------------------------------------------------- |
-| acquirer-client (machine)    | transactions:submit, risk:read (own transactions)                 |
+| acquirer-client (machine)    | transactions:submit, risk:read (own transactions); cards:pan only by contract |
 | issuer-core-system (machine) | risk:read                                                         |
 | legacy-client (API key)      | transactions:submit                                               |
 | fraud-analyst                | cases:read, cases:decide, risk:read, risk:explain, dashboard:read |
@@ -77,8 +80,6 @@ Written to fraud.audit.events: every authentication failure and authorisation de
 
 ## 8. Open items
 
-- Whether the PAN is accepted on the public API at all (Day 10).
-- Client authentication method (Day 10).
-- Token lifetimes against the chosen identity provider; revocation approach (Day 10, Day 11).
-- How the markets claim is populated from the identity provider (Day 10).
+- Closed on Day 10: card numbers ([ADR-018](../adr/ADR-018-card-data-boundary.md)), client authentication, revocation and the markets claim (section 2).
+- Token lifetimes against the chosen identity provider (Day 11).
 - Audit query scope and dual authorisation (Day 6).

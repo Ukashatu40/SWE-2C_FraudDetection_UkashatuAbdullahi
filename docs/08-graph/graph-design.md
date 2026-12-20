@@ -104,10 +104,10 @@ Betweenness finds accounts through which money passes (GQ-06). It is a query for
 | AnalyseRelationships in the latency budget | p99 25 ms, deadline 35 ms | TARGET |
 | Lookup and templates, 1 million cards | p50 4.0 ms, p99 14.3 ms | MEASURED, laptop |
 | The same over gRPC, small graph | p50 4.4 to 4.9 ms, p99 14.1 to 22.9 ms over 4 runs | MEASURED, laptop |
-| Fraud not approved at the same limits, without and with the graph | 83.1% and 84.5% | SIMULATED |
+| Fraud not approved at the same limits, without and with the graph | 83.1% and 88.4% | SIMULATED |
 | Low and slow fraud declined, without and with the graph | 22 and 37 of 85 cases | SIMULATED |
 
-The total gain is small, because rules and model already stop most of the invented fraud. The graph does not help against everything. A stolen or cloned card that is used at the terminal has no device and no address. Rules and model have to find those.
+Most of the gain is low and slow fraud, since rules and model already stop most of the rest of the invented fraud. From one step to a confirmed fraudster on, the customer is asked at least for a step-up, whatever the model says ([ADR-015](../adr/ADR-015-score-aggregation-and-fallback-limits.md), point 7). The graph does not help against everything. A stolen or cloned card that is used at the terminal has no device and no address. Rules and model have to find those.
 
 ## Metrics
 

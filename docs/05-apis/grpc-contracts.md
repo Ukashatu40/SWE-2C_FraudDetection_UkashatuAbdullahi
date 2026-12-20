@@ -35,7 +35,7 @@ Status codes shared by all internal decision-path RPCs: INVALID_ARGUMENT, UNAVAI
 
 | RPC                                           | Caller                               | Deadline (ms) | Attempts / retried codes                       | Idempotency key       | Extra status codes                      | Fallback if it fails                                                                                            |
 | --------------------------------------------- | ------------------------------------ | ------------: | ---------------------------------------------- | --------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| RiskScoringService.ComputeScore               | transaction-ingestion                |            70 | 2 / UNAVAILABLE                                | transaction_id        | none                                    | Engine failures degrade inside risk-scoring. If risk-scoring fails, ingestion returns UNAVAILABLE (fail closed) |
+| RiskScoringService.ComputeScore               | transaction-ingestion                |            66 | 2 / UNAVAILABLE                                | transaction_id        | none                                    | Engine failures degrade inside risk-scoring. If risk-scoring fails, ingestion returns UNAVAILABLE (fail closed) |
 | RuleEngineService.Evaluate                    | risk-scoring                         |            30 | 2 / UNAVAILABLE                                | transaction_id        | none                                    | Skip rules, conservative thresholds, mark degraded                                                              |
 | AnomalyDetectionService.Score                 | risk-scoring                         |            25 | 2 / UNAVAILABLE                                | transaction_id        | none                                    | Rules-only with stricter approval threshold [PDF p.25]                                                          |
 | GraphAnalysisService.AnalyseRelationships     | risk-scoring                         |            35 | 2 / UNAVAILABLE                                | transaction_id        | none                                    | Proceed without graph, add score margin [PDF p.25]                                                              |
@@ -53,8 +53,8 @@ Status codes shared by all internal decision-path RPCs: INVALID_ARGUMENT, UNAVAI
 
 ## 4. Deadline derivation (enforced by check_grpc_contracts.py)
 
-- Decision path worst case, every deadline hit at once: intake 6 + enrichment deadline 15 + ComputeScore 70 = 91 ms, under the 100 ms ceiling [PDF p.6].
-- ComputeScore needs at least 2 (pre-processing) + 3 (hop) + 35 (slowest engine deadline) + 5 (aggregation) + 20 (persist deadline) = 65 ms. It has 70.
+- Decision path worst case, every deadline hit at once: intake 10 + enrichment deadline 15 + ComputeScore 66 + storing the decision 8 = 99 ms, under the 100 ms ceiling [PDF p.6]. The two writes of ingestion count with their p99.
+- ComputeScore needs at least 2 (pre-processing) + 3 (hop) + 35 (slowest engine deadline) + 5 (aggregation) + 20 (persist deadline) = 65 ms. It has 66.
 - rule-engine: 30 >= 10 (feature call) + 5 (compute) + 3 (hop) = 18. anomaly-detection: 25 >= 10 + 8 + 3 = 21. graph-analysis: 35 >= 15 + 3 = 18.
 - GetProfile (15) equals the enrichment deadline.
 - SubmitTransaction 150 < route timeout 180 <= gateway upstream timeout 180 < end-to-end ceiling 200 [PDF p.15].
@@ -68,7 +68,7 @@ Errors are google.rpc.Status: a gRPC code, a message and details. Services attac
 
 ## 6. Open items
 
-- Whether the PAN is accepted on the public API at all (Day 10). The request carries `oneof card { network_token, pan }`.
+- Closed on Day 10: a card number is accepted only with the scope cards:pan and a client certificate ([ADR-018](../adr/ADR-018-card-data-boundary.md)). The field payment_account_reference was added, because it is the only value that all tokens of a card share.
 - Closed on Day 7: rule-engine and anomaly-detection both set `record_transaction`; the first call records ([ADR-010](../adr/ADR-010-velocity-counters-at-decision-time.md)).
 - UpdateProfile caller: case-management is an assumption (for example marking a compromised device).
 - Reference data admin API and audit query API: designed with the audit and reference services (Day 6, Day 10).

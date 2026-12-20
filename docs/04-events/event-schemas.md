@@ -33,7 +33,7 @@ AuditRecord is the stored form of an audit entry and is not published to Kafka.
 - Field 1 of every event is `header` (EventHeader): event_id (idempotency key), event_type, occurred_at, producer, producer_version, trace_id, correlation_id, causation_id, market.
 - Money is an integer in minor units plus an ISO 4217 currency. No floating point money.
 - No PAN anywhere. card_number_hash is an HMAC (persistence.md rule 4). The raw IP address appears only on TransactionEvent (30-day topic, encrypted at rest). Later events carry ip_hash and geolocation.
-- Pseudonymous identifiers are tagged [PSEUDONYM] in comments. Day 10 turns these tags into the data map.
+- Pseudonymous identifiers are tagged [PSEUDONYM] in comments. They are the source of the [data map](../10-security/compliance.md).
 - Every enum starts with an UNSPECIFIED zero value. `optional` is used where absence differs from zero.
 - Rule results list only triggered and shadow rules; the count of evaluated rules is a separate field, which bounds message size with 500+ rules.
 
@@ -210,4 +210,4 @@ Not tested: registration in a live Schema Registry; any Kafka broker.
 - Closed on Day 8: the top 5 feature contributions are computed in anomaly-detection during the request ([ADR-014](../adr/ADR-014-ensemble-and-explanation.md)).
 - Protobuf subjects that import other files need those files registered first and passed as schema references. CI must register common.proto and envelope.proto before the dependent subjects.
 - EventHeader.market and TransactionCore.market overlap; decide whether to keep both (Day 5).
-- Whether the audit event for a decision embeds the full enriched input or references it (size and GDPR trade-off, Day 6 and Day 10).
+- Closed on Day 10: the audit event of a decision embeds the enriched input. It holds hashes and no contact data. A reference would point to a store that deletes after 13 months, and the decision could not be explained after that.

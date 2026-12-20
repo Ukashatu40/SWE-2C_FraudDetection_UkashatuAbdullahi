@@ -24,7 +24,7 @@ flowchart TB
 
   subgraph DOM["Domain service layer"]
     VAL["TransactionValidator"]
-    NRM["TransactionNormaliser"]
+    NRM["Protection<br/>hashes card, address, device, IP"]
     IDEM["IdempotencyService"]
     ENR["EnrichmentOrchestrator<br/>parallel, 15 ms deadlines"]
     DEC["DecisionCoordinator"]
@@ -62,14 +62,14 @@ flowchart TB
   ACL --> NRM
   VAL --> NRM
   NRM --> IDEM
+  IDEM -->|"1 store the arrival"| TR
   IDEM --> ENR
-  IDEM --> TR
   ENR --> PC
   ENR --> DR
   ENR --> GEO
-  ENR -->|"persist, parallel"| TR
   ENR --> DEC
   DEC --> RC
+  DEC -->|"2 store the decision"| TR
 
   PC --> PROFILE
   DR --> DEVAPI
@@ -85,6 +85,8 @@ flowchart TB
 
 Notes:
 
-- Enrichment calls and the persist step run in parallel and share a 15 ms deadline (latency budget).
-- Fallbacks: default profile, no device signal. The persist step fails closed.
+- The arrival is stored before the enrichment, because the name of the card comes from this database (since Day 10). The lookups then run in parallel with a deadline of 15 ms.
+- The card number ends in Protection ([ADR-018](../../docs/adr/ADR-018-card-data-boundary.md)).
+- Fallbacks: default profile, no device signal. Both writes fail closed.
+- Built: all except the channel adapters, the legacy adapter, the reference data consumer, the device-risk client and the location lookup.
 - The outbox relay publishes only after the local transaction commits.

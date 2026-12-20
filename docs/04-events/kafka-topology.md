@@ -99,7 +99,7 @@ Infinite audit retention on broker disks would need about 158 TB per year at rep
 ## 7. Open items
 
 - Schemas and envelope (Day 4 part 2).
-- Topic ACLs per producer and consumer (Day 10).
+- Closed on Day 10: [permissions](../../configs/kafka/acls.yaml) per service, generated from the topic list.
 - MirrorMaker 2 topic list and offset translation (Day 14).
 - Kafka version, tiered storage support, broker count (Day 14).
 - Client configuration (retry, timeouts) per service (Day 5 with the protos).

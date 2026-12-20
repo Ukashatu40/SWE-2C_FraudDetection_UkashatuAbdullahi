@@ -15,7 +15,7 @@ sequenceDiagram
   Ingestion-->>Gateway: transaction_received
   Ingestion->>Profile: GetProfile deadline 15 ms
   Profile-->>Ingestion: transaction_enriched
-  Ingestion->>Risk: ComputeScore deadline 70 ms
+  Ingestion->>Risk: ComputeScore deadline 66 ms
   par
     Risk->>Rules: Evaluate deadline 30 ms
     Rules-->>Risk: rule_evaluated

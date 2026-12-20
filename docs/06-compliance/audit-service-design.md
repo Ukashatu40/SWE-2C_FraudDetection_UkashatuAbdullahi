@@ -51,7 +51,7 @@ A fraud decision entry carries the complete inputs, all rule results, ML scores,
 - **Anchoring**: The daily root is also written to a second WORM bucket in a separate account (ASSUMED), so one compromised account cannot rewrite both.
 - **Genesis**: Sequence 0, previous_hash of 32 zero bytes, payload is the signed deployment manifest.
 - **Single writer**: One active chain builder per chain holds a lease. The chain head is stored with compare-and-set, so a second writer fails the write instead of forking the chain.
-- **Disaster recovery**: Segments of a chain are replicated only to locations inside the region of its jurisdiction when data localisation applies. OPEN: the Singapore DR site in the brief is outside India, so the IN chain needs an in-country second site; to be checked against the RBI directive.
+- **Disaster recovery**: Segments of a chain are replicated only to locations inside the region of its jurisdiction when data localisation applies. The second site of the IN chain is in India, not in Singapore as in the brief, because payment data may only be stored in India (ADR-019).
 
 Diagrams: diagrams/audit/01-architecture.md and diagrams/audit/02-hash-chain-structure.md.
 
@@ -80,7 +80,7 @@ Diagrams: diagrams/audit/01-architecture.md and diagrams/audit/02-hash-chain-str
 | Risk | Mitigation | What remains |
 |---|---|---|
 | Cloud account or organisation takeover | Separate anchor account, MFA and break-glass procedure, object lock in compliance mode | A takeover of both accounts can still destroy evidence; detection relies on anchors held elsewhere. |
-| A compromised chain builder appends false entries | mTLS between producers and the audit service, producers sign their audit events (Day 10 security design) | A false entry would be chained like a true one; the chain proves order and integrity, not truth. |
+| A compromised chain builder appends false entries | mTLS between producers and the audit service, producers sign their audit events (docs/10-security/encryption.md) | A false entry would be chained like a true one; the chain proves order and integrity, not truth. |
 | Producers omit audit events | Gap detection on sequence numbers per producer and the hourly verification job | An event never sent is not seen until a reconciliation against the source database. |
 | A producer puts a raw identifier into a state field | The intake guard scans for card numbers and email addresses | Other identifiers are not caught by a pattern scan; the rule is enforced in the producers' tests. |
 

@@ -26,7 +26,7 @@ One pod may run them. In the cluster they are CronJobs with the image of the ser
 | Known devices of fraudsters | The node stays without edges, so it is recognised when it comes back |
 | Many small transactions | A delete of millions of edges in one transaction would need too much memory and block updates |
 
-The archive is for investigations. Its files are JSON lines with both ends, type and properties, and can be loaded again. How long it is kept is a question for Day 10, because it holds pseudonymous personal data.
+The archive is for investigations. Its files are JSON lines with both ends, type and properties, and can be loaded again. It holds pseudonymous personal data and is deleted 5 years after the last event ([retention](../10-security/compliance.md)).
 
 ## GM-02 Reconciliation
 
@@ -39,11 +39,11 @@ Kafka delivers every event at least once, and the consumer counts it once. Gaps 
 
 Limit: if a *later* payment has the same card and the same merchant, the older one counts as present, although its count may be missing. The link itself is right, and only links are used in decisions.
 
-The read API of the ledger does not exist yet, because transaction-ingestion is built in Days 10 to 13. The job is built against an interface, and the repair is tested.
+transaction-ingestion has a ledger since Day 10, but no read API for it yet. The job is built against an interface, and the repair is tested.
 
 ## GM-03 Erasure
 
-Delete the Customer node with its registrations and replace its hash in the archive. Cards and accounts stay as pseudonyms for as long as the transaction data must be kept. Day 10 decides the periods.
+Delete the Customer node with its registrations and replace its hash in the archive. Cards and accounts stay as pseudonyms for as long as the transaction data must be kept. The periods are set per jurisdiction in [compliance.md](../10-security/compliance.md).
 
 ## Indexes
 

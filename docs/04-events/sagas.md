@@ -31,7 +31,7 @@ Compensation: No distributed transaction exists: nothing outside the platform ch
 | TP3 | Evaluate rules | sync | EvaluateRules | Evaluate | 30 | rule_evaluated | skip rules, apply conservative thresholds | none: evaluation has no side effects |
 | TP4 | Score with ML | sync | ScoreTransaction | Score | 25 | ml_scored | rules-only scoring with a stricter approval threshold | none: scoring has no side effects |
 | TP5 | Analyse relationships | sync | AnalyseRelationships | AnalyseRelationships | 35 | graph_signals_computed | proceed without graph signals and add a score margin | none: lookup only; graph updates happen later and asynchronously |
-| TP6 | Aggregate and decide | sync | ComputeScore | ComputeScore | 70 | risk_decision_made | UNAVAILABLE to the caller, fail closed | none: the decision record is written once and is idempotent by transaction_id |
+| TP6 | Aggregate and decide | sync | ComputeScore | ComputeScore | 66 | risk_decision_made | UNAVAILABLE to the caller, fail closed | none: the decision record is written once and is idempotent by transaction_id |
 | TP7 | Return the decision | sync | ReturnDecision |  |  | transaction_decision_returned | a lost response is recovered by the client repeating channelReference | none: idempotent replay returns the stored decision |
 | TP8 | Update the graph | async | PO-GRAPH-UPDATE |  |  |  |  | none: idempotent upsert; failures go to the DLQ and the daily reconciliation repairs the graph |
 | TP9 | Update real-time features | async | PO-FEATURES |  |  |  |  | none: idempotent per transaction_id |

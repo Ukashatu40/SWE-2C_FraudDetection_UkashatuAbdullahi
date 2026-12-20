@@ -7,7 +7,7 @@ Source: pp.12-13, 25. Decisions: [ADR-004](../adr/ADR-004-critical-path-orchestr
 1. Ask all engines at the same time, each with its own deadline.
 2. Combine the scores that arrived.
 3. Apply the fallback of each missing engine.
-4. Apply the minimum that a blocking or step-up rule demands.
+4. Apply the minimum that a blocking rule, a step-up rule or a strong graph signal demands.
 5. Compare with the limits of the profile.
 6. Build the explanation.
 
@@ -68,8 +68,8 @@ The text names rules and features, never a person, card or amount. Versions of m
 
 The [decision study](decision-study.md) replays 9 days through the production code (SIMULATED):
 
-- 84.5% of the fraud is not approved, 99% by amount. Of the 99 approved cases, 51 are card testing with tiny amounts, 36 are low and slow fraud and 12 belong to stolen cards.
-- The graph adds little to the total: 1.4 points at the same limits. Its benefit is low and slow fraud, where 37 instead of 22 of 85 cases are declined.
+- 88.4% of the fraud is not approved, 99.5% by amount. Of the 74 approved cases, 51 are card testing with tiny amounts, 11 are low and slow fraud and 12 belong to stolen cards.
+- The graph adds 5.3 points at the same limits. Almost all of it is low and slow fraud: 37 instead of 22 of 85 cases are declined, and 11 instead of 41 are approved. Until Day 10 it added only 1.4 points, because a sure model could outvote it (ADR-015, point 7).
 - 1.05% of genuine payments get a step-up, 0.012% are declined.
 - Losing feature-store costs far more detection than losing any engine.
 
