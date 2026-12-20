@@ -1,6 +1,7 @@
 package com.shieldpay.fraud.ruleengine.application;
 
 import com.shieldpay.fraud.common.v1.EnrichedTransaction;
+import com.shieldpay.fraud.features.FeatureReader;
 import com.shieldpay.fraud.rules.Facts;
 import com.shieldpay.fraud.rules.ReferenceData;
 import com.shieldpay.fraud.rules.RuleEvaluator;

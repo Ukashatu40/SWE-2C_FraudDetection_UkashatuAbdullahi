@@ -1,6 +1,7 @@
-"""Smoke test of rule-engine and feature-store as separate processes with a real Redis. Started by smoke.sh."""
+"""Smoke test of the services as separate processes with a real Redis. Started by smoke.sh."""
 import os
 import pathlib
+import random
 import socket
 import statistics
 import subprocess
@@ -24,17 +25,25 @@ from fraud.services.v1 import detection_services_pb2 as ds, detection_services_p
 processes, logs = {}, {}
 
 
+ports = iter(random.sample(range(20000, 30000), 500))  # below the range that systems use for outgoing connections
+
+
 def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    for port in ports:
+        with socket.socket() as s:
+            try:
+                s.bind(("0.0.0.0", port))
+                return port
+            except OSError:
+                continue
+    raise SystemExit("no free port")
 
 
 def start(name, **env):
     http, rpc = free_port(), free_port()
     logs[name] = open(pathlib.Path(stubs) / f"{name}.log", "w+")
     processes[name] = subprocess.Popen([os.environ["JAVA"], "-jar", str(next((HERE / name / "target").glob(f"{name}-*.jar")))],
-                                       env={**os.environ, "HTTP_PORT": str(http), "GRPC_PORT": str(rpc), "CONFIG_DIR": str(ROOT / "configs"), **env}, stdout=logs[name], stderr=subprocess.STDOUT)
+                                       env={**os.environ, "HTTP_PORT": str(http), "GRPC_PORT": str(rpc), "CONFIG_DIR": str(ROOT / "configs"), "MODEL_DIR": str(HERE / "models"), **env}, stdout=logs[name], stderr=subprocess.STDOUT)
     return http, rpc
 
 
@@ -66,6 +75,17 @@ def tx(n, card, country="IN", channel=pb.CHANNEL_POS, rupees=500):
     return t
 
 
+def enriched(n, card, takeover=False, rupees=900):
+    """A payment with everything ingestion adds. A takeover is a large one from a new device behind a VPN."""
+    t = tx(n, card, channel=pb.CHANNEL_ECOMMERCE, rupees=90000 if takeover else rupees)
+    t.profile.home_country, t.profile.card_age_days, t.profile.avg_amount_90d_minor, t.profile.stddev_amount_90d_minor = "IN", 900, 100000, 60000
+    t.profile.usual_hours.extend(range(24))
+    t.device.is_new_device, t.device.fingerprint_match_score, t.ip.is_vpn = takeover, 0.3 if takeover else 0.97, takeover
+    if takeover:
+        t.core.merchant.mcc = "5732"
+    return t
+
+
 def check(what, ok, detail=""):
     print(f"{'ok  ' if ok else 'FAIL'}  {what}" + (f"  {detail}" if detail else ""))
     if not ok:
@@ -79,9 +99,13 @@ try:
         time.sleep(0.1)
     fs_http, fs_rpc = start("feature-store", REDIS_URI=f"redis://{address}")
     re_http, re_rpc = start("rule-engine", FEATURE_STORE_TARGET=f"localhost:{fs_rpc}")
-    wait_ready("feature-store", fs_http)
-    wait_ready("rule-engine", re_http)
+    ad_http, ad_rpc = start("anomaly-detection", FEATURE_STORE_TARGET=f"localhost:{fs_rpc}")
+    rs_http, rs_rpc = start("risk-scoring", RULE_ENGINE_TARGET=f"localhost:{re_rpc}", ANOMALY_DETECTION_TARGET=f"localhost:{ad_rpc}")
+    for name, port in (("feature-store", fs_http), ("rule-engine", re_http), ("anomaly-detection", ad_http), ("risk-scoring", rs_http)):
+        wait_ready(name, port)
     engine = dsg.RuleEngineServiceStub(grpc.insecure_channel(f"localhost:{re_rpc}"))
+    models = dsg.AnomalyDetectionServiceStub(grpc.insecure_channel(f"localhost:{ad_rpc}"))
+    scoring = dsg.RiskScoringServiceStub(grpc.insecure_channel(f"localhost:{rs_rpc}"))
 
     def evaluate(t):
         return engine.Evaluate(ds.EvaluateRequest(transaction=t), timeout=5)
@@ -94,11 +118,37 @@ try:
                 return r
         raise SystemExit("feature-store keeps missing its deadline")
 
+    def decide(t):
+        return scoring.ComputeScore(ds.ComputeScoreRequest(transaction=t), timeout=5).decision
+
+    def complete(t):
+        """Repeat a decision that missed a deadline, for slow test machines."""
+        for _ in range(20):
+            d = decide(t)
+            if not d.degraded:
+                return d
+        raise SystemExit(f"decisions stay degraded: {d.degraded_components}")
+
+    def metrics_of(port):
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/actuator/prometheus") as r:
+            return r.read().decode()
+
+    def measure(name, call, n=5000):
+        took = []
+        for i in range(n):
+            t = enriched(i % 60, f"load-{i % 800}")
+            begin = time.perf_counter()
+            call(t)
+            took.append((time.perf_counter() - begin) * 1000)
+        q = statistics.quantiles(took, n=1000)
+        print(f"info  MEASURED, one caller, {n} calls, laptop: {name} p50 {q[499]:.2f} ms, p99 {q[989]:.2f} ms, p99.9 {q[998]:.2f} ms")
+
     def ids(r):
         return [x.rule_id for x in r.results]
 
     for i in range(3000):  # let the JVMs compile the hot path
         evaluate(tx(i, f"warm-{i % 500}", channel=pb.CHANNEL_ECOMMERCE if i % 2 else pb.CHANNEL_POS))
+        decide(enriched(i, f"warm-{i % 500}"))
 
     burst = [settled(tx(i, "burst")) for i in range(7)]
     check("the sixth transaction in ten minutes triggers VEL-001, the fifth does not", [ids(r) for r in burst] == [[]] * 5 + [["VEL-001"]] * 2, str([ids(r) for r in burst]))
@@ -117,9 +167,33 @@ try:
     q, e = statistics.quantiles(took, n=1000), statistics.quantiles(evals, n=1000)
     print(f"info  MEASURED, one caller, 5000 calls, laptop: Evaluate p50 {q[499]:.2f} ms, p99 {q[989]:.2f} ms, p99.9 {q[998]:.2f} ms; rules only p50 {e[499]:.0f} us, p99 {e[989]:.0f} us; degraded {degraded}")
 
-    with urllib.request.urlopen(f"http://127.0.0.1:{re_http}/actuator/prometheus") as r:
-        metrics = r.read().decode()
+    measure("anomaly-detection Score", lambda t: models.Score(ds.ScoreRequest(transaction=t), timeout=5))
+    inference = statistics.quantiles([models.Score(ds.ScoreRequest(transaction=enriched(i % 60, f"load-{i % 800}")), timeout=5).inference_micros for i in range(3000)], n=1000)
+    print(f"info  MEASURED: models and SHAP values only p50 {inference[499]:.0f} us, p99 {inference[989]:.0f} us")
+    count = []
+    measure("risk-scoring ComputeScore", lambda t: count.append(decide(t).degraded))
+    print(f"info  degraded decisions: {sum(count)} of {len(count)}")
+
+    good, bad = complete(enriched(1, "good")), complete(enriched(1, "victim", takeover=True))
+    check("an ordinary payment is approved", good.action == pb.DECISION_ACTION_AUTO_APPROVE, f"score {good.risk_score}")
+    check("an account takeover is declined and explained", bad.action == pb.DECISION_ACTION_AUTO_DECLINE and len(bad.top_features) == 5 and bad.model_version != "", bad.explanation_text)
+    check("the challenger runs in shadow", 'mode="shadow"' in metrics_of(ad_http))
+
+    metrics = metrics_of(re_http)
     check("every rule has its own metric", 'rule_evaluation_seconds_bucket{' in metrics and 'rule="VEL-001"' in metrics and 'mode="shadow"' in metrics)
+
+    processes["anomaly-detection"].terminate()
+    processes["anomaly-detection"].wait(30)
+    d = decide(enriched(2, "good"))
+    check("without anomaly-detection there is still a decision, marked degraded", "ml" in d.degraded_components and d.risk_score < 1000, f"score {d.risk_score}")
+    # It opens when half of the calls of the last 10 seconds failed, so the good calls from before have to leave the window.
+    begin, opened = time.monotonic(), False
+    while not opened and time.monotonic() - begin < 30:
+        for i in range(50):
+            decide(enriched(i, "breaker"))
+        state = metrics_of(rs_http)
+        opened = 'circuit_breaker_open{call="Score"} 1.0' in state and 'reason="CIRCUIT_OPEN"' in state
+    check("the circuit to anomaly-detection opens", opened, f"after {time.monotonic() - begin:.1f} s")
 
     processes["feature-store"].terminate()
     processes["feature-store"].wait(30)
@@ -128,6 +202,7 @@ try:
     lost = tx(1, "x")
     lost.core.card_number_hash = "sample-card-confirmed"
     check("without feature-store a compromised card is still blocked", evaluate(lost).block_requested)
+    check("without both, the rules that need no features still decide", decide(lost).action == pb.DECISION_ACTION_AUTO_DECLINE)
     print("All smoke checks passed.")
 finally:
     for p in processes.values():

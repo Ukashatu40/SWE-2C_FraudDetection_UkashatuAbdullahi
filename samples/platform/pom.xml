@@ -18,10 +18,17 @@
     <module>features-core</module>
     <module>rules-core</module>
     <module>rule-simulation</module>
+    <module>ml-core</module>
+    <module>ml-onnx</module>
+    <module>risk-core</module>
+    <module>ml-evaluation</module>
     <module>architecture-rules</module>
     <module>grpc-support</module>
+    <module>grpc-client</module>
     <module>feature-store</module>
     <module>rule-engine</module>
+    <module>anomaly-detection</module>
+    <module>risk-scoring</module>
   </modules>
 
   <properties>
@@ -30,6 +37,8 @@
     <re2j.version>1.9</re2j.version>
     <json-schema-validator.version>3.0.9</json-schema-validator.version>
     <archunit.version>1.5.1</archunit.version>
+    <onnxruntime.version>1.32.0</onnxruntime.version>
+    <resilience4j.version>2.4.0</resilience4j.version>
     <jmh.version>1.37</jmh.version>
   </properties>
 
@@ -40,10 +49,24 @@
       <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>rules-core</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>grpc-support</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>architecture-rules</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>rule-simulation</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>ml-core</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>ml-onnx</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>risk-core</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>grpc-client</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.google.re2j</groupId><artifactId>re2j</artifactId><version>${re2j.version}</version></dependency>
       <dependency><groupId>com.networknt</groupId><artifactId>json-schema-validator</artifactId><version>${json-schema-validator.version}</version></dependency>
     </dependencies>
   </dependencyManagement>
+
+  <profiles>
+    <profile>
+      <!-- The last ONNX Runtime release with a library for Intel Macs. Everything else uses the current release. -->
+      <id>intel-mac</id>
+      <activation><os><family>mac</family><arch>x86_64</arch></os></activation>
+      <properties><onnxruntime.version>1.23.2</onnxruntime.version></properties>
+    </profile>
+  </profiles>
 
   <build>
     <pluginManagement>

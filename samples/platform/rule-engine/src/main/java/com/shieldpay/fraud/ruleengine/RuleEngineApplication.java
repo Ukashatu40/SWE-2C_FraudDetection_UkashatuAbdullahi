@@ -1,17 +1,19 @@
 package com.shieldpay.fraud.ruleengine;
 
+import com.shieldpay.fraud.client.FeatureStoreClient;
+import com.shieldpay.fraud.client.GuardedCall;
+import com.shieldpay.fraud.client.ServicePolicies;
 import com.shieldpay.fraud.features.FeatureRegistry;
 import com.shieldpay.fraud.grpc.GrpcServerLifecycle;
 import com.shieldpay.fraud.ruleengine.adapter.in.grpc.RuleEngineGrpcService;
-import com.shieldpay.fraud.ruleengine.adapter.out.featurestore.FeatureStoreClient;
 import com.shieldpay.fraud.ruleengine.adapter.out.metrics.MicrometerObserver;
 import com.shieldpay.fraud.ruleengine.application.EvaluateTransaction;
 import com.shieldpay.fraud.rules.ReferenceData;
 import com.shieldpay.fraud.rules.RuleCompiler;
 import com.shieldpay.fraud.rules.RuleSetFiles;
 import com.shieldpay.fraud.rules.RuleSetHolder;
+import com.shieldpay.fraud.services.v1.FeatureStoreServiceGrpc;
 import io.grpc.ManagedChannel;
-import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -44,10 +46,14 @@ public class RuleEngineApplication {
         return ReferenceData.load(file);
     }
 
+    @Bean
+    ServicePolicies servicePolicies(@Value("${platform.config-dir}") Path configDir) {
+        return ServicePolicies.load(configDir);
+    }
+
     @Bean(destroyMethod = "shutdown")
-    ManagedChannel featureStore(@Value("${rule-engine.feature-store.target}") String target) {
-        // Plain text here. In the cluster the Istio sidecar adds mutual TLS.
-        return NettyChannelBuilder.forTarget(target).usePlaintext().build();
+    ManagedChannel featureStore(@Value("${rule-engine.feature-store-target}") String target, ServicePolicies policies) {
+        return GuardedCall.channel(target, FeatureStoreServiceGrpc.getGetFeaturesMethod(), policies);
     }
 
     @Bean(destroyMethod = "shutdown")
@@ -56,9 +62,9 @@ public class RuleEngineApplication {
     }
 
     @Bean
-    GrpcServerLifecycle grpcServer(@Value("${grpc.port}") int port, @Value("${rule-engine.feature-store.deadline}") Duration deadline, @Value("${rule-engine.budget}") Duration budget,
+    GrpcServerLifecycle grpcServer(@Value("${grpc.port}") int port, @Value("${rule-engine.budget}") Duration budget, ServicePolicies policies,
                                    RuleSetHolder rules, ReferenceData reference, ManagedChannel featureStore, ExecutorService shadowExecutor, MeterRegistry metrics) {
-        EvaluateTransaction useCase = new EvaluateTransaction(rules, reference, new FeatureStoreClient(featureStore, deadline, metrics), new MicrometerObserver(metrics), shadowExecutor, budget);
+        EvaluateTransaction useCase = new EvaluateTransaction(rules, reference, new FeatureStoreClient(featureStore, "rule-engine", policies, metrics), new MicrometerObserver(metrics), shadowExecutor, budget);
         return new GrpcServerLifecycle(port, metrics, new RuleEngineGrpcService(useCase));
     }
 }

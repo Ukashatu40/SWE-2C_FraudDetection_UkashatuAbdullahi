@@ -1,4 +1,4 @@
-package com.shieldpay.fraud.ruleengine.application;
+package com.shieldpay.fraud.features;
 
 import com.shieldpay.fraud.common.v1.EnrichedTransaction;
 import java.util.Map;

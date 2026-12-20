@@ -5,9 +5,7 @@ platform.config-dir: ${CONFIG_DIR:../../configs}
 rule-engine:
   reference-file: ${REFERENCE_FILE:${platform.config-dir}/rules/reference-sample.yaml}
   budget: 5ms # compute target of the latency budget
-  feature-store:
-    target: ${FEATURE_STORE_TARGET:localhost:9091}
-    deadline: 10ms # configs/grpc/service-policies.yaml, compared in a test
+  feature-store-target: ${FEATURE_STORE_TARGET:localhost:9091} # deadline: configs/grpc/service-policies.yaml
 # A few fixed buckets keep the number of series low: 20 rules, 3 results, 6 buckets.
 management.metrics.distribution.slo.rule_evaluation: 50us,100us,500us,1ms,5ms
 management.endpoints.web.exposure.include: health,prometheus

@@ -1,0 +1,11 @@
+spring.application.name: risk-scoring
+server.port: ${HTTP_PORT:8084}
+grpc.port: ${GRPC_PORT:9094}
+platform.config-dir: ${CONFIG_DIR:../../configs}
+risk-scoring: # deadlines: configs/grpc/service-policies.yaml
+  rule-engine-target: ${RULE_ENGINE_TARGET:localhost:9092}
+  anomaly-detection-target: ${ANOMALY_DETECTION_TARGET:localhost:9093}
+  graph-analysis-target: ${GRAPH_ANALYSIS_TARGET:localhost:9095}
+management.metrics.distribution.slo.decision: 10ms,25ms,50ms,70ms,100ms
+management.endpoints.web.exposure.include: health,prometheus
+management.endpoint.health.probes.enabled: true

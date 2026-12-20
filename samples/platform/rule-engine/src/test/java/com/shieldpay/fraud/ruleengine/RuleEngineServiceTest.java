@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.google.protobuf.Timestamp;
+import com.shieldpay.fraud.client.FeatureStoreClient;
+import com.shieldpay.fraud.client.ServicePolicies;
 import com.shieldpay.fraud.common.v1.Channel;
 import com.shieldpay.fraud.common.v1.EnrichedTransaction;
 import com.shieldpay.fraud.common.v1.MerchantRef;
@@ -11,7 +13,6 @@ import com.shieldpay.fraud.common.v1.Money;
 import com.shieldpay.fraud.common.v1.TransactionCore;
 import com.shieldpay.fraud.features.FeatureRegistry;
 import com.shieldpay.fraud.ruleengine.adapter.in.grpc.RuleEngineGrpcService;
-import com.shieldpay.fraud.ruleengine.adapter.out.featurestore.FeatureStoreClient;
 import com.shieldpay.fraud.ruleengine.adapter.out.metrics.MicrometerObserver;
 import com.shieldpay.fraud.ruleengine.application.EvaluateTransaction;
 import com.shieldpay.fraud.rules.ReferenceData;
@@ -33,11 +34,11 @@ import io.grpc.inprocess.InProcessChannelBuilder;
 import io.grpc.inprocess.InProcessServerBuilder;
 import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -45,8 +46,6 @@ import java.util.function.BiConsumer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.dataformat.yaml.YAMLMapper;
 
 class RuleEngineServiceTest {
 
@@ -72,7 +71,13 @@ class RuleEngineServiceTest {
         });
         ReferenceData reference = ReferenceData.load(CONFIGS.resolve("rules/reference-sample.yaml"));
         engine = RuleEngineServiceGrpc.newBlockingStub(serve("engine", new RuleEngineGrpcService(new EvaluateTransaction(new RuleSetHolder(RULES), reference,
-                new FeatureStoreClient(features, Duration.ofMillis(300), metrics), new MicrometerObserver(metrics), shadow, Duration.ofSeconds(5)))));
+                new FeatureStoreClient(features, "rule-engine", patient(), metrics), new MicrometerObserver(metrics), shadow, Duration.ofSeconds(5)))));
+    }
+
+    /** The real policies with a longer deadline, so a slow test machine does not change the result. */
+    private static ServicePolicies patient() {
+        ServicePolicies real = ServicePolicies.load(CONFIGS);
+        return new ServicePolicies(Map.of("fraud.services.v1.FeatureStoreService/GetFeatures", new ServicePolicies.Policy(Duration.ofMillis(300), 1, 0, 0, 1)), real.breaker());
     }
 
     private ManagedChannel serve(String name, io.grpc.BindableService service) throws Exception {
@@ -129,7 +134,7 @@ class RuleEngineServiceTest {
         assertThat(r.getMissingFeaturesList()).contains("txn_count_10m");
         assertThat(r.getResultsList()).isEmpty();
         assertThat(evaluate(tx("sample-card-confirmed")).getBlockRequested()).as("the watchlist does not need features").isTrue();
-        assertThat(metrics.counter("feature_store_failures_total", "status", "UNAVAILABLE").count()).isEqualTo(2);
+        assertThat(metrics.counter("service_calls_failed_total", "call", "GetFeatures", "reason", "UNAVAILABLE").count()).isEqualTo(2);
     }
 
     @Test
@@ -158,14 +163,5 @@ class RuleEngineServiceTest {
     @Test
     void rejectsAnIncompleteTransaction() {
         assertThatThrownBy(() -> evaluate(EnrichedTransaction.getDefaultInstance())).hasMessageContaining("INVALID_ARGUMENT");
-    }
-
-    @Test
-    void theDeadlineIsTheOneInTheServicePolicies() throws Exception {
-        YAMLMapper yaml = new YAMLMapper();
-        JsonNode policies = yaml.readTree(Files.readString(CONFIGS.resolve("grpc/service-policies.yaml")));
-        String configured = yaml.readTree(getClass().getResourceAsStream("/application.yaml")).at("/rule-engine/feature-store/deadline").asString();
-        JsonNode policy = policies.findParents("rpc").stream().filter(p -> p.get("rpc").asString().endsWith("FeatureStoreService/GetFeatures")).findFirst().orElseThrow();
-        assertThat(configured).isEqualTo(policy.get("deadline_ms").asInt() + "ms");
     }
 }

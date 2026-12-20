@@ -12,11 +12,11 @@ import java.util.List;
 import java.util.Map;
 
 /** Reads the files written by data/generate_dataset.py. */
-final class DatasetFile {
+public final class DatasetFile {
 
     private DatasetFile() {}
 
-    static List<LabelledTransaction> read(Path directory) {
+    public static List<LabelledTransaction> read(Path directory) {
         List<LabelledTransaction> result = new ArrayList<>();
         try (InputStream data = new BufferedInputStream(Files.newInputStream(directory.resolve("transactions.bin"))); var labels = Files.newBufferedReader(directory.resolve("labels.csv"))) {
             labels.readLine();

@@ -1,0 +1,16 @@
+spring.application.name: anomaly-detection
+server.port: ${HTTP_PORT:8083}
+grpc.port: ${GRPC_PORT:9093}
+platform.config-dir: ${CONFIG_DIR:../../configs}
+anomaly-detection:
+  model-dir: ${MODEL_DIR:../../samples/platform/models}
+  reference-file: ${REFERENCE_FILE:${platform.config-dir}/rules/reference-sample.yaml}
+  feature-store-target: ${FEATURE_STORE_TARGET:localhost:9091} # deadline: configs/grpc/service-policies.yaml
+  warm-up-calls: 5000
+  drift: # configs/ml/monitoring.yaml
+    schedule: "0 0 * * * *" # every hour [PDF p.33]
+    window: 24h
+    minimum: 5000
+management.metrics.distribution.slo.model_inference: 250us,500us,1ms,2ms,5ms,10ms
+management.endpoints.web.exposure.include: health,prometheus
+management.endpoint.health.probes.enabled: true

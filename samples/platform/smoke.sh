@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start Redis, feature-store and rule-engine, and check them together. Run after "mvn install". Needs Docker.
+# Start Redis and the services, and check them together. Run after "mvn install". Needs Docker.
 set -euo pipefail
 cd "$(dirname "$0")"
 . ./java25.sh
