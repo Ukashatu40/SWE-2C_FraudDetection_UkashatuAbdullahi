@@ -2,8 +2,12 @@
 import hashlib
 import pathlib
 import re
+import sys
 
 import yaml
+
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[1] / "graph"))
+from graph_lib import study_files as graph_files  # noqa: E402
 
 STUDY = "docs/09-risk-scoring/decision-study.md"
 TRAINING_FILES = ["configs/ml/features.yaml", "configs/ml/training.yaml", "configs/features/windows.yaml"]
@@ -20,7 +24,7 @@ def training_fingerprint():
 def study_files(champion):
     """In the order of DecisionStudy.java."""
     return [*sorted(map(str, pathlib.Path("configs/rules/catalogue").glob("*.yaml"))), "configs/rules/rule-set.yaml", "configs/rules/reference-sample.yaml", "configs/features/windows.yaml", "configs/ml/features.yaml",
-            "configs/ml/training.yaml", "configs/ml/deployment.yaml", "configs/risk-scoring/policy.yaml", f"samples/platform/models/{champion}/model.json"]
+            "configs/ml/training.yaml", "configs/ml/deployment.yaml", "configs/risk-scoring/policy.yaml", f"samples/platform/models/{champion}/model.json", *map(str, graph_files())]
 
 
 def study_fingerprint(champion):

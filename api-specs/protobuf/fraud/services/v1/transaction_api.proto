@@ -31,6 +31,15 @@ message UpiPayload {
   bool is_collect_request = 3;
 }
 
+message PostalAddress {
+  string line1 = 1; // [PII]
+  string line2 = 2; // [PII]
+  string city = 3;
+  string state = 4;
+  string country = 5; // ISO 3166-1 alpha-2
+  string postal_code = 6;
+}
+
 message SubmitTransactionRequest {
   string channel_reference = 1; // required; unique per client; idempotency key
   // Exactly one of the two. Network token preferred; PAN only from clients assessed for PCI DSS.
@@ -49,6 +58,7 @@ message SubmitTransactionRequest {
   string device_fingerprint_id = 11; // opaque id from the fingerprint provider
   string ip_address = 12; // [PII] of the end user's device
   optional UpiPayload upi = 13;
+  optional PostalAddress shipping_address = 14; // [PII] online orders with delivery; hashed and discarded like the IP address
 }
 
 message SubmitTransactionResponse {

@@ -24,7 +24,7 @@ Sources: pp.6-7, 30. Labels: [PDF], [ENH], ASSUMED, ESTIMATE. Sizing inputs live
 | fraud.cases.events          | CaseEvent                | case_id          |          4 | 90 days                                        | delete  | case-management       | customer-profile.profile-updater, graph-analysis.label-updater, rule-engine.label-reader, analytics.case-backlog      |
 | fraud.notifications         | NotificationRequest      | card_number_hash |          4 | 7 days [PDF]                                   | delete  | case-management       | notification.dispatcher                                                                     |
 | fraud.notifications.status  | NotificationStatus       | card_number_hash |          4 | 7 days                                         | delete  | notification          | case-management.communication-history                                                       |
-| fraud.profiles.updates      | CustomerProfileUpdated   | customer_hash    |          4 | 7 days                                         | delete  | customer-profile      | feature-store.profile-features                                                              |
+| fraud.profiles.updates      | CustomerProfileUpdated   | customer_hash    |          4 | 7 days                                         | delete  | customer-profile      | feature-store.profile-features, graph-analysis.identity-updater                             |
 | fraud.reference.updates     | ReferenceDataUpdated     | list_id          |          4 | compacted                                      | compact | reference-data        | broadcast: transaction-ingestion, rule-engine, risk-scoring                                 |
 | fraud.audit.events          | AuditEvent               | resource_id      |          8 | infinite [PDF], 3 days on brokers, rest tiered | delete  | every service         | audit-compliance.audit-writer                                                               |
 
@@ -92,7 +92,7 @@ Infinite audit retention on broker disks would need about 158 TB per year at rep
 ## 6. Lag, backpressure, availability
 
 - Lag target: under 1,000 messages per partition at steady state [PDF p.15]. P2 alert above 10,000 [PDF p.15]. Autoscaling on lag, maximum replicas equal to the partition count [PDF p.16].
-- Lag has decision consequences. If graph-updater lags, the graph is staler than the 1-5 s window [PDF p.12]. Expose graph_staleness_seconds and treat it as a degraded-signal input.
+- Lag has decision consequences. If graph-updater lags, the graph is staler than the 1-5 s window [PDF p.12]. Expose graph_update_lag_seconds and treat it as a degraded-signal input.
 - Kafka does not sit on the decision path: outboxes absorb an outage. Outbox sizing for one hour at peak is about 11 million events per topic; about 49 GB for ingestion (4.5 KB per transaction) and about 97 GB for risk-scoring (9 KB per transaction including audit) (ESTIMATE). Alert on outbox age.
 - Poison messages: see dlq-strategy.md.
 

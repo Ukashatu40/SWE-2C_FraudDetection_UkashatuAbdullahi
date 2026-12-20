@@ -236,7 +236,7 @@ commands:
   - {
       name: UpdateGraph,
       aggregate: FraudGraph,
-      trigger: { policy: [PO-GRAPH-UPDATE] },
+      trigger: { policy: [PO-GRAPH-UPDATE, PO-GRAPH-IDENTITY] },
     }
   - {
       name: AnalyseRelationships,
@@ -1507,6 +1507,12 @@ policies:
       when: [transaction_enriched],
       then: UpdateGraph,
       note: "graph is updated asynchronously, 1-5 s staleness [PDF p.12]",
+    }
+  - {
+      id: PO-GRAPH-IDENTITY,
+      when: [customer_profile_updated],
+      then: UpdateGraph,
+      note: "phones, emails and home addresses link customers; a transaction does not carry them",
     }
   - {
       id: PO-FEATURES,

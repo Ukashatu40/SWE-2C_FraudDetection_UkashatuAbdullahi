@@ -67,6 +67,15 @@ message UpiDetails {
   bool is_collect_request = 3;
 }
 
+// A postal address without its street: the hash is an HMAC over the normalised full address.
+message AddressRef {
+  string address_hash = 1; // [PSEUDONYM]
+  string city = 2;
+  string state = 3;
+  string country = 4; // ISO 3166-1 alpha-2
+  string postal_code = 5;
+}
+
 // Business content of a transaction. Contains no PAN.
 message TransactionCore {
   string transaction_id = 1; // assigned by transaction-ingestion (UUID)
@@ -83,6 +92,7 @@ message TransactionCore {
   bool is_card_on_file = 12; // tokenised card-on-file transaction
   string device_fingerprint_hash = 13; // [PSEUDONYM]
   optional UpiDetails upi = 14;
+  AddressRef shipping_address = 16; // online orders with delivery; used by graph-analysis
   string card_last4 = 15; // [PCI] truncated PAN suffix, allowed for display with card_bin
 }
 

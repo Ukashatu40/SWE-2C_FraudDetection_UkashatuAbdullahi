@@ -1,0 +1,39 @@
+# How graph-analysis reads, scores and maintains the fraud graph [PDF pp.11, 12, 34].
+# Numbers are starting values. Where a figure was tested, docs/08-graph/graph-study.md shows it (SIMULATED).
+version: "2026-12-20.1"
+
+lookup:
+  # With more people than this a node is public (mobile network, parcel locker, office). It is not followed.
+  public_above: {Device: 50, IPAddress: 50, PhoneNumber: 10, Email: 5, PhysicalAddress: 20, Account: 50}
+  growth: {days: 7, more_than: 10} # [PDF p.11]: more than 10 new connections in 7 days
+  young_account_days: 150 # accounts that count as new in a ring
+
+templates: # configs/graph/templates, one file each
+  GT-01: {name: Triangulation, file: triangulation, needs: [address, device], strength: 0.6}
+  GT-02: {name: Ring of synthetic identities, file: synthetic-ring, needs: [customer], strength: 0.8, customers: 3}
+  GT-03: {name: Money mule account, file: mule-account, needs: [payee], strength: 0.7, payers: 5}
+  GT-04: {name: Device farm, file: device-farm, needs: [device], strength: 0.7, cards: 5}
+
+score: # strength of each finding, 0 to 1. Combined as independent evidence: 1 - product of (1 - strength)
+  # Only what this payment uses and what the customer registered counts. Links from the past of the card are reported as
+  # used_by_fraudster_before: the thief left them, and the owner must not be declined for that (graph-study.md).
+  hops: [0.95, 0.8, 0.6] # 0: the card or its owner belongs to a fraudster, 1: uses their device, 2: shares one with them
+  growth: 0.3
+  community: 0.7 # times the suspicion of the community
+  # Shown to analysts but not scored: centrality (the most central places in the data are offices) and places where
+  # several victims met (no additional fraud found).
+  victims_shown_from: 2
+
+communities: # nightly
+  modularity_at_least: 0.3 # below that the graph has no clear groups, and the old result stays
+  customers_at_least: 3
+  conductance_at_most: 0.1 # at most 10% of its connections lead out: weakly connected to the rest [PDF p.11]
+  young_share: 0.8 # with this share of new accounts ...
+  young_suspicion: 0.8 # ... the community gets this suspicion, without any label
+  suspicious_from: 0.5
+  centrality_top: 100
+  betweenness_sample: 2000
+  concurrency: 4 # limit of the free library
+
+updates: {batch: 500, poll_ms: 200}
+retention: {days: 180, batch: 5000} # [PDF p.34]

@@ -9,12 +9,15 @@ Marginal p50 and p99 of each stage are preserved for every f.
 Usage: pip install numpy
        python latency_sim.py        # TARGET budget
        python latency_sim.py 2.0    # every stage p99 doubled
+       python latency_sim.py 1.0 5 15   # graph written before it is read, p50 and p99 of the write in ms (Day 9)
 """
 import sys
 import numpy as np
 
 # Multiplies every stage p99 (p50 and deadlines unchanged). 1.0 = the TARGET budget.
 TAIL = float(sys.argv[1]) if len(sys.argv) > 1 else 1.0
+
+GRAPH_WRITE = tuple(map(float, sys.argv[2:4])) if len(sys.argv) > 3 else None
 
 N = 2_000_000
 Z99 = 2.3263478740408408
@@ -37,7 +40,10 @@ def run(f):
     hop, pre = stage(1, 3), stage(1, 2)
     rule = np.minimum(stage(6, 20), 30)
     anom = np.minimum(stage(6, 18), 25)
-    graph = np.minimum(stage(8, 25), 35)
+    graph = stage(8, 25)
+    if GRAPH_WRITE:
+        graph = graph + stage(*GRAPH_WRITE)
+    graph = np.minimum(graph, 35)
     fan = np.maximum.reduce([rule, anom, graph])
     agg = stage(1, 5)
     persist2 = np.minimum(stage(3, 8), 20)

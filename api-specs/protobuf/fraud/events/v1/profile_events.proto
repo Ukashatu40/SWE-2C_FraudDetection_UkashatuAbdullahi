@@ -9,10 +9,29 @@ option java_multiple_files = true;
 option java_package = "com.shieldpay.fraud.events.v1";
 
 // Topic fraud.profiles.updates. Key: customer_hash.
+message PhoneRef {
+  string phone_hash = 1; // [PSEUDONYM]
+  string carrier = 2;
+  string country = 3; // ISO 3166-1 alpha-2
+}
+
+message EmailRef {
+  string email_hash = 1; // [PSEUDONYM]
+  string domain = 2;
+  bool disposable = 3; // domain of a throw-away mail service
+}
+
+message ContactPoints {
+  repeated PhoneRef phones = 1;
+  repeated EmailRef emails = 2;
+  repeated fraud.common.v1.AddressRef home_addresses = 3;
+}
+
 message CustomerProfileUpdated {
   EventHeader header = 1;
   string customer_hash = 2; // [PSEUDONYM]
   int64 profile_version = 3;
   fraud.common.v1.ProfileSummary summary = 4;
   repeated string changed_fields = 5;
+  ContactPoints contacts = 6; // always the full current list; read by graph-analysis
 }

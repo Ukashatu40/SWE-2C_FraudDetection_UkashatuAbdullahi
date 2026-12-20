@@ -76,6 +76,8 @@ message AnalyseRelationshipsResponse {
   repeated fraud.events.v1.TopologyMatch topology_matches = 7;
   repeated fraud.events.v1.SuspiciousRelationship relationships = 8;
   google.protobuf.Timestamp graph_as_of = 9; // exposes staleness of the graph
+  bool degraded = 10; // part of the analysis failed, for example the pattern search
+  bool card_used_by_fraudster_before = 11; // the card should be replaced; not part of graph_score
 }
 
 // Orchestrates the decision path (docs/adr/ADR-004). Called by transaction-ingestion.

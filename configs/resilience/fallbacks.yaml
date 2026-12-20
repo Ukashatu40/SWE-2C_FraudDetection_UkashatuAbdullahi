@@ -32,7 +32,8 @@ services:
   - service: graph-analysis
     path: decision
     behaviour: "Proceed without graph signals and add a margin of 50 points [PDF]. The margin can cause a step-up or a review, never a decline"
-    accuracy: "Rings and mule accounts are seen later. To be measured on Day 9; the engine is switched off until then"
+    study: graph-analysis
+    accuracy: "Mainly low and slow fraud is declined less often (22 instead of 37 of 85 cases). The margin makes up for it with more step-ups"
     alert: {name: GraphFallback, severity: P2, condition: "decision_degraded_total{reason=graph} above 1% of decisions for 5 minutes"}
     built: true
   - service: feature-store
@@ -82,5 +83,5 @@ services:
 dependencies: # not services, but their failure reaches a decision
   - {name: "Redis (features)", behaviour: "same as feature-store: it answers and marks every feature as missing", alert: FeatureStoreFallback}
   - {name: "device-risk lookup (third party)", study: "device-risk lookup", behaviour: "skipped after 15 ms; device inputs use medians, device rules are undecided", alert: ModelInputsMissing}
-  - {name: "two or more engines", study: "rule-engine and anomaly-detection", behaviour: "with no answer at all every customer gets a step-up (score 200). Manual review of everything would need thousands of analysts", alert: NoEngineAnswers}
+  - {name: "rule-engine and anomaly-detection together", study: "rule-engine and anomaly-detection", behaviour: "every customer gets at least a step-up (score 200), even if the graph answers: most fraud has no link in the graph. Manual review of everything would need thousands of analysts", alert: NoEngineAnswers}
   - {name: "Kafka", behaviour: "decisions go on; events wait in the outbox", alert: OutboxGrowing}

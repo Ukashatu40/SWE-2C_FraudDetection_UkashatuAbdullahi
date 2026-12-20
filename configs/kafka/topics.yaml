@@ -272,6 +272,12 @@ topics:
           t_proc_ms: 3,
           concurrency: 1,
         }
+      - {
+          service: graph-analysis,
+          group: graph-analysis.identity-updater,
+          t_proc_ms: 2,
+          concurrency: 1,
+        }
 
   - name: fraud.reference.updates
     record: ReferenceDataUpdated

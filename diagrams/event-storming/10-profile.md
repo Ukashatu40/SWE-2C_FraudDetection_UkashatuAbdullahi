@@ -18,6 +18,8 @@ flowchart TB
   P_PO_PROFILE_DECISION{"PO-PROFILE-DECISION"}:::pol
   P_PO_PROFILE_CASE{"PO-PROFILE-CASE"}:::pol
   G_case_resolved(["case_resolved<br/>stage: case"]):::ghost
+  P_PO_GRAPH_IDENTITY{"PO-GRAPH-IDENTITY"}:::pol
+  GC_UpdateGraph["UpdateGraph<br/>stage: detection"]:::ghost
   P_PO_FEATURE_PROFILE{"PO-FEATURE-PROFILE"}:::pol
   GC_RefreshProfileFeatures["RefreshProfileFeatures<br/>stage: detection"]:::ghost
   C_UpdateCustomerProfile --> E_customer_profile_updated
@@ -30,6 +32,8 @@ flowchart TB
   G_risk_decision_made --> P_PO_PROFILE_DECISION
   P_PO_PROFILE_CASE --> C_UpdateCustomerProfile
   G_case_resolved --> P_PO_PROFILE_CASE
+  E_customer_profile_updated --> P_PO_GRAPH_IDENTITY
+  P_PO_GRAPH_IDENTITY --> GC_UpdateGraph
   E_customer_profile_updated --> P_PO_FEATURE_PROFILE
   P_PO_FEATURE_PROFILE --> GC_RefreshProfileFeatures
   classDef cmd fill:#bcd7ff,stroke:#2b5fa8,color:#000

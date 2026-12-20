@@ -47,6 +47,11 @@ enum CardActionType {
 }
 
 // Topic fraud.cases.events. Key: case_id.
+message EntityRef {
+  string type = 1; // node type of the fraud graph, for example Device or PhysicalAddress
+  string ref_hash = 2; // [PSEUDONYM]
+}
+
 message CaseEvent {
   EventHeader header = 1;
   string case_id = 2;
@@ -61,5 +66,8 @@ message CaseEvent {
   string saga_id = 11; // fraud investigation or card blocking saga instance
   string saga_step = 12;
   CardActionType card_action = 13;
+  // What belongs to the fraudster, as found by the analyst: device, address, beneficiary. Set on RESOLVED with
+  // CONFIRMED_FRAUD and on a lost chargeback. The card is usually the one of the victim, so it is not enough.
+  repeated EntityRef fraud_entities = 15;
   bool compensation = 14; // true when this event undoes an earlier step
 }

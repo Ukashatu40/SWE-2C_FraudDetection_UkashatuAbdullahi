@@ -453,6 +453,7 @@ components:
         deviceFingerprintId: {type: string, description: opaque id from the fingerprint provider}
         ipAddress: {type: string, description: '[PII] of the end user''s device'}
         upi: {$ref: '#/components/schemas/UpiPayload'}
+        shippingAddress: {$ref: '#/components/schemas/PostalAddress', description: '[PII] online orders with delivery; hashed and discarded like the IP address'}
       required: [channelReference, amount, channel, merchant, transactionTime, market]
       oneOf: [{required: [networkToken]}, {required: [pan]}]
       x-proto-message: fraud.services.v1.SubmitTransactionRequest
@@ -582,6 +583,16 @@ components:
         amountMinor: {type: string, format: int64}
         currency: {type: string, description: 'ISO 4217, for example INR'}
       x-proto-message: fraud.common.v1.Money
+    PostalAddress:
+      type: object
+      properties:
+        line1: {type: string, description: '[PII]'}
+        line2: {type: string, description: '[PII]'}
+        city: {type: string}
+        state: {type: string}
+        country: {type: string, description: ISO 3166-1 alpha-2}
+        postalCode: {type: string}
+      x-proto-message: fraud.services.v1.PostalAddress
     RiskDecision:
       type: object
       description: 'Topics fraud.decisions and fraud.alerts. Key: card_number_hash.  The decision record carries everything needed to explain it (docs/09-risk-scoring).'
@@ -611,7 +622,8 @@ components:
         decisionLatencyMicros: {type: integer, format: int64, minimum: 0}
         decidedAt: {type: string, format: date-time}
         explanationText: {type: string, description: 'human-readable, contains no personal data'}
-        graphCentralityRank: {type: integer, format: int64, minimum: 0, description: 1 is the best connected card of its community}
+        graphCentralityRank: {type: integer, format: int64, minimum: 0, description: '1 is the best connected device, address or account of the graph'}
+        topologyMatches: {type: array, items: {$ref: '#/components/schemas/TopologyMatch'}, description: known fraud patterns around this transaction}
       x-proto-message: fraud.events.v1.RiskDecision
     RuleActionDetail:
       type: object
@@ -687,6 +699,13 @@ components:
         toType: {type: string}
         toRefHash: {type: string, description: '[PSEUDONYM]'}
       x-proto-message: fraud.events.v1.SuspiciousRelationship
+    TopologyMatch:
+      type: object
+      properties:
+        templateId: {type: string}
+        templateName: {type: string}
+        matchConfidence: {type: number, format: double}
+      x-proto-message: fraud.events.v1.TopologyMatch
     UpiPayload:
       type: object
       description: Raw VPAs as sent by the client; they are hashed on receipt and never stored in clear.

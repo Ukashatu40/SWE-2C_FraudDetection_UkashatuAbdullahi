@@ -1,0 +1,105 @@
+# Property graph of graph-analysis [PDF pp.11, 33, 34]. samples/graph/generate_graph_docs.py writes schema.cypher and docs/08-graph/schema.md from it.
+# Properties without a mark come from the brief. [ENH] marks our additions.
+version: 1
+nodes:
+  Card:
+    key: card_hash
+    source: fraud.transactions.enriched
+    properties: {card_hash: string, bin: string, issuer: string, product_type: string, created_at: datetime}
+  Account:
+    key: account_id
+    source: "fraud.transactions.enriched (profile and UPI)"
+    properties: {account_id: "string, hash of the account number or UPI address", type: "string: card, upi", status: string, opened_at: datetime}
+  Customer:
+    key: customer_hash
+    source: "fraud.transactions.enriched, fraud.profiles.updates"
+    properties: {customer_hash: string, risk_tier: string}
+  Device:
+    key: device_fingerprint
+    source: fraud.transactions.enriched
+    properties: {device_fingerprint: "string, hash", os: string, browser: string, first_seen: datetime}
+  IPAddress:
+    key: ip_hash
+    source: fraud.transactions.enriched
+    properties: {ip_hash: string, country: string, city: string, is_vpn: boolean, is_proxy: boolean, is_tor: boolean}
+  PhoneNumber:
+    key: phone_hash
+    source: fraud.profiles.updates
+    properties: {phone_hash: string, carrier: string, country: string}
+  Email:
+    key: email_hash
+    source: fraud.profiles.updates
+    properties: {email_hash: string, domain: string, disposable: boolean}
+  PhysicalAddress:
+    key: address_hash
+    source: "fraud.transactions.enriched (shipping), fraud.profiles.updates (home)"
+    properties: {address_hash: string, city: string, state: string, country: string, zip: string}
+  Merchant:
+    key: merchant_id
+    source: fraud.transactions.enriched
+    properties: {merchant_id: string, mcc: string, name: string, risk_category: string}
+every_node: # [ENH], set by analysis and labels
+  fraud_label: "string: confirmed (belongs to a fraudster), compromised (card of a victim)"
+  fraud_labelled_at: datetime
+  community_id: "string, the smallest hash among its members, so that it stays the same from night to night"
+  community_suspicion: "float, 0 to 1"
+  centrality_rank: "integer, 1 is the most central"
+technical_nodes: # [ENH] not part of the model
+  ConsumerOffset: {key: id, why: "Kafka position, saved in the same transaction as the data"}
+
+# first and last: property with the time of the first and the last event. prune: age = removed 180 days after the last event;
+# owner = a registration, not an event. It ends with a profile event, or together with its owner.
+edges:
+  - type: TRANSACTED_WITH
+    pairs: ["Card -> Merchant"]
+    properties: {timestamp: "datetime, last payment", amount: "float, last payment in INR", channel: "string, last payment", first_at: "datetime [ENH]", transactions: "integer [ENH]"}
+    first: first_at
+    last: timestamp
+    prune: age
+  - type: SHARED_DEVICE
+    pairs: ["Card -> Device"]
+    properties: {first_shared_at: datetime, last_shared_at: datetime}
+    first: first_shared_at
+    last: last_shared_at
+    prune: age
+  - type: SHARED_ADDRESS
+    pairs: ["Card -> PhysicalAddress", "Merchant -> PhysicalAddress", "Customer -> PhysicalAddress"]
+    properties: {relationship_type: "string: shipping, ships_to, home", first_at: "datetime [ENH]", last_at: "datetime [ENH]"}
+    first: first_at
+    last: last_at
+    prune: "age, except home: owner"
+  - type: SAME_BENEFICIARY
+    pairs: ["Account -> Account"]
+    properties: {transfer_count: integer, first_at: "datetime [ENH]", last_at: "datetime [ENH]"}
+    first: first_at
+    last: last_at
+    prune: age
+  - type: LINKED_ACCOUNT
+    pairs: ["Customer -> Account", "Card -> Account"]
+    properties: {link_type: "string: owner, card", first_at: "datetime [ENH]"}
+    first: first_at
+    prune: owner
+  - type: USED_IP
+    pairs: ["Card -> IPAddress"]
+    properties: {timestamp: "datetime, last use", session_duration: "integer, seconds; a pause of 30 minutes starts a new session", first_at: "datetime [ENH]"}
+    first: first_at
+    last: timestamp
+    prune: age
+  - type: REGISTERED_PHONE
+    pairs: ["Customer -> PhoneNumber"]
+    properties: {registration_date: datetime}
+    first: registration_date
+    prune: owner
+  - type: REGISTERED_EMAIL
+    pairs: ["Customer -> Email"]
+    properties: {registration_date: datetime}
+    first: registration_date
+    prune: owner
+
+indexes: # besides one uniqueness constraint with index per node key [PDF p.34: card_hash, device_fingerprint, ip_hash]
+  - {name: merchant_name, kind: fulltext, target: Merchant, property: name, why: "fuzzy search of analysts [PDF]"}
+  - {name: transacted_last, kind: range, target: TRANSACTED_WITH, property: timestamp, why: pruning}
+  - {name: device_last, kind: range, target: SHARED_DEVICE, property: last_shared_at, why: pruning}
+  - {name: address_last, kind: range, target: SHARED_ADDRESS, property: last_at, why: pruning}
+  - {name: beneficiary_last, kind: range, target: SAME_BENEFICIARY, property: last_at, why: pruning}
+  - {name: ip_last, kind: range, target: USED_IP, property: timestamp, why: pruning}

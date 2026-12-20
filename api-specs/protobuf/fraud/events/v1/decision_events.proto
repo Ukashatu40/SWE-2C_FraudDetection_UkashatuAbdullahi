@@ -60,5 +60,6 @@ message RiskDecision {
   uint32 decision_latency_micros = 23;
   google.protobuf.Timestamp decided_at = 24;
   string explanation_text = 25; // human-readable, contains no personal data
-  optional uint32 graph_centrality_rank = 26; // 1 is the best connected card of its community
+  optional uint32 graph_centrality_rank = 26; // 1 is the best connected device, address or account of the graph
+  repeated TopologyMatch topology_matches = 27; // known fraud patterns around this transaction
 }

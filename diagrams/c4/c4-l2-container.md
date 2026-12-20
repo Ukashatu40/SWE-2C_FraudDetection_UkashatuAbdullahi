@@ -122,7 +122,7 @@ flowchart TB
 
   KAFKA -.->|"fraud.reference.updates"| TI
   KAFKA -.->|"fraud.reference.updates, fraud.transactions.enriched, fraud.cases.events"| RE
-  KAFKA -.->|"fraud.transactions.enriched, fraud.cases.events"| GA
+  KAFKA -.->|"fraud.transactions.enriched, fraud.profiles.updates, fraud.cases.events"| GA
   KAFKA -.->|"fraud.transactions.enriched, fraud.profiles.updates"| FS
   KAFKA -.->|"fraud.decisions, fraud.cases.events"| CP
   KAFKA -.->|"fraud.reference.updates"| RS
@@ -150,7 +150,7 @@ flowchart TB
 | fraud.cases.events | added | case-management | customer-profile, graph-analysis, rule-engine, analytics |
 | fraud.notifications | notifications.outbound (p.7) | risk-scoring, case-management | notification |
 | fraud.notifications.status | added | notification | case-management |
-| fraud.profiles.updates | added | customer-profile | feature-store |
+| fraud.profiles.updates | added | customer-profile | feature-store, graph-analysis |
 | fraud.reference.updates | added | reference-data | transaction-ingestion, rule-engine, risk-scoring |
 | fraud.audit.events | audit.events (p.6) | every service | audit-compliance |
 

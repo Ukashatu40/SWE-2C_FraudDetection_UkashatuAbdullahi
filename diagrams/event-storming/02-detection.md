@@ -51,6 +51,7 @@ flowchart TB
   T_ScoreTransaction["system: risk-scoring"]:::act
   T_ScoreWithChallenger["system: risk-scoring"]:::act
   P_PO_GRAPH_UPDATE{"PO-GRAPH-UPDATE"}:::pol
+  P_PO_GRAPH_IDENTITY{"PO-GRAPH-IDENTITY"}:::pol
   P_PO_FEATURES{"PO-FEATURES"}:::pol
   C_EvaluateRules --> E_rule_evaluated
   E_rule_evaluated --> R_RM_RULE_EFFECTIVENESS
@@ -82,6 +83,8 @@ flowchart TB
   T_ScoreWithChallenger --> C_ScoreWithChallenger
   P_PO_GRAPH_UPDATE --> C_UpdateGraph
   G_transaction_enriched --> P_PO_GRAPH_UPDATE
+  P_PO_GRAPH_IDENTITY --> C_UpdateGraph
+  G_customer_profile_updated --> P_PO_GRAPH_IDENTITY
   P_PO_FEATURES --> C_UpdateRealtimeFeatures
   G_transaction_enriched --> P_PO_FEATURES
   classDef cmd fill:#bcd7ff,stroke:#2b5fa8,color:#000

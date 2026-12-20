@@ -8,7 +8,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 |---|---:|
 | Domain events | 117 |
 | Commands | 106 |
-| Policies | 36 |
+| Policies | 37 |
 | Aggregates | 25 |
 | Read models | 6 |
 | Events published to Kafka | 35 |
@@ -134,7 +134,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 
 | Event | Aggregate | Service | Command | Kafka topic | Audit type | Consumed by |
 |---|---|---|---|---|---|---|
-| customer_profile_updated | CustomerProfile | customer-profile | UpdateCustomerProfile | fraud.profiles.updates |  | PO-FEATURE-PROFILE |
+| customer_profile_updated | CustomerProfile | customer-profile | UpdateCustomerProfile | fraud.profiles.updates |  | PO-GRAPH-IDENTITY; PO-FEATURE-PROFILE |
 | device_registered | CustomerProfile | customer-profile | RegisterDevice |  |  | terminal: device inventory change |
 | customer_profile_corrected | CustomerProfile | customer-profile | CorrectCustomerProfile |  | ADMIN_ACTION | saga CardBlockingSaga; audit chain |
 
@@ -221,7 +221,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | EvaluateShadowRules | RuleEvaluation | policy: PO-SHADOW |
 | ScoreTransaction | ModelScoring | system: risk-scoring |
 | ScoreWithChallenger | ModelScoring | system: risk-scoring |
-| UpdateGraph | FraudGraph | policy: PO-GRAPH-UPDATE |
+| UpdateGraph | FraudGraph | policy: PO-GRAPH-UPDATE, PO-GRAPH-IDENTITY |
 | AnalyseRelationships | FraudGraph | system: risk-scoring |
 | RefreshCommunityScores | FraudGraph | scheduler: nightly |
 | ApplyFraudLabel | FraudGraph | policy: PO-GRAPH-LABEL, PO-GRAPH-LABEL-CB |
@@ -326,6 +326,7 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 | PO-LEGACY-PARALLEL | transaction_received | ForwardToLegacy | during migration, shadow the legacy monolith |
 | PO-SHADOW | transaction_enriched | EvaluateShadowRules | rules in shadow mode |
 | PO-GRAPH-UPDATE | transaction_enriched | UpdateGraph | graph is updated asynchronously, 1-5 s staleness [PDF p.12] |
+| PO-GRAPH-IDENTITY | customer_profile_updated | UpdateGraph | phones, emails and home addresses link customers; a transaction does not carry them |
 | PO-FEATURES | transaction_enriched | UpdateRealtimeFeatures | real-time feature tier |
 | PO-ALERT-RAISE | risk_decision_made | RaiseFraudAlert | when action is manual review or decline |
 | PO-DECLINE-NOTICE | risk_decision_made | RequestDecisionNotice | when action is auto-decline, alert the cardholder [PDF p.12] |

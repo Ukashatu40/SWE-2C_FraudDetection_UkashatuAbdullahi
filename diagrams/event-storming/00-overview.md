@@ -64,6 +64,7 @@ flowchart LR
   AGG_Transaction -->|"PO-LEGACY-PARALLEL"| AGG_LegacyBridge
   AGG_Transaction -->|"PO-SHADOW"| AGG_RuleEvaluation
   AGG_Transaction -->|"PO-GRAPH-UPDATE"| AGG_FraudGraph
+  AGG_CustomerProfile -->|"PO-GRAPH-IDENTITY"| AGG_FraudGraph
   AGG_Transaction -->|"PO-FEATURES"| AGG_FeatureSet
   AGG_RiskDecision -->|"PO-ALERT-RAISE"| AGG_RiskDecision
   AGG_RiskDecision -->|"PO-DECLINE-NOTICE"| AGG_RiskDecision
