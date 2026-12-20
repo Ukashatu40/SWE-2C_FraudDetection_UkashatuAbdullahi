@@ -10,6 +10,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.grpc.MetricCollectingServerInterceptor;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.LoggerFactory;
@@ -23,8 +24,13 @@ public final class GrpcServerLifecycle implements SmartLifecycle {
     private volatile boolean running;
 
     public GrpcServerLifecycle(int port, MeterRegistry metrics, BindableService service, ServerInterceptor... interceptors) {
-        this.server = NettyServerBuilder.forPort(port).executor(Executors.newVirtualThreadPerTaskExecutor())
-                .intercept(new MetricCollectingServerInterceptor(metrics)).addService(ServerInterceptors.intercept(service, interceptors)).addService(health.getHealthService()).build();
+        this(port, metrics, List.of(service), interceptors);
+    }
+
+    public GrpcServerLifecycle(int port, MeterRegistry metrics, List<? extends BindableService> services, ServerInterceptor... interceptors) {
+        NettyServerBuilder builder = NettyServerBuilder.forPort(port).executor(Executors.newVirtualThreadPerTaskExecutor()).intercept(new MetricCollectingServerInterceptor(metrics));
+        services.forEach(s -> builder.addService(ServerInterceptors.intercept(s, interceptors)));
+        this.server = builder.addService(health.getHealthService()).build();
     }
 
     @Override

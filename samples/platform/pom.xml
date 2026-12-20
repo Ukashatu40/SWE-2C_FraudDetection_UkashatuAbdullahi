@@ -34,6 +34,7 @@
     <module>risk-scoring</module>
     <module>card-core</module>
     <module>transaction-ingestion</module>
+    <module>gateway-guard</module>
   </modules>
 
   <properties>
@@ -43,6 +44,7 @@
     <json-schema-validator.version>3.0.9</json-schema-validator.version>
     <archunit.version>1.5.1</archunit.version>
     <onnxruntime.version>1.32.0</onnxruntime.version>
+    <envoy-api.version>1.0.55</envoy-api.version>
     <resilience4j.version>2.4.0</resilience4j.version>
     <jmh.version>1.37</jmh.version>
   </properties>

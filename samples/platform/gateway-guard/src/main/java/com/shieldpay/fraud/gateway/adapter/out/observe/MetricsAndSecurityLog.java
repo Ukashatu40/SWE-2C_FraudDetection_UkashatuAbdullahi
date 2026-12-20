@@ -1,0 +1,54 @@
+package com.shieldpay.fraud.gateway.adapter.out.observe;
+
+import com.shieldpay.fraud.gateway.application.Caller;
+import com.shieldpay.fraud.gateway.application.Observer;
+import com.shieldpay.fraud.gateway.application.RateLimiter.Tier;
+import com.shieldpay.fraud.gateway.application.Refusal;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import java.util.Optional;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Metrics for operations and one line per refusal for security. The log "security" goes to its own index (Day 13). */
+public final class MetricsAndSecurityLog implements Observer {
+
+    private static final Logger SECURITY = LoggerFactory.getLogger("security");
+
+    private final MeterRegistry metrics;
+
+    public MetricsAndSecurityLog(MeterRegistry metrics) {
+        this.metrics = metrics;
+    }
+
+    @Override
+    public void finished(String route, String outcome, long nanos) {
+        Timer.builder("gateway_check").tag("route", route).tag("outcome", outcome).register(metrics).record(nanos, TimeUnit.NANOSECONDS);
+    }
+
+    @Override
+    public void refused(String route, Refusal reason, Optional<Caller> caller, Optional<Tier> tier, String address, String correlationId) {
+        tier.ifPresent(t -> metrics.counter("gateway_rate_limited_total", "route", route, "tier", t.name()).increment());
+        String event = tier.isPresent() ? "rate_limit_exceeded" : reason == Refusal.UNAUTHENTICATED ? "client_authentication_failed" : "access_denied";
+        if (reason != Refusal.INVALID) {
+            SECURITY.info("event={} route={} reason={} tier={} account={} address={} correlation_id={}", event, route, reason, tier.map(Tier::name).orElse("-"), caller.map(Caller::account).orElse("-"), address, correlationId);
+        }
+    }
+
+    @Override
+    public void tightened(String clientId, double factor, boolean active) {
+        metrics.counter("gateway_adaptive_changes_total", "active", Boolean.toString(active)).increment();
+        SECURITY.info("event=adaptive_rate_limit_tightened account={} factor={} active={}", clientId, factor, active);
+    }
+
+    @Override
+    public void countedLocally() {
+        metrics.counter("gateway_counted_locally_total").increment();
+    }
+
+    @Override
+    public void cache(boolean hit) {
+        metrics.counter("gateway_answer_cache_total", "result", hit ? "hit" : "miss").increment();
+    }
+}

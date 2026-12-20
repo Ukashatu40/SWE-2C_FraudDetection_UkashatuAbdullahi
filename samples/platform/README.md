@@ -25,6 +25,7 @@ The decision path in code, built day by day next to the design. It uses the same
 | anomaly-detection | service: scores with the champion, challengers in shadow | ml-onnx, grpc-client, grpc-support |
 | graph-analysis | service: graph lookups, Kafka consumers, nightly jobs | graph-neo4j, grpc-support |
 | risk-scoring | service: asks the engines and decides | risk-core, grpc-client, grpc-support |
+| gateway-guard | decides about every request at the edge, next to Envoy: scopes, limits, schema, API keys, 5 s cache | grpc-support |
 | transaction-ingestion | service: accepts a payment, protects card and personal data, stores it, looks up, asks for the decision, publishes | card-core, grpc-client, grpc-support |
 
 Structure inside a service ([ADR-012](../../docs/adr/ADR-012-ports-and-adapters.md)):
@@ -42,7 +43,7 @@ Needs Java 25, Maven, Docker and the Python environment from the main README.
 | Command | What it does |
 |---|---|
 | `mvn install` | builds and runs all tests; the tests of Redis, Neo4j, Kafka and PostgreSQL start containers |
-| `./smoke.sh` | starts Redis, Kafka, Neo4j, PostgreSQL and all services, sends payments through the public contract, then stops one service after the other and checks the fallbacks |
+| `./smoke.sh` | starts Redis, Kafka, Neo4j, PostgreSQL and all services, sends payments through the public contract and through the gateway, then stops one service after the other and checks the fallbacks |
 | `./backtest.sh` | generates 31 days of synthetic data and writes [the report](../../docs/06-rules/backtest-report.md) |
 | `./train.sh` | exports the training data, trains the models in a container, writes `models/` and [the report](../../docs/07-ml/model-report.md) |
 | `./graph-study.sh` | replays the month through Neo4j, writes [the study](../../docs/08-graph/graph-study.md) and the graph answers for the decision study; about 15 minutes |
@@ -67,6 +68,7 @@ Settings come from environment variables: `GRPC_PORT`, `HTTP_PORT`, `CONFIG_DIR`
 | Other weights, limits or fallbacks | edit `configs/risk-scoring/policy.yaml`, run `decision-study.sh` |
 | Other inference engine | implement `ModelRunner` |
 | New market | add it to a cell in `configs/security/data-protection.yaml`; no code |
+| New route, client or limit at the gateway | edit `configs/gateway`, run `samples/gateway/generate_gateway.py` and `samples/api-contracts/build_openapi.py`, then `samples/gateway/gateway_test.py` |
 | New call between services | add the caller in `configs/grpc/service-policies.yaml`, run `samples/security/generate_security.py`; without it the mesh refuses the call |
 | New table or column of ingestion | add a migration `V2__...sql`; never change an old one |
 | Other database for the windows | implement `FeatureRepository` in a new adapter |
@@ -74,6 +76,7 @@ Settings come from environment variables: `GRPC_PORT`, `HTTP_PORT`, `CONFIG_DIR`
 
 ## Not built
 
+- The web application firewall at the edge, and the way of security events from the gateway into the audit trail. An identity provider is not part of the platform; the tests use a stand-in.
 - transaction-ingestion writes the raw and the enriched events, and graph-analysis reads them. Missing: events with evaluations, scores, graph signals or decisions, no repair consumer, no updates of reference data. Shadow rules and challengers run in the process instead of in a consumer.
 - Rules come from files. PostgreSQL, the management API and the scheduled release of a new rule set to running pods are specified only.
 - Batch features are read from Redis. The daily job that writes them is specified only.

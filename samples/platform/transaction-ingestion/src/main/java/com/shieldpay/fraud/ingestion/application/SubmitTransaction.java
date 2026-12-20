@@ -59,6 +59,9 @@ public final class SubmitTransaction {
         try {
             Answer answer = process(request, client);
             result = answer.replay() ? "REPLAY" : answer.decision().action();
+            if (!answer.replay()) {
+                observer.decided(client.id(), result);
+            }
             return answer;
         } catch (Refused e) {
             result = e.reason().name();

@@ -19,7 +19,7 @@ import com.tngtech.archunit.core.importer.ImportOption;
  */
 public final class HexagonalRules {
 
-    private static final String[] TECHNOLOGY = {"io.grpc..", "io.lettuce..", "io.micrometer..", "org.springframework..", "org.apache.kafka..", "org.neo4j..", "java.sql..", "javax.sql..", "com.zaxxer..", "ai.onnxruntime..", "io.github.resilience4j..", "com.shieldpay.fraud.grpc..", "com.shieldpay.fraud.client.."};
+    private static final String[] TECHNOLOGY = {"io.grpc..", "io.envoyproxy..", "io.lettuce..", "io.micrometer..", "org.springframework..", "org.apache.kafka..", "org.neo4j..", "java.sql..", "javax.sql..", "com.zaxxer..", "ai.onnxruntime..", "io.github.resilience4j..", "com.shieldpay.fraud.grpc..", "com.shieldpay.fraud.client.."};
 
     private HexagonalRules() {}
 

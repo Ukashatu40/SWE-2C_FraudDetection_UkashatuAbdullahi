@@ -23,11 +23,14 @@ stubs = tempfile.mkdtemp()
 subprocess.run([sys.executable, "-m", "grpc_tools.protoc", f"-I{ROOT / 'api-specs/protobuf'}", f"--python_out={stubs}", f"--grpc_python_out={stubs}",
                 *map(str, (ROOT / "api-specs/protobuf/fraud").rglob("*.proto"))], check=True)
 sys.path.insert(0, stubs)
+sys.path.insert(0, str(ROOT / "samples/gateway"))
+from edge_stack import Certificates, Client, Edge, Gateway, IdentityProvider  # noqa: E402
+from edge_stack import order as json_order  # noqa: E402
 from fraud.common.v1 import common_pb2 as pb  # noqa: E402
 from fraud.events.v1 import case_events_pb2 as ce, transaction_events_pb2 as te  # noqa: E402
 from fraud.services.v1 import detection_services_pb2 as ds, detection_services_pb2_grpc as dsg, transaction_api_pb2 as ta, transaction_api_pb2_grpc as tag  # noqa: E402
 
-processes, logs, containers = {}, {}, []
+processes, logs, containers, edges = {}, {}, [], []
 
 
 ports = iter(random.sample(range(20000, 30000), 500))  # below the range that systems use for outgoing connections
@@ -370,6 +373,26 @@ try:
     check("after the case is closed, a new card on that device is not approved, and the reason is the device", after.action != pb.DECISION_ACTION_AUTO_APPROVE and why.hops_to_known_fraud == 1, why.explanation_text)
     check("the same order from another device has no link to fraud", not why_not.HasField("hops_to_known_fraud"), f"score {control.risk_score}")
 
+    # The same platform from outside: HTTPS and JSON through the gateway.
+    work = pathlib.Path(tempfile.mkdtemp(prefix="smoke-gateway-"))
+    work.chmod(0o755)
+    tls, model = Certificates(work), Gateway(ROOT)
+    idp = IdentityProvider(tls, model.mesh.mesh["istio"]["jwt"])
+    edges.append(Edge(work, "smoke", tls, idp, address, {service: ti_rpc for service, _ in model.upstreams()}))
+    edges[0].wait()
+    partner, stranger = Client(edges[0], tls, "acquirer"), Client(edges[0], tls)
+    token = idp.token("acquirer-large-1", "transactions:submit cards:pan risk:read", certificate=tls.thumbprint("acquirer"))
+    wanted = json_order(f"{run_id}-edge", pan=card_number(900010))
+    for _ in range(50):  # the first calls of a new process miss their deadlines
+        status, headers, body = partner.send("POST", "/api/v1/transactions", token, wanted)
+        if status != 503:
+            break
+        time.sleep(0.2)
+    check("a payment with a card number goes through the gateway", status == 200 and body["action"].startswith("DECISION_ACTION_") and headers["x-ratelimit-limit"] == "1000", body)
+    check("without the certificate of the client it does not", stranger.send("POST", "/api/v1/transactions", token, wanted)[0] == 401)
+    check("the card number is not in the logs of the gateway", card_number(900010) not in edges[0].logs() + edges[0].log_file.read_text())
+    check("decisions are counted per client, for the adaptive limit", f'client_decisions_total{{action="{body["action"].removeprefix("DECISION_ACTION_")}",client_id="acquirer-large-1"}}' in metrics_of(ti_http))
+
     metrics = metrics_of(re_http)
     check("every rule has its own metric", 'rule_evaluation_seconds_bucket{' in metrics and 'rule="VEL-001"' in metrics and 'mode="shadow"' in metrics)
 
@@ -405,6 +428,8 @@ try:
     check("without feature-store a compromised card is still blocked", evaluate(lost).block_requested)
     print("All smoke checks passed.")
 finally:
+    for edge in edges:
+        edge.stop()
     for p in processes.values():
         p.terminate()
     for p in processes.values():

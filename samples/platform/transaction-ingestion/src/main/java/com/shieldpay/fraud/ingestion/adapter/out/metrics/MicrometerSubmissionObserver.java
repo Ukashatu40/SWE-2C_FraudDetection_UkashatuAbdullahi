@@ -18,6 +18,12 @@ public final class MicrometerSubmissionObserver implements SubmissionObserver {
         Timer.builder("submission").tag("result", result).register(metrics).record(nanos, TimeUnit.NANOSECONDS);
     }
 
+    /** The client id comes from a checked token, so the number of time series is the number of contracts. */
+    @Override
+    public void decided(String client, String action) {
+        metrics.counter("client_decisions_total", "client_id", client, "action", action).increment();
+    }
+
     @Override
     public void splitCard() {
         metrics.counter("cards_with_two_names_total").increment();
