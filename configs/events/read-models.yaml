@@ -114,19 +114,25 @@ read_models:
   - id: RM-CASE-BACKLOG
     kind: stream
     owner: analytics
-    purpose: "Open cases by status, priority and age, and cases past the 4 hour review SLA [PDF p.12]."
-    query: "Counts per status and priority, and counts per age bucket with the number of SLA breaches."
-    note: "Relies on fraud.cases.events being keyed by case_id so that all events of a case are in one partition and arrive in order."
+    purpose: "Open cases by priority, by analyst and by age, the average resolution time, and cases past the 4 hour review SLA [PDF pp.12, 31]."
+    query: "Counts per status, priority and analyst; counts per age bucket with the number of SLA breaches; average resolution time per priority and hour."
+    note: "Relies on fraud.cases.events being keyed by case_id so that all events of a case are in one partition and arrive in order. Resolution time is resolved_at minus created_at from the case state."
     nodes:
       - {id: n1, op: source, topic: fraud.cases.events, events: [case_created, case_assigned, case_escalated, case_resolved, case_reopened, case_cancelled], expect_key: case_id}
       - {id: n2, op: table, inputs: [n1], detail: "case_state keyed by case_id: status, priority, assignee, created_at (state store case-state)"}
-      - {id: n3, op: aggregate, inputs: [n2], detail: "count per status and priority with an adder and a subtractor, so an update moves a case between groups"}
-      - {id: n4, op: sink, inputs: [n3], store: postgres, table: case_backlog_counts, detail: "upsert on status, priority"}
+      - {id: n3, op: aggregate, inputs: [n2], detail: "count per status, priority and assignee with an adder and a subtractor, so an update moves a case between groups"}
+      - {id: n4, op: sink, inputs: [n3], store: postgres, table: case_backlog_counts, detail: "upsert on status, priority, assignee"}
       - {id: n5, op: punctuate, inputs: [n2], period_s: 60, detail: "recompute age buckets (under 1 hour, 1 to 4 hours, over 4 hours) and SLA breaches from the state store, because age changes without events"}
       - {id: n6, op: sink, inputs: [n5], store: postgres, table: case_backlog_age, detail: "upsert on age_bucket, priority"}
+      - {id: n7, op: filter, inputs: [n1], detail: "case_resolved events only"}
+      - {id: n8, op: map, inputs: [n7, n2], detail: "stream-table lookup of priority and created_at in case_state by case_id; resolution time = resolved_at minus created_at"}
+      - {id: n9, op: window, inputs: [n8], window: {type: tumbling, size_s: 3600, grace_s: 60}}
+      - {id: n10, op: aggregate, inputs: [n9], detail: "count and sum of resolution time per priority, so the average is sum divided by count at query time"}
+      - {id: n11, op: sink, inputs: [n10], store: postgres, table: case_resolution_time_1h, detail: "upsert on bucket_start, priority"}
     outputs:
-      - {name: Backlog counts, node: n4, class: continuous, emit: on_update, max_staleness_s: 5}
+      - {name: Backlog counts by priority and analyst, node: n4, class: continuous, emit: on_update, max_staleness_s: 5}
       - {name: Age buckets and SLA breaches, node: n6, class: minute, emit: periodic, period_s: 60, max_staleness_s: 90}
+      - {name: Average resolution time, node: n11, class: continuous, emit: on_update, max_staleness_s: 5}
     rebuild: "Reset the consumer group; the case_state table is rebuilt from 7 days of case events. Cases older than 7 days that are still open are loaded once from the case-management database."
 
   - id: RM-CASE-TIMELINE

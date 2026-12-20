@@ -178,7 +178,7 @@ storage:
       }
     - {
         risk: "A compromised chain builder appends false entries",
-        mitigation: "mTLS between producers and the audit service, producers sign their audit events (Day 9 security design)",
+        mitigation: "mTLS between producers and the audit service, producers sign their audit events (Day 10 security design)",
         residual: "A false entry would be chained like a true one; the chain proves order and integrity, not truth.",
       }
     - {

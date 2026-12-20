@@ -29,5 +29,5 @@ The brief requires an audit store that no application, administrator or database
 ## Consequences
 
 - About 51 TB compressed over 7 years at design volume (ASSUMED sizes), dominated by decision entries of about 4 KB. The storage cost enters the Day 14 cost model.
-- The chain proves order and integrity, not truth: a compromised chain builder could append false entries. Producer signatures are a Day 9 item. The intake guard catches card numbers and email addresses only.
+- The chain proves order and integrity, not truth: a compromised chain builder could append false entries. Producer signatures are a Day 10 item. The intake guard catches card numbers and email addresses only.
 - Open: the DR location of the IN chain must satisfy data localisation; legal review of the erasure reading; the PAN lookup operation; the contract for the audit API (part 3c).

@@ -150,11 +150,11 @@ Diagram: diagrams/cqrs/RM-MODEL-PERFORMANCE.md
 
 Kind: stream. Owner: analytics. Refresh in the event model: continuous.
 
-Purpose: Open cases by status, priority and age, and cases past the 4 hour review SLA [PDF p.12].
+Purpose: Open cases by priority, by analyst and by age, the average resolution time, and cases past the 4 hour review SLA [PDF pp.12, 31].
 
-Query side: Counts per status and priority, and counts per age bucket with the number of SLA breaches.
+Query side: Counts per status, priority and analyst; counts per age bucket with the number of SLA breaches; average resolution time per priority and hour.
 
-Limit to know: Relies on fraud.cases.events being keyed by case_id so that all events of a case are in one partition and arrive in order.
+Limit to know: Relies on fraud.cases.events being keyed by case_id so that all events of a case are in one partition and arrive in order. Resolution time is resolved_at minus created_at from the case state.
 
 ### Topology
 
@@ -162,17 +162,23 @@ Limit to know: Relies on fraud.cases.events being keyed by case_id so that all e
 |---|---|---|---|
 | n1 | source |  | fraud.cases.events: case_created, case_assigned, case_escalated, case_resolved, case_reopened, case_cancelled |
 | n2 | table | n1 | case_state keyed by case_id: status, priority, assignee, created_at (state store case-state) |
-| n3 | aggregate | n2 | count per status and priority with an adder and a subtractor, so an update moves a case between groups |
-| n4 | sink | n3 | postgres.case_backlog_counts. upsert on status, priority |
+| n3 | aggregate | n2 | count per status, priority and assignee with an adder and a subtractor, so an update moves a case between groups |
+| n4 | sink | n3 | postgres.case_backlog_counts. upsert on status, priority, assignee |
 | n5 | punctuate | n2 | recompute age buckets (under 1 hour, 1 to 4 hours, over 4 hours) and SLA breaches from the state store, because age changes without events |
 | n6 | sink | n5 | postgres.case_backlog_age. upsert on age_bucket, priority |
+| n7 | filter | n1 | case_resolved events only |
+| n8 | map | n7, n2 | stream-table lookup of priority and created_at in case_state by case_id; resolution time = resolved_at minus created_at |
+| n9 | window | n8 | tumbling 3600 s, grace 60 s |
+| n10 | aggregate | n9 | count and sum of resolution time per priority, so the average is sum divided by count at query time |
+| n11 | sink | n10 | postgres.case_resolution_time_1h. upsert on bucket_start, priority |
 
 ### Outputs and staleness
 
 | Output | Class | Emit | Derived lower bound | Declared maximum |
 |---|---|---|---:|---:|
-| Backlog counts | continuous | on_update | 2 s | 5 s |
+| Backlog counts by priority and analyst | continuous | on_update | 2 s | 5 s |
 | Age buckets and SLA breaches | minute | periodic | 62 s | 90 s |
+| Average resolution time | continuous | on_update | 2 s | 5 s |
 
 Rebuild: Reset the consumer group; the case_state table is rebuilt from 7 days of case events. Cases older than 7 days that are still open are loaded once from the case-management database.
 

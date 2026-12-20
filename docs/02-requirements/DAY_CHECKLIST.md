@@ -5,45 +5,45 @@ Cutoff: 11:59 PM IST each day (2% penalty per late day). Row IDs refer to REQUIR
 Part D assigns no day to the Part C designs, fallback matrix, chaos experiments or cost model. Placement below is a planning choice, marked (placed).
 
 ## Day 1 - Day01_Domain_Immersion
-- [ ] D01-01 glossary, 50+ terms
-- [ ] D01-02 monolith analysis (capabilities, integrations, pain points)
-- [ ] D01-03 external integrations list
-- [ ] D01-04 initial Event Storming export
-- [ ] SUB-06 work log
-- [ ] Gate: every fact in B1.1 (p.18) appears in the analysis
+- [x] D01-01 glossary, 50+ terms
+- [x] D01-02 monolith analysis (capabilities, integrations, pain points)
+- [x] D01-03 external integrations list
+- [x] D01-04 initial Event Storming export
+- [x] SUB-06 work log
+- [x] Gate: every fact in B1.1 (p.18) appears in the analysis
 
 ## Day 2 - Day02_Service_Decomposition
-- [ ] D02-01 bounded context map
-- [ ] D02-02 granularity rationale against six heuristics
-- [ ] D02-03 context map
-- [ ] D02-04 C4 L1
-- [ ] D02-05 service decomposition table
-- [ ] D02-06 draft C4 L2
-- [ ] Gate: decide where Card Management and Reference Data live (sagas on pp.7, 31 need a card service)
+- [x] D02-01 bounded context map
+- [x] D02-02 granularity rationale against six heuristics
+- [x] D02-03 context map
+- [x] D02-04 C4 L1
+- [x] D02-05 service decomposition table
+- [x] D02-06 draft C4 L2
+- [x] Gate: decide where Card Management and Reference Data live (sagas on pp.7, 31 need a card service)
 
 ## Day 3 - Day03_C4_Diagrams
-- [ ] D03-01 final C4 L2
-- [ ] D03-02 C4 L3 for four core services
-- [ ] D03-03 SLA table
-- [ ] D03-04 polyglot persistence document
-- [ ] A-04 latency budget v1 (resolve the 100/200 ms conflict explicitly)
+- [x] D03-01 final C4 L2
+- [x] D03-02 C4 L3 for four core services
+- [x] D03-03 SLA table
+- [x] D03-04 polyglot persistence document
+- [x] A-04 latency budget v1 (resolve the 100/200 ms conflict explicitly)
 
 ## Day 4 - Day04_Kafka_Design
-- [ ] D04-01 topics (8+), D04-02 nine schemas, D04-03 registry config, D04-04 DLQ
-- [ ] Gate: one topic naming convention used everywhere (conflict between pp.6-7 and p.30)
+- [x] D04-01 topics (8+), D04-02 nine schemas, D04-03 registry config, D04-04 DLQ
+- [x] Gate: one topic naming convention used everywhere (conflict between pp.6-7 and p.30)
 
 ## Day 5 - Day05_API_Contracts
-- [ ] D05-01 and D05-02 OpenAPI with the seven minimum endpoints
-- [ ] D05-03 and D05-04 six gRPC services with deadlines, retries, status codes
-- [ ] D05-05 gateway routing, D05-06 auth documentation
-- [ ] Gate: deadlines add up to the Day 3 budget
+- [x] D05-01 and D05-02 OpenAPI with the seven minimum endpoints
+- [x] D05-03 and D05-04 six gRPC services with deadlines, retries, status codes
+- [x] D05-05 gateway routing, D05-06 auth documentation
+- [x] Gate: deadlines add up to the Day 3 budget
 
 ## Day 6 - Day06_EDA_Specification
-- [ ] D06-01 Event Storming, 50+ events
-- [ ] D06-02 to D06-04 three sagas with compensation
-- [ ] D06-05 and D06-06 five CQRS views with topologies
-- [ ] A-10 consistency register
-- [ ] (placed) CS-04 Audit service design
+- [x] D06-01 Event Storming, 50+ events
+- [x] D06-02 to D06-04 three sagas with compensation
+- [x] D06-05 and D06-06 five CQRS views with topologies
+- [x] A-10 consistency register
+- [x] (placed) CS-04 Audit service design
 
 ## Day 7 - Day07_Rule_Engine_Design
 - [ ] D07-01 to D07-08 schema, JSON Schema, 20 rules, lifecycle, versioning, simulation, shadow, monitoring

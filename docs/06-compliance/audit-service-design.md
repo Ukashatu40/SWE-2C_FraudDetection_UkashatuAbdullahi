@@ -80,7 +80,7 @@ Diagrams: diagrams/audit/01-architecture.md and diagrams/audit/02-hash-chain-str
 | Risk | Mitigation | What remains |
 |---|---|---|
 | Cloud account or organisation takeover | Separate anchor account, MFA and break-glass procedure, object lock in compliance mode | A takeover of both accounts can still destroy evidence; detection relies on anchors held elsewhere. |
-| A compromised chain builder appends false entries | mTLS between producers and the audit service, producers sign their audit events (Day 9 security design) | A false entry would be chained like a true one; the chain proves order and integrity, not truth. |
+| A compromised chain builder appends false entries | mTLS between producers and the audit service, producers sign their audit events (Day 10 security design) | A false entry would be chained like a true one; the chain proves order and integrity, not truth. |
 | Producers omit audit events | Gap detection on sequence numbers per producer and the hourly verification job | An event never sent is not seen until a reconciliation against the source database. |
 | A producer puts a raw identifier into a state field | The intake guard scans for card numbers and email addresses | Other identifiers are not caught by a pattern scan; the rule is enforced in the producers' tests. |
 

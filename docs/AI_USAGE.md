@@ -5,5 +5,6 @@ Required by section E5 of the brief. This file records where AI assistance was u
 | Date | Tool | Used for | Owner action (modified / verified / rejected) |
 |---|---|---|---|
 | 2026-11-28 | Claude | Reading the brief, drafting the requirements matrix, checklist and inconsistency log, comparing implementation languages | To be completed by owner after review |
+| 2026-12-20 | Claude Code | Day 6 close-out: migration plan, check runner, link and diagram export checks, CI workflow, README, status and traceability updates. Plan for Days 7 to 15 | To be completed by owner after review |
 
 Policy reminder: AI output is a draft. Every design decision in the final submission must be one the owner can explain without notes.
