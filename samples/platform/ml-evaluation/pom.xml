@@ -8,6 +8,7 @@
     <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>ml-onnx</artifactId></dependency>
     <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>rule-simulation</artifactId></dependency>
     <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>risk-core</artifactId></dependency>
+    <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>graph-neo4j</artifactId></dependency>
     <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
     <dependency><groupId>org.assertj</groupId><artifactId>assertj-core</artifactId><scope>test</scope></dependency>
     <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>architecture-rules</artifactId><scope>test</scope></dependency>

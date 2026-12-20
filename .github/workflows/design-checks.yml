@@ -30,7 +30,7 @@ jobs:
 
   platform:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -43,7 +43,8 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -r samples/requirements.txt
-      - run: mvn -B install
+      # A download that fails once must not fail the build.
+      - run: mvn -B -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.serviceUnavailable=429,502,503,504 install
         working-directory: samples/platform
       - run: ./smoke.sh
         working-directory: samples/platform

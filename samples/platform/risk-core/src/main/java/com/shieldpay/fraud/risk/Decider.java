@@ -71,6 +71,10 @@ public final class Decider {
             // Our own failure may cost a customer some time, but must not block the payment by itself.
             margin = Math.min(margin, Math.max(0, profile.declineFrom() - 1 - score));
             score += margin;
+            if (!scores.containsKey(Engine.ENGINE_RULES) && !scores.containsKey(Engine.ENGINE_ML)) {
+                // Most fraud has no link in the graph, so a silent graph alone is no reason to approve.
+                score = Math.max(score, Math.max(policy.nothingKnownScore(), profile.approveBelow()));
+            }
             scores.forEach((engine, s) -> decision.addContributions(EngineContribution.newBuilder().setEngine(engine).setScore(s).setWeight(result.weights().get(engine))
                     .setWeightedContribution((int) Math.round(result.points().get(engine))).setAvailable(true)));
         }
@@ -98,7 +102,8 @@ public final class Decider {
     }
 
     private static boolean partial(Engine engine, Signals s) {
-        return engine == Engine.ENGINE_RULES && s.rules().orElseThrow().getDegraded() || engine == Engine.ENGINE_ML && s.ml().orElseThrow().getMissingFeaturesCount() > 0;
+        return engine == Engine.ENGINE_RULES && s.rules().orElseThrow().getDegraded() || engine == Engine.ENGINE_ML && s.ml().orElseThrow().getMissingFeaturesCount() > 0
+                || engine == Engine.ENGINE_GRAPH && s.graph().orElseThrow().getDegraded();
     }
 
     private static DecisionAction action(int score, Profile p) {
@@ -122,7 +127,10 @@ public final class Decider {
             m.getModelScoresList().stream().filter(x -> x.getRole() == ModelRole.MODEL_ROLE_CHAMPION).findFirst().map(ModelScore::getModelVersion).ifPresent(decision::setModelVersion);
         });
         signals.graph().ifPresent(g -> {
-            decision.addAllGraphRelationships(g.getRelationshipsList()).setCommunitySuspicionScore(g.getCommunitySuspicionScore()).setGraphCentralityRank(g.getCentralityRank());
+            decision.addAllGraphRelationships(g.getRelationshipsList()).addAllTopologyMatches(g.getTopologyMatchesList()).setCommunitySuspicionScore(g.getCommunitySuspicionScore());
+            if (g.getCentralityRank() > 0) {
+                decision.setGraphCentralityRank(g.getCentralityRank());
+            }
             if (g.hasHopsToKnownFraud()) {
                 decision.setHopsToKnownFraud(g.getHopsToKnownFraud());
             }

@@ -5,6 +5,7 @@ import com.shieldpay.fraud.events.v1.Engine;
 import com.shieldpay.fraud.events.v1.EngineContribution;
 import com.shieldpay.fraud.events.v1.FeatureContribution;
 import com.shieldpay.fraud.events.v1.RiskDecisionOrBuilder;
+import com.shieldpay.fraud.events.v1.TopologyMatch;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -27,6 +28,7 @@ final class Explanation {
         if (d.getGraphRelationshipsCount() > 0) {
             codes.add("GRAPH_LINK");
         }
+        d.getTopologyMatchesList().forEach(m -> codes.add("GRAPH_" + m.getTemplateId()));
         d.getDegradedComponentsList().forEach(c -> codes.add("FALLBACK_" + c.toUpperCase(Locale.ROOT).replace(':', '_')));
         return codes;
     }
@@ -56,7 +58,14 @@ final class Explanation {
             s.append(" Raised the ML score most: ").append(raised.stream().map(FeatureContribution::getFeatureName).collect(Collectors.joining(", "))).append('.');
         }
         if (d.hasHopsToKnownFraud()) {
-            s.append(" The card is ").append(d.getHopsToKnownFraud()).append(" steps from confirmed fraud.");
+            s.append(switch (d.getHopsToKnownFraud()) {
+                case 0 -> " The card belongs to a confirmed fraudster.";
+                case 1 -> " The card is 1 step from confirmed fraud.";
+                default -> " The card is " + d.getHopsToKnownFraud() + " steps from confirmed fraud.";
+            });
+        }
+        if (d.getTopologyMatchesCount() > 0) {
+            s.append(" Known patterns: ").append(d.getTopologyMatchesList().stream().map(TopologyMatch::getTemplateName).collect(Collectors.joining(", "))).append('.');
         }
         if (d.getDegraded()) {
             s.append(" Not complete: ").append(String.join(", ", d.getDegradedComponentsList())).append(d.getSafetyMarginApplied() > 0 ? "; " + d.getSafetyMarginApplied() + " points were added for safety." : "; a stricter approval limit was used.");

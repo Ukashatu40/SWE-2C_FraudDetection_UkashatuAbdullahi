@@ -24,32 +24,36 @@ import com.shieldpay.fraud.rules.RuleCompiler;
 import com.shieldpay.fraud.rules.RuleEvaluator;
 import com.shieldpay.fraud.rules.RuleSet;
 import com.shieldpay.fraud.rules.RuleSetFiles;
+import com.shieldpay.fraud.services.v1.AnalyseRelationshipsResponse;
 import com.shieldpay.fraud.services.v1.EvaluateResponse;
 import com.shieldpay.fraud.services.v1.ScoreResponse;
 import com.shieldpay.fraud.simulation.DatasetFile;
 import com.shieldpay.fraud.simulation.LabelledTransaction;
-import java.nio.charset.StandardCharsets;
+import java.io.BufferedInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.stream.Stream;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /**
  * Replays the holdout days through rules, model and decision code of production, once for every strategy and once for
  * every failure. This is where the accuracy figures of the fallback matrix (p.25) come from.
+ *
+ * <p>The answers of the graph come from GraphReplay (graph-study.sh), because they need a database.
  *
  * <p>Arguments: configuration directory, dataset directory, model directory, report file.
  */
@@ -131,7 +135,8 @@ public final class DecisionStudy {
     public static void main(String[] args) throws Exception {
         Path configs = Path.of(args[0]);
         JsonNode split = new YAMLMapper().readTree(Files.readString(configs.resolve("ml/training.yaml"))).get("split");
-        String report = new DecisionStudy(configs, Path.of(args[2])).run(RiskPolicy.load(configs), DatasetFile.read(Path.of(args[1])), split, fingerprint(configs, Path.of(args[2])));
+        String report = new DecisionStudy(configs, Path.of(args[2])).run(RiskPolicy.load(configs), DatasetFile.read(Path.of(args[1])), graphAnswers(Path.of(args[1]).resolve("graph-signals.bin")), split,
+                fingerprint(configs, Path.of(args[2])));
         Files.createDirectories(Path.of(args[3]).getParent());
         Files.writeString(Path.of(args[3]), report);
         System.out.println(report);
@@ -139,20 +144,26 @@ public final class DecisionStudy {
 
     /** SHA-256 over every file that influences the result. samples/ml/ml_lib.py computes the same value. */
     private static String fingerprint(Path configs, Path models) throws Exception {
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        List<Path> files = new ArrayList<>();
-        try (Stream<Path> catalogue = Files.list(configs.resolve("rules/catalogue"))) {
-            catalogue.sorted().forEach(files::add);
-        }
+        List<Path> files = new ArrayList<>(Fingerprints.sorted(configs.resolve("rules/catalogue")));
         for (String f : List.of("rules/rule-set.yaml", "rules/reference-sample.yaml", "features/windows.yaml", "ml/features.yaml", "ml/training.yaml", "ml/deployment.yaml", "risk-scoring/policy.yaml")) {
             files.add(configs.resolve(f));
         }
         files.add(models.resolve(Deployment.load(configs).champion()).resolve("model.json"));
-        for (Path file : files) {
-            digest.update(file.getFileName().toString().getBytes(StandardCharsets.UTF_8));
-            digest.update(Files.readAllBytes(file));
+        files.addAll(Fingerprints.graphFiles(configs)); // graph-signals.bin depends on them
+        return Fingerprints.of(files);
+    }
+
+    private static Map<String, AnalyseRelationshipsResponse> graphAnswers(Path file) throws IOException {
+        if (!Files.exists(file)) {
+            throw new IllegalStateException(file + " is missing: run graph-study.sh first");
         }
-        return HexFormat.of().formatHex(digest.digest()).substring(0, 16);
+        Map<String, AnalyseRelationshipsResponse> answers = new HashMap<>();
+        try (InputStream in = new BufferedInputStream(Files.newInputStream(file))) {
+            for (EnrichedTransaction id = EnrichedTransaction.parseDelimitedFrom(in); id != null; id = EnrichedTransaction.parseDelimitedFrom(in)) {
+                answers.put(id.getCore().getTransactionId(), AnalyseRelationshipsResponse.parseDelimitedFrom(in));
+            }
+        }
+        return answers;
     }
 
     private Optional<EvaluateResponse> rules(EnrichedTransaction tx, Map<String, Object> store, Set<String> lost) {
@@ -167,7 +178,7 @@ public final class DecisionStudy {
         return ScoreResponse.newBuilder().setMlScore(p.score()).addAllMissingFeatures(input.unavailable()).build();
     }
 
-    private String run(RiskPolicy policy, List<LabelledTransaction> history, JsonNode split, String fingerprint) {
+    private String run(RiskPolicy policy, List<LabelledTransaction> history, Map<String, AnalyseRelationshipsResponse> graph, JsonNode split, String fingerprint) {
         Map<String, Decider> strategies = new LinkedHashMap<>();
         strategies.put("Weighted linear", new Decider(policy.withStrategy(AggregationStrategy.AGGREGATION_STRATEGY_WEIGHTED_LINEAR)));
         strategies.put("Maximum of signals", new Decider(policy.withStrategy(AggregationStrategy.AGGREGATION_STRATEGY_MAX)));
@@ -212,24 +223,28 @@ public final class DecisionStudy {
             lastHour = at / 3600;
             var r = rules(tx, store, Set.of());
             var m = Optional.of(ml(tx, store, Set.of(), List.of(day, hour)));
-            Signals all = new Signals(r, m, Optional.empty());
+            var g = Optional.of(Objects.requireNonNull(graph.get(tx.getCore().getTransactionId()), "graph-signals.bin belongs to other data: run graph-study.sh again"));
+            Signals all = new Signals(r, m, g);
             strategies.forEach((name, decider) -> byStrategy.computeIfAbsent(name, k -> new Tally()).add(item, decider.decide(tx, all).getAction()));
             EnrichedTransaction noProfile = tx.toBuilder().setProfile(ProfileSummary.newBuilder().setIsDefaultProfile(true)).build();
             EnrichedTransaction noDeviceRisk = tx.hasDevice() ? tx.toBuilder().setDevice(tx.getDevice().toBuilder().clear().setLookupSkipped(true)).build() : tx;
             Map<String, Signals> failures = new LinkedHashMap<>();
             failures.put("Nothing", all);
-            failures.put("anomaly-detection", new Signals(r, Optional.empty(), Optional.empty()));
-            failures.put("rule-engine", new Signals(Optional.empty(), m, Optional.empty()));
-            failures.put("rule-engine and anomaly-detection", new Signals(Optional.empty(), Optional.empty(), Optional.empty()));
-            failures.put("feature-store", new Signals(rules(tx, Map.of(), everything), Optional.of(ml(tx, Map.of(), everything, List.of())), Optional.empty()));
-            failures.put("customer-profile", new Signals(rules(noProfile, store, Set.of()), Optional.of(ml(noProfile, store, Set.of(), List.of())), Optional.empty()));
-            failures.put("device-risk lookup", new Signals(rules(noDeviceRisk, store, Set.of()), Optional.of(ml(noDeviceRisk, store, Set.of(), List.of())), Optional.empty()));
+            failures.put("anomaly-detection", new Signals(r, Optional.empty(), g));
+            failures.put("rule-engine", new Signals(Optional.empty(), m, g));
+            failures.put("graph-analysis", new Signals(r, m, Optional.empty()));
+            failures.put("rule-engine and anomaly-detection", new Signals(Optional.empty(), Optional.empty(), g));
+            failures.put("all three engines", new Signals(Optional.empty(), Optional.empty(), Optional.empty()));
+            failures.put("feature-store", new Signals(rules(tx, Map.of(), everything), Optional.of(ml(tx, Map.of(), everything, List.of())), g));
+            failures.put("customer-profile", new Signals(rules(noProfile, store, Set.of()), Optional.of(ml(noProfile, store, Set.of(), List.of())), g));
+            failures.put("device-risk lookup", new Signals(rules(noDeviceRisk, store, Set.of()), Optional.of(ml(noDeviceRisk, store, Set.of(), List.of())), g));
             failures.forEach((name, s) -> {
                 RiskDecision.Builder decision = configured.decide(tx, s);
                 byFailure.computeIfAbsent(name, k -> new Tally()).add(item, decision.getAction());
                 limits.computeIfAbsent(name, k -> new Limits()).add(item, decision, s);
-                if (item.fraud() && name.equals("Nothing")) {
-                    byPattern.computeIfAbsent(item.pattern().replace('_', ' '), k -> new long[4])[decision.getAction().getNumber() - 1]++;
+                if (item.fraud() && (name.equals("Nothing") || name.equals("graph-analysis"))) {
+                    int offset = name.equals("Nothing") ? 0 : 4; // the last four without the graph
+                    byPattern.computeIfAbsent(item.pattern().replace('_', ' '), k -> new long[8])[offset + decision.getAction().getNumber() - 1]++;
                 }
             });
             ml(tx.toBuilder().setBaseAmount(tx.getBaseAmount().toBuilder().setAmountMinor(tx.getBaseAmount().getAmountMinor() * 2)).build(), store, Set.of(), List.of(dearer));
@@ -244,12 +259,12 @@ public final class DecisionStudy {
                           List<Drift.Result> rolling, Drift.Result dearer, Drift.Result online) {
         StringBuilder s = new StringBuilder("# Decision study (generated)\n\nGenerated by samples/platform/ml-evaluation from synthetic data. Do not edit by hand.\n\n");
         Tally base = byFailure.get("Nothing");
-        s.append(String.format(Locale.ROOT, "**SIMULATED.** The holdout days run through the rule engine, the model and the decision code of production. The data is invented, so only the differences between rows mean something. %,d genuine and %,d fraudulent transactions. Policy %s, model %s, rule set %s, configuration fingerprint `%s`. The graph engine is not part of it.%n%n",
+        s.append(String.format(Locale.ROOT, "**SIMULATED.** The holdout days run through the rule engine, the model and the decision code of production. The data is invented, so only the differences between rows mean something. %,d genuine and %,d fraudulent transactions. Policy %s, model %s, rule set %s, configuration fingerprint `%s`. The answers of the graph come from [graph-study.md](../08-graph/graph-study.md).%n%n",
                 (long) Tally.sum(base.genuine), (long) Tally.sum(base.fraud), policy.version(), scorer.model().version(), rules.version(), fingerprint));
         s.append("\"Not approved\" means step-up, review or decline. How many fraudsters fail a step-up is not known.\n\n## Strategies\n\n").append(String.format(HEADER, "Strategy"));
         byStrategy.forEach((name, t) -> s.append(t.row(name)));
-        s.append("\n## By fraud pattern\n\nWith the configured strategy and all services running.\n\n| Pattern | Transactions | Approved | Step-up | Review | Declined |\n|---|---:|---:|---:|---:|---:|\n");
-        byPattern.forEach((name, n) -> s.append(String.format(Locale.ROOT, "| %s | %d | %d | %d | %d | %d |%n", name, n[0] + n[1] + n[2] + n[3], n[0], n[1], n[2], n[3])));
+        s.append("\n## By fraud pattern\n\nWith the configured strategy and all services running. The last two columns show the same without graph-analysis.\n\n| Pattern | Transactions | Approved | Step-up | Review | Declined | Without graph: approved | Without graph: declined |\n|---|---:|---:|---:|---:|---:|---:|---:|\n");
+        byPattern.forEach((name, n) -> s.append(String.format(Locale.ROOT, "| %s | %d | %d | %d | %d | %d | %d | %d |%n", name, n[0] + n[1] + n[2] + n[3], n[0], n[1], n[2], n[3], n[4], n[7])));
         s.append("\n## What a failure costs\n\n").append(String.format(HEADER, "Not available"));
         byFailure.forEach((name, t) -> s.append(t.row(name)));
         s.append("\n## Approval limit during a failure\n\nFraud not approved / genuine transactions not approved, when everything below the limit is approved. The limits of the fallbacks in policy.yaml were chosen from this table: as strict as possible while at most about 2% of genuine customers are asked for a step-up.\n\n| Not available");
@@ -257,7 +272,7 @@ public final class DecisionStudy {
             s.append(" | ").append(v);
         }
         s.append(" |\n|---").append("|---:".repeat(Limits.VALUES.length)).append("|\n");
-        limits.entrySet().stream().filter(e -> !e.getKey().equals("rule-engine and anomaly-detection")).forEach(e -> s.append(e.getValue().row(e.getKey())));
+        limits.entrySet().stream().filter(e -> !Set.of("rule-engine and anomaly-detection", "all three engines").contains(e.getKey())).forEach(e -> s.append(e.getValue().row(e.getKey())));
         s.append("\n## Rule score as evidence\n\nMeasured on the calibration days. The Bayesian table in policy.yaml uses these figures.\n\n| Rule score | Transactions | Fraud |\n|---|---:|---:|\n");
         evidence.forEach((bucket, n) -> s.append(String.format(Locale.ROOT, "| %s | %,d | %.2f%% |%n", bucket == 0 ? "0" : bucket == 6 ? "over 500" : (bucket * 100 - 99) + " to " + bucket * 100, n[0] + n[1], 100.0 * n[1] / (n[0] + n[1]))));
         s.append("\n## Drift monitor\n\nThe holdout days contain no drift, so every alert in the first two rows is false. The hour and the weekend flag are not watched.\n\n| Comparison with the training data | Checks | Checks with an alert (PSI over 0.25) | Features over 0.25 | Largest KS distance |\n|---|---:|---:|---|---:|\n");

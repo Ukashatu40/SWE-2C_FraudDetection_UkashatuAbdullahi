@@ -36,8 +36,8 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 class DeciderTest {
 
     private static final Path CONFIGS = Path.of(System.getProperty("repo.root"), "configs");
-    /** The real policy with the graph engine switched on. */
-    private static final RiskPolicy POLICY = policy(y -> y.replace("graph: {enabled: false}", "graph: {enabled: true}"));
+    /** The real policy. */
+    private static final RiskPolicy POLICY = policy(UnaryOperator.identity());
 
     private static RiskPolicy policy(UnaryOperator<String> change) {
         try {
@@ -168,6 +168,14 @@ class DeciderTest {
         RiskDecision d = decide(BAYES, ONLINE, signals(null, null, null));
         assertThat(d.getAction()).isEqualTo(DECISION_ACTION_STEP_UP_AUTH);
         assertThat(d.getExplanationText()).contains("No engine answered");
+    }
+
+    @Test
+    void aSilentGraphAloneIsNoReasonToApprove() {
+        for (AggregationStrategy strategy : new AggregationStrategy[] {WEIGHTED, MAX, BAYES}) {
+            assertThat(decide(strategy, ONLINE, signals(null, null, graph(0))).getAction()).isEqualTo(DECISION_ACTION_STEP_UP_AUTH);
+        }
+        assertThat(decide(MAX, ONLINE, signals(null, null, graph(700))).getAction()).as("what the graph finds still counts").isEqualTo(DECISION_ACTION_MANUAL_REVIEW);
     }
 
     @Test

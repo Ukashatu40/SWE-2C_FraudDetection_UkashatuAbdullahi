@@ -1,7 +1,8 @@
 """Generate 31 days of synthetic transactions for the rule backtest. Run from the repository root.
 
 Usage: generate_dataset.py [output directory]
-Writes transactions.bin (length-delimited EnrichedTransaction) and labels.csv (label and daily batch features).
+Writes transactions.bin (length-delimited EnrichedTransaction), labels.csv (label and daily batch features) and
+identities.bin (length-delimited CustomerProfileUpdated: phone, email and home address of every customer).
 
 The same seed always gives the same data. Everything is invented (SIMULATED): the attack patterns follow the brief
 (pp.18, 24), the normal customers include habits that look suspicious, and one fraud pattern is built to look normal.
@@ -21,10 +22,11 @@ SEED, DAYS, CARDS = 463549, 31, 8000
 START = dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc)
 
 stubs = tempfile.mkdtemp()
-protos = [str(p) for p in (ROOT / "api-specs/protobuf/fraud/common").rglob("*.proto")]
+protos = [str(ROOT / "api-specs/protobuf/fraud" / p) for p in ("common/v1/common.proto", "events/v1/envelope.proto", "events/v1/profile_events.proto")]
 subprocess.run([sys.executable, "-m", "grpc_tools.protoc", f"-I{ROOT / 'api-specs/protobuf'}", f"--python_out={stubs}", *protos], check=True)
 sys.path.insert(0, stubs)
 from fraud.common.v1 import common_pb2 as pb  # noqa: E402
+from fraud.events.v1 import profile_events_pb2 as profile_pb  # noqa: E402
 
 rnd = random.Random(SEED)
 HOME = {"IN": 5.5, "SG": 8, "AE": 4}  # hours ahead of UTC
@@ -161,6 +163,49 @@ for card in victims(150):  # patient fraud that copies the cardholder. Rules are
         add(card, start + dt.timedelta(hours=5 * i), card.amount(), pb.CHANNEL_ECOMMERCE, rnd.choice(sorted(card.used_mccs)), f"m-{rnd.randrange(900):04d}", label=1, pattern="low_and_slow")
 
 rows.sort(key=lambda r: (r[0], r[1].core.transaction_id))
+
+# Who is behind each card, and where goods are sent (p.11). This part has its own random numbers and changes no value that
+# a rule or a model reads. The fraud patterns share addresses and phones because the brief says that rings do so. A graph
+# that finds them shows that it works, not how often real rings behave like this.
+who = random.Random(SEED + 1)
+LOCKERS, OFFICES, DROPS = 60, 150, 20  # places that many honest people share, and addresses of fraudsters
+
+
+def address(ref, country):
+    return pb.AddressRef(address_hash=f"addr-{ref}", city="sample", state="sample", country=country, postal_code="000000")
+
+
+def family(n):
+    return f"f{n // 40}" if n % 40 < 3 else f"f{n // 40}b" if n % 40 in (5, 6) and n % 80 < 40 else None  # the second kind shares a home, not a device
+
+
+identities = []
+home = {}
+synthetic = sorted({r[1].core.card_number_hash for r in rows if r[3] == "synthetic_identity"})
+for card_id, market in sorted({(r[1].core.card_number_hash, r[1].core.market) for r in rows}):
+    n = int(card_id[-5:])
+    ring = synthetic.index(card_id) // 5 if card_id in synthetic else None  # five rings of five
+    f = family(n)
+    home[card_id] = f"ring-{ring}" if ring is not None else f"home-{f or n}"
+    phone = f"ring-{ring}-{n % 2}" if ring is not None else f"{f}" if f and who.random() < 0.4 else f"{n}"
+    event = profile_pb.CustomerProfileUpdated(customer_hash=f"cust-{n:05d}", profile_version=1)
+    event.header.occurred_at.FromDatetime(START)
+    event.contacts.phones.add(phone_hash=f"phone-{phone}", carrier="sample", country=market)
+    event.contacts.emails.add(email_hash=f"mail-{n}", domain="throwaway.example" if ring is not None else "mail.example", disposable=ring is not None)
+    event.contacts.home_addresses.append(address(home[card_id], market))
+    identities.append(event)
+drop_of = {}
+for _, tx, label, pattern, *_ in rows:
+    core = tx.core
+    n = int(core.card_number_hash[-5:])
+    tx.profile.customer_hash, tx.profile.account_hash = f"cust-{n:05d}", f"acct-{n:05d}"
+    if core.channel != pb.CHANNEL_ECOMMERCE or core.merchant.mcc in ("5815", "6051", "4829") or pattern == "card_testing":
+        continue  # nothing is shipped
+    if pattern in ("card_testing_cash_out", "account_takeover", "low_and_slow"):
+        place = drop_of.setdefault(core.card_number_hash, f"drop-{who.randrange(DROPS)}" if who.random() < 0.6 else f"locker-{who.randrange(LOCKERS)}")
+    else:
+        place = who.choices([home[core.card_number_hash], f"locker-{n % LOCKERS}", f"office-{n % OFFICES}", f"gift-{who.randrange(10**6)}"], [80, 9, 8, 3])[0]
+    core.shipping_address.CopyFrom(address(place, core.market))
 OUT.mkdir(parents=True, exist_ok=True)
 
 
@@ -179,5 +224,9 @@ with open(OUT / "transactions.bin", "wb") as data, open(OUT / "labels.csv", "w",
         body = tx.SerializeToString(deterministic=True)
         data.write(varint(len(body)) + body)
         writer.writerow([tx.core.transaction_id, label, pattern, str(new_country).lower(), str(new_mcc).lower(), share])
+with open(OUT / "identities.bin", "wb") as data:
+    for event in identities:
+        body = event.SerializeToString(deterministic=True)
+        data.write(varint(len(body)) + body)
 fraud = sum(r[2] for r in rows)
 print(f"{len(rows)} transactions, {fraud} fraudulent ({fraud / len(rows):.2%}), {len(cards)} cards, {DAYS} days, seed {SEED} -> {OUT}")

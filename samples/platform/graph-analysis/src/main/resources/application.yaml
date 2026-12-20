@@ -1,0 +1,19 @@
+spring.application.name: graph-analysis
+server.port: ${HTTP_PORT:8085}
+grpc.port: ${GRPC_PORT:9095}
+platform.config-dir: ${CONFIG_DIR:../../configs}
+graph-analysis:
+  neo4j-uri: ${NEO4J_URI:bolt://localhost:7687}
+  neo4j-analytics-uri: ${NEO4J_ANALYTICS_URI:${graph-analysis.neo4j-uri}} # the read replica
+  neo4j-user: ${NEO4J_USER:neo4j}
+  neo4j-password: ${NEO4J_PASSWORD:}
+  connections: 100
+  read-timeout: 30ms # the caller stops waiting after 35 ms (configs/grpc/service-policies.yaml)
+  plan-interval: 1h # how often the stored query plans are renewed; a lookup never plans
+  kafka-servers: ${KAFKA_SERVERS:localhost:9092}
+  archive-dir: ${ARCHIVE_DIR:graph-archive}
+  communities-schedule: "0 0 1 * * *"
+  prune-schedule: "0 0 3 * * *"
+management.metrics.distribution.slo.graph_update_lag: 500ms,1s,2s,5s,10s,60s
+management.endpoints.web.exposure.include: health,prometheus
+management.endpoint.health.probes.enabled: true

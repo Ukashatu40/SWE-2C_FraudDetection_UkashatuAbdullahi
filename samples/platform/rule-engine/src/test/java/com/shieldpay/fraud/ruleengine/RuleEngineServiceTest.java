@@ -77,7 +77,7 @@ class RuleEngineServiceTest {
     /** The real policies with a longer deadline, so a slow test machine does not change the result. */
     private static ServicePolicies patient() {
         ServicePolicies real = ServicePolicies.load(CONFIGS);
-        return new ServicePolicies(Map.of("fraud.services.v1.FeatureStoreService/GetFeatures", new ServicePolicies.Policy(Duration.ofMillis(300), 1, 0, 0, 1)), real.breaker());
+        return new ServicePolicies(Map.of("fraud.services.v1.FeatureStoreService/GetFeatures", new ServicePolicies.Policy(Duration.ofSeconds(3), 1, 0, 0, 1)), real.breaker());
     }
 
     private ManagedChannel serve(String name, io.grpc.BindableService service) throws Exception {
@@ -142,7 +142,7 @@ class RuleEngineServiceTest {
         store = (request, observer) -> { };
         long start = System.nanoTime();
         assertThat(evaluate(tx("c")).getDegraded()).isTrue();
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isBetween(Duration.ofMillis(250), Duration.ofSeconds(3));
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isBetween(Duration.ofMillis(2900), Duration.ofSeconds(10));
     }
 
     @Test

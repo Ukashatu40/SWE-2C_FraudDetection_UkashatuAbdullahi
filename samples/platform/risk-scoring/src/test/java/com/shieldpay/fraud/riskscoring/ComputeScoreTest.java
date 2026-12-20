@@ -47,6 +47,7 @@ class ComputeScoreTest {
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private volatile Supplier<Optional<EvaluateResponse>> rules = () -> Optional.of(EvaluateResponse.getDefaultInstance());
     private volatile Supplier<Optional<ScoreResponse>> ml = () -> Optional.of(ScoreResponse.newBuilder().setMlScore(900).build());
+    private volatile Supplier<Optional<AnalyseRelationshipsResponse>> graph = () -> Optional.of(AnalyseRelationshipsResponse.getDefaultInstance());
     private Server server;
     private ManagedChannel channel;
     private RiskScoringServiceGrpc.RiskScoringServiceBlockingStub service;
@@ -66,7 +67,7 @@ class ComputeScoreTest {
 
             @Override
             public Optional<AnalyseRelationshipsResponse> graph(EnrichedTransaction tx) {
-                throw new AssertionError("the graph engine is not enabled");
+                return graph.get();
             }
         };
         ComputeScore useCase = new ComputeScore(new Decider(RiskPolicy.load(Path.of(System.getProperty("repo.root"), "configs"))), engines, executor, new MicrometerDecisionObserver(metrics),
@@ -90,10 +91,11 @@ class ComputeScoreTest {
 
     @Test
     void asksTheEnginesAtTheSameTimeAndDecides() {
-        CountDownLatch both = new CountDownLatch(2);
-        rules = () -> meet(both, Optional.of(EvaluateResponse.getDefaultInstance()));
+        CountDownLatch all = new CountDownLatch(3);
+        rules = () -> meet(all, Optional.of(EvaluateResponse.getDefaultInstance()));
         var answer = ml.get();
-        ml = () -> meet(both, answer);
+        ml = () -> meet(all, answer);
+        graph = () -> meet(all, Optional.of(AnalyseRelationshipsResponse.getDefaultInstance()));
         RiskDecision d = compute(TX);
         assertThat(d.getAction()).isEqualTo(DecisionAction.DECISION_ACTION_AUTO_DECLINE);
         assertThat(d.getDegraded()).isFalse();

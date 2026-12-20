@@ -20,6 +20,8 @@
     <module>rule-simulation</module>
     <module>ml-core</module>
     <module>ml-onnx</module>
+    <module>graph-core</module>
+    <module>graph-neo4j</module>
     <module>risk-core</module>
     <module>ml-evaluation</module>
     <module>architecture-rules</module>
@@ -28,6 +30,7 @@
     <module>feature-store</module>
     <module>rule-engine</module>
     <module>anomaly-detection</module>
+    <module>graph-analysis</module>
     <module>risk-scoring</module>
   </modules>
 
@@ -54,6 +57,8 @@
       <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>ml-onnx</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>risk-core</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>grpc-client</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>graph-core</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>graph-neo4j</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.google.re2j</groupId><artifactId>re2j</artifactId><version>${re2j.version}</version></dependency>
       <dependency><groupId>com.networknt</groupId><artifactId>json-schema-validator</artifactId><version>${json-schema-validator.version}</version></dependency>
     </dependencies>
