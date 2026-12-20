@@ -23,9 +23,18 @@ streams:
 # aggregate: count, count_distinct, sum, avg, min, max include the current transaction.
 # previous and previous_age_s describe the transaction before it.
 features:
+  - {name: txn_count_1m, stream: card_all, aggregate: count, of: transaction.id, duration: 1m}
+  - {name: txn_count_5m, stream: card_all, aggregate: count, of: transaction.id, duration: 5m}
   - {name: txn_count_10m, stream: card_all, aggregate: count, of: transaction.id, duration: 10m}
+  - {name: txn_count_30m, stream: card_all, aggregate: count, of: transaction.id, duration: 30m}
   - {name: txn_count_60m, stream: card_all, aggregate: count, of: transaction.id, duration: 60m}
   - {name: distinct_merchants_30m, stream: card_all, aggregate: count_distinct, of: transaction.merchant_id, duration: 30m}
+  - {name: distinct_merchants_60m, stream: card_all, aggregate: count_distinct, of: transaction.merchant_id, duration: 60m}
+  - {name: distinct_countries_24h, stream: card_all, aggregate: count_distinct, of: transaction.merchant_country, duration: 24h}
+  - {name: seconds_since_previous, stream: card_all, aggregate: previous_age_s, of: transaction.id, duration: 24h}
+  - {name: amount_sum_1h, stream: card_all, aggregate: sum, of: transaction.amount_inr, duration: 1h}
+  - {name: amount_sum_6h, stream: card_all, aggregate: sum, of: transaction.amount_inr, duration: 6h}
+  - {name: amount_sum_12h, stream: card_all, aggregate: sum, of: transaction.amount_inr, duration: 12h}
   - {name: amount_sum_24h, stream: card_all, aggregate: sum, of: transaction.amount_inr, duration: 24h}
   - {name: amount_min_24h, stream: card_all, aggregate: min, of: transaction.amount_inr, duration: 24h}
   - {name: amount_max_24h, stream: card_all, aggregate: max, of: transaction.amount_inr, duration: 24h}

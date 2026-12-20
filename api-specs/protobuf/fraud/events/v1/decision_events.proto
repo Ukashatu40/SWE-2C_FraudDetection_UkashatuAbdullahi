@@ -28,7 +28,7 @@ message EngineContribution {
   Engine engine = 1;
   int32 score = 2; // 0 to 1000
   double weight = 3;
-  int32 weighted_contribution = 4;
+  int32 weighted_contribution = 4; // points of the score that come from this engine, before margins and rule actions
   bool available = 5; // false when the engine was skipped by a fallback
 }
 
@@ -60,4 +60,5 @@ message RiskDecision {
   uint32 decision_latency_micros = 23;
   google.protobuf.Timestamp decided_at = 24;
   string explanation_text = 25; // human-readable, contains no personal data
+  optional uint32 graph_centrality_rank = 26; // 1 is the best connected card of its community
 }

@@ -1,0 +1,45 @@
+# How risk-scoring turns engine signals into a decision [PDF pp.12, 13, 25].
+# Every number here is a starting value. A change needs the risk-director (event threshold_profile_changed, audited).
+version: "2026-12-20.1"
+
+engines: # enabled: false means not deployed. It is left out of the score and is no reason for a fallback.
+  rules: {enabled: true}
+  ml: {enabled: true}
+  graph: {enabled: false} # Day 9
+
+# weighted_linear, max or bayesian. The first entry that matches wins; a key that is left out matches everything.
+aggregation:
+  - strategy: bayesian
+weights: # weighted_linear; shared out again when an engine is missing
+  - {market: IN, channel: UPI, rules: 0.4, ml: 0.2, graph: 0.4} # mule accounts show in the graph first
+  - {channel: ATM, rules: 0.5, ml: 0.3, graph: 0.2} # no device or IP address, so the model knows less
+  - {rules: 0.4, ml: 0.3, graph: 0.3}
+bayesian:
+  prior: 0.01 # share of fraud in the synthetic data; about 0.001 in real card traffic (ASSUMED)
+  # Share of the evidence that counts. Engines see the same facts, so they are not independent as Bayes assumes.
+  trust: {rules: 0.5, ml: 1.0, graph: 0.5}
+  # What a score says about the probability of fraud. The ML score is calibrated and needs no table.
+  evidence:
+    # Up to 600 MEASURED on synthetic data (decision-study.md, few transactions above 400), above that ASSUMED.
+    # A score of 0 is the prior: rules that stay silent are no proof of innocence.
+    rules: [[0, 0.01], [150, 0.02], [250, 0.036], [450, 0.9], [600, 0.95], [1000, 0.97]]
+    graph: [[0, 0.01], [1000, 0.9]] # ASSUMED until the graph service exists
+
+# The profile with the most matching keys wins. All limits are scores [PDF p.12].
+profiles:
+  - {id: DEFAULT-v1, approve_below: 200, review_from: 600, decline_from: 800}
+  - {id: ATM-v1, channel: ATM, approve_below: 200, review_from: 500, decline_from: 700, why: "cash cannot be recalled, and a machine cannot ask for a second factor"}
+  - {id: IN-UPI-v1, market: IN, channel: UPI, approve_below: 150, review_from: 600, decline_from: 800, why: "a transfer is final within seconds"}
+  - {id: CORPORATE-v1, product: CORPORATE, approve_below: 250, review_from: 650, decline_from: 850, why: "travel and large amounts are normal"}
+
+# What a missing engine means [PDF p.25].
+#   margin         points added to the score. They can lead to a review, never to a decline.
+#   approve_below  a stricter limit for automatic approval
+#   partial_*      the same two, when the engine answered but some of its inputs could not be read
+# The limits of rules and ml come from docs/09-risk-scoring/decision-study.md (SIMULATED): as strict as possible while at
+# most about 2% of genuine customers get a step-up. They must stay above the prior, or everybody gets one.
+fallbacks:
+  rules: {margin: 0, approve_below: 20, partial_margin: 0, partial_approve_below: 20}
+  ml: {margin: 0, approve_below: 20, partial_margin: 0, partial_approve_below: 20}
+  graph: {margin: 50, approve_below: 200, partial_margin: 25, partial_approve_below: 200} # ASSUMED until Day 9
+  all: {score: 200} # nothing is known: ask for a step-up. Analysts could not review every transaction.

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Entry of the model registry [PDF p.33]",
+  "type": "object",
+  "required": ["model_id", "version", "change", "status", "training", "validation", "approval", "features", "defaults", "models", "ensemble", "reference"],
+  "additionalProperties": false,
+  "properties": {
+    "model_id": {"type": "string", "pattern": "^[a-z][a-z0-9-]+$"},
+    "version": {"type": "string", "pattern": "^[0-9]{4}\\.[0-9]{1,2}\\.[0-9]+$"},
+    "change": {"type": "string", "minLength": 5},
+    "status": {"enum": ["REGISTERED", "VALIDATED", "SHADOW", "CANARY", "CHAMPION", "RETIRED", "REJECTED"]},
+    "training": {
+      "type": "object",
+      "required": ["from_day", "to_day", "rows", "fraud_rows", "data", "data_sha256", "config_fingerprint", "trained_on"],
+      "properties": {
+        "rows": {"type": "integer", "minimum": 1},
+        "fraud_rows": {"type": "integer", "minimum": 1},
+        "data_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "trained_on": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}
+      }
+    },
+    "validation": {
+      "type": "object",
+      "required": ["basis", "rows", "fraud_rows", "roc_auc", "pr_auc", "recall_at_fpr_0.5%"],
+      "properties": {"roc_auc": {"type": "number", "minimum": 0.5, "maximum": 1}, "pr_auc": {"type": "number", "minimum": 0, "maximum": 1}}
+    },
+    "approval": {
+      "type": "object",
+      "required": ["approver", "approved_on", "deployed_on"],
+      "properties": {"approver": {"type": ["string", "null"]}, "approved_on": {"type": ["string", "null"]}, "deployed_on": {"type": ["string", "null"]}}
+    },
+    "features": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true},
+    "defaults": {"type": "object", "additionalProperties": {"type": "number"}},
+    "models": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["type", "file", "sha256", "calibration"],
+        "properties": {"type": {"enum": ["gradient_boosted_trees", "isolation_forest", "sequence"]}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+      }
+    },
+    "ensemble": {"type": "object", "required": ["strategy", "stacking", "weights", "novelty"], "properties": {"strategy": {"enum": ["stacking", "weighted_average", "maximum"]}}},
+    "reference": {"type": "object", "required": ["features", "score_logit_edges", "score_cdf"]}
+  }
+}

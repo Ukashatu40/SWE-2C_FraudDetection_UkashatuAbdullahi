@@ -34,6 +34,14 @@ retry_defaults:
     max_backoff_ms: 50
     jitter: full
 
+# Circuit breaker of every internal call on the decision path [PDF p.25: 50% errors over 10 seconds].
+circuit_breaker:
+  window_s: 10
+  failure_rate_percent: 50
+  minimum_calls: 20 # fewer calls than this never open the circuit
+  open_s: 5 # then a few trial calls decide
+  trial_calls: 10
+
 rpcs:
   # ---- Decision path (internal) ----
   - rpc: fraud.services.v1.RiskScoringService/ComputeScore

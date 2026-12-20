@@ -1,0 +1,58 @@
+# Input features of the fraud models, in the order of the model input [PDF pp.10, 33].
+# group: the six categories of the brief. tier: where the value comes from at decision time.
+#   request   calculated from the enriched transaction
+#   profile   part of the transaction, from customer-profile (90 day aggregates)
+#   realtime  window in feature-store, recorded during the decision (ADR-010)
+#   batch     feature-store, loaded once a day
+# needs: features read from feature-store. A feature of tier realtime or batch without it reads its own name.
+# drift: false leaves a feature out of drift monitoring.
+# The code that calculates these values is the same for training and for serving.
+version: 1
+features:
+  - {name: amount_inr, group: transaction, tier: request}
+  - {name: is_ecommerce, group: transaction, tier: request}
+  - {name: is_atm, group: transaction, tier: request}
+  - {name: is_cash_like_mcc, group: transaction, tier: request}
+  - {name: is_electronics_mcc, group: transaction, tier: request}
+  - {name: local_hour, group: transaction, tier: request, drift: false} # the clock does not drift
+  - {name: is_weekend, group: transaction, tier: request, drift: false}
+  - {name: is_international, group: transaction, tier: request}
+  - {name: avg_amount_90d, group: cardholder, tier: profile}
+  - {name: stddev_amount_90d, group: cardholder, tier: profile}
+  - {name: card_age_days, group: cardholder, tier: profile}
+  - {name: is_unusual_hour, group: cardholder, tier: profile}
+  - {name: ecom_share_90d, group: cardholder, tier: batch}
+  - {name: is_new_country, group: cardholder, tier: batch}
+  - {name: is_new_mcc, group: cardholder, tier: batch}
+  - {name: txn_count_1m, group: velocity, tier: realtime}
+  - {name: txn_count_5m, group: velocity, tier: realtime}
+  - {name: txn_count_10m, group: velocity, tier: realtime}
+  - {name: txn_count_30m, group: velocity, tier: realtime}
+  - {name: txn_count_60m, group: velocity, tier: realtime}
+  - {name: amount_sum_1h, group: velocity, tier: realtime}
+  - {name: amount_sum_6h, group: velocity, tier: realtime}
+  - {name: amount_sum_12h, group: velocity, tier: realtime}
+  - {name: amount_sum_24h, group: velocity, tier: realtime}
+  - {name: amount_min_24h, group: velocity, tier: realtime}
+  - {name: distinct_merchants_60m, group: velocity, tier: realtime}
+  - {name: distinct_countries_24h, group: velocity, tier: realtime}
+  - {name: device_distinct_cards_60m, group: velocity, tier: realtime}
+  - {name: ip_distinct_cards_10m, group: velocity, tier: realtime}
+  - {name: merchant_low_value_cards_10m, group: velocity, tier: realtime}
+  - {name: km_from_previous, group: distance, tier: realtime, needs: [prev_present_country]}
+  - {name: km_from_home, group: distance, tier: profile}
+  - {name: implied_speed_kmh, group: distance, tier: realtime, needs: [prev_present_country, prev_present_age_s]}
+  - {name: device_match_score, group: device_network, tier: request}
+  - {name: is_new_device, group: device_network, tier: request}
+  - {name: is_rooted, group: device_network, tier: request}
+  - {name: is_anonymous_ip, group: device_network, tier: request}
+  - {name: amount_zscore_90d, group: derived, tier: profile}
+  - {name: amount_ratio_90d, group: derived, tier: profile}
+  - {name: seconds_since_previous, group: derived, tier: realtime}
+# Named by the brief, not in version 1 of the model.
+later:
+  - {name: is_holiday, why: "needs a holiday calendar per market in reference-data"}
+  - {name: preferred_merchants, why: "top 10 merchants per card; the synthetic data has no merchant loyalty"}
+  - {name: distance_to_nearest_visited_merchant, why: "needs merchant coordinates; the contract carries the country only"}
+  - {name: imei, why: "collected by the device SDK, which is not specified yet"}
+  - {name: recency_of_first_transaction_with_merchant, why: "365 days of merchant history per card; batch tier"}

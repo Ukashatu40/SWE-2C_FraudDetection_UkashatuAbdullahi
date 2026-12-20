@@ -509,7 +509,7 @@ components:
         engine: {$ref: '#/components/schemas/Engine'}
         score: {type: integer, format: int32, description: 0 to 1000}
         weight: {type: number, format: double}
-        weightedContribution: {type: integer, format: int32}
+        weightedContribution: {type: integer, format: int32, description: 'points of the score that come from this engine, before margins and rule actions'}
         available: {type: boolean, description: false when the engine was skipped by a fallback}
       x-proto-message: fraud.events.v1.EngineContribution
     EventHeader:
@@ -531,7 +531,7 @@ components:
       properties:
         featureName: {type: string}
         featureValue: {type: string, description: string form of the value}
-        contribution: {type: number, format: double, description: signed contribution to the score}
+        contribution: {type: number, format: double, description: 'signed; SHAP value in log-odds, so the values of all features add up'}
       x-proto-message: fraud.events.v1.FeatureContribution
     FraudStatistics:
       type: object
@@ -611,6 +611,7 @@ components:
         decisionLatencyMicros: {type: integer, format: int64, minimum: 0}
         decidedAt: {type: string, format: date-time}
         explanationText: {type: string, description: 'human-readable, contains no personal data'}
+        graphCentralityRank: {type: integer, format: int64, minimum: 0, description: 1 is the best connected card of its community}
       x-proto-message: fraud.events.v1.RiskDecision
     RuleActionDetail:
       type: object

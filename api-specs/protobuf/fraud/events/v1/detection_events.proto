@@ -73,7 +73,7 @@ message ModelScore {
 message FeatureContribution {
   string feature_name = 1;
   string feature_value = 2; // string form of the value
-  double contribution = 3; // signed contribution to the score
+  double contribution = 3; // signed; SHAP value in log-odds, so the values of all features add up
 }
 
 // Topic fraud.ml.scores. Key: card_number_hash.

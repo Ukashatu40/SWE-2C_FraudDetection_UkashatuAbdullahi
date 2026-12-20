@@ -1,0 +1,30 @@
+# Settings of the training pipeline (samples/platform/training/train.py) [PDF pp.10, 33].
+# The split is by time. A random split would train on the future and put one fraud wave on both sides.
+version: 1
+seed: 463549
+warm_up_days: 1 # fills the 24 hour windows, not used
+split: # days of the data, both ends included
+  train: [1, 16]
+  early_stopping: [17, 18] # decides the number of trees
+  calibration: [19, 21] # ensemble weights and probabilities
+  holdout: [22, 30] # used once, for the report
+supervised:
+  type: gradient_boosted_trees
+  rounds: 400
+  stop_after: 30
+  params: {learning_rate: 0.05, num_leaves: 15, max_depth: 6, min_data_in_leaf: 40, feature_fraction: 0.8, lambda_l2: 5.0}
+unsupervised:
+  type: isolation_forest # trained without labels, so it can react to a pattern nobody has labelled yet
+  trees: 100
+  rows_per_tree: 256
+ensemble:
+  strategy: stacking # stacking, weighted_average or maximum
+  weights: {supervised: 0.8, unsupervised: 0.2} # weighted_average only
+  # The weights of a stack are learned from labels, so they ignore what nobody has labelled yet. A transaction stranger
+  # than nearly all genuine ones therefore gets a minimum score: a step-up, never a decline.
+  novelty: {genuine_share: 0.0025, floor: 0.25}
+packages:
+  - {version: "2026.12.1", change: "First model."}
+  - version: "2026.12.2"
+    change: "Monotone constraints: more transactions, a larger amount or a new device can never lower the score. Easier to explain to a regulator."
+    monotone_up: [txn_count_1m, txn_count_5m, txn_count_10m, txn_count_30m, txn_count_60m, amount_sum_1h, amount_zscore_90d, amount_ratio_90d, distinct_countries_24h, device_distinct_cards_60m, ip_distinct_cards_10m, merchant_low_value_cards_10m, implied_speed_kmh, is_new_device, is_anonymous_ip, is_new_country]

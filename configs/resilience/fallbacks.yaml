@@ -1,0 +1,86 @@
+# What happens when a service fails [PDF p.25]: one entry for each of the 12 services.
+# study: row of docs/09-risk-scoring/decision-study.md with the measured effect on detection (SIMULATED).
+# alert: Day 12 turns these into Prometheus rules. built: the fallback is built and tested in samples/platform.
+version: 1
+services:
+  - service: transaction-ingestion
+    path: decision
+    behaviour: "Fail closed. The gateway answers 503 and the channel may repeat the request with the same channel_reference. Other pods and availability zones take over. If the whole platform is down, the card network or the issuer decides with stand-in limits"
+    accuracy: "No screening at all for transactions that the stand-in process approves"
+    alert: {name: IngestionUnavailable, severity: P1, condition: "more than 1% of requests fail for 1 minute"}
+    built: false
+  - service: risk-scoring
+    path: decision
+    behaviour: "Fail closed. Ingestion returns UNAVAILABLE after one retry. No other service may decide, because thresholds and margins would then exist twice"
+    accuracy: "As for transaction-ingestion"
+    alert: {name: RiskScoringUnavailable, severity: P1, condition: "more than 1% of ComputeScore calls fail for 1 minute"}
+    built: false
+  - service: rule-engine
+    path: decision
+    behaviour: "Model and graph decide alone, with a stricter approval limit (20 instead of 200). Watchlists and blocking rules do not work"
+    study: rule-engine
+    accuracy: "Overall detection holds because of the stricter limit, but a listed card is no longer blocked for certain"
+    alert: {name: RuleEngineFallback, severity: P1, condition: "decision_degraded_total{reason=rules} above 1% of decisions for 2 minutes"}
+    built: true
+  - service: anomaly-detection
+    path: decision
+    behaviour: "Rules-only scoring with a stricter approval limit (20 instead of 200) [PDF]"
+    study: anomaly-detection
+    accuracy: "New and quiet patterns pass. Almost nothing is declined automatically any more, so analysts and step-ups carry the load"
+    alert: {name: ModelFallback, severity: P1, condition: "decision_degraded_total{reason=ml} above 1% of decisions for 2 minutes"}
+    built: true
+  - service: graph-analysis
+    path: decision
+    behaviour: "Proceed without graph signals and add a margin of 50 points [PDF]. The margin can cause a step-up or a review, never a decline"
+    accuracy: "Rings and mule accounts are seen later. To be measured on Day 9; the engine is switched off until then"
+    alert: {name: GraphFallback, severity: P2, condition: "decision_degraded_total{reason=graph} above 1% of decisions for 5 minutes"}
+    built: true
+  - service: feature-store
+    path: decision
+    behaviour: "Rules without windows are undecided. The model uses the population median for each lost input [PDF]. The approval limit becomes 20. Watchlists still work"
+    study: feature-store
+    accuracy: "The largest loss of all services: every velocity signal is gone, and the median looks like a normal customer"
+    alert: {name: FeatureStoreFallback, severity: P1, condition: "service_calls_failed_total{call=GetFeatures} above 1% of calls for 2 minutes"}
+    built: true
+  - service: customer-profile
+    path: decision
+    behaviour: "Ingestion sends a default profile and marks it. Amount rules are undecided, the model uses medians, the approval limit becomes 20"
+    study: customer-profile
+    accuracy: "Amounts can no longer be compared with the habits of the cardholder"
+    alert: {name: ProfileFallback, severity: P2, condition: "more than 1% of transactions with a default profile for 5 minutes"}
+    built: true
+  - service: reference-data
+    path: background
+    behaviour: "Every service keeps its last copy and goes on. A new pod loads the last snapshot and is not ready without one"
+    accuracy: "None at first. A new watchlist entry arrives late, which matters after a breach"
+    alert: {name: ReferenceDataStale, severity: P2, condition: "a copy is older than 1 hour, or older than 5 minutes for watchlists"}
+    built: false
+  - service: case-management
+    path: background
+    behaviour: "Alerts wait in Kafka (14 days) and become cases later. Transactions in review stay on hold, and the limit of 4 hours [PDF p.12] will be missed if it takes long"
+    accuracy: "Detection is unchanged. Review decisions are late, and labels arrive later"
+    alert: {name: CaseBacklog, severity: P2, condition: "the oldest alert without a case is older than 15 minutes"}
+    built: false
+  - service: notification
+    path: background
+    behaviour: "Messages wait in Kafka and are sent later. Those older than their useful time are dropped and logged. A step-up is done by the channel and does not depend on this service"
+    accuracy: "Detection is unchanged. Cardholders report wrong declines and unknown payments later"
+    alert: {name: NotificationDelayed, severity: P2, condition: "p95 time to send a decline message above 60 seconds for 5 minutes"}
+    built: false
+  - service: audit-compliance
+    path: background
+    behaviour: "Events wait in Kafka, which keeps them without limit, and in the outbox of each producer. Decisions go on. The chain is built later without a gap"
+    accuracy: "None. New entries cannot be queried for a while"
+    alert: {name: AuditLag, severity: P1, condition: "the newest chain entry is more than 10 minutes behind the topic"}
+    built: false
+  - service: analytics
+    path: background
+    behaviour: "Dashboards show their last state with its time. Views are rebuilt from Kafka. Live alerts come from Prometheus and do not depend on it"
+    accuracy: "None for decisions. Performance reports of rules and models are late, so a retraining trigger is late"
+    alert: {name: AnalyticsStale, severity: P3, condition: "a read model is older than three times its refresh period"}
+    built: false
+dependencies: # not services, but their failure reaches a decision
+  - {name: "Redis (features)", behaviour: "same as feature-store: it answers and marks every feature as missing", alert: FeatureStoreFallback}
+  - {name: "device-risk lookup (third party)", study: "device-risk lookup", behaviour: "skipped after 15 ms; device inputs use medians, device rules are undecided", alert: ModelInputsMissing}
+  - {name: "two or more engines", study: "rule-engine and anomaly-detection", behaviour: "with no answer at all every customer gets a step-up (score 200). Manual review of everything would need thousands of analysts", alert: NoEngineAnswers}
+  - {name: "Kafka", behaviour: "decisions go on; events wait in the outbox", alert: OutboxGrowing}

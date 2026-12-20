@@ -1,0 +1,7 @@
+# Which model decides, and which models only watch [PDF p.33].
+# A change here is a deployment: it needs an approver in the model registry and is written to the audit log.
+version: 1
+champion: "2026.12.1" # decides
+canary: {version: null, percent: 5} # decides for this share of cards, after an approved promotion
+challengers: ["2026.12.2"] # get the same input in shadow, never influence a decision
+require_approval: false # true outside of this demonstration: a model without an approver does not start

@@ -1,0 +1,20 @@
+# When a challenger may replace the champion [PDF p.33]. All limits are ASSUMED unless marked.
+version: 1
+shadow:
+  minimum_days: 7 # [PDF]
+  minimum_fraud_labels: 400 # about 5 points of uncertainty on a detection rate of 90% would need 140; segments need more
+promote_when: # on the same transactions, champion against challenger
+  - {metric: pr_auc_difference, limit: "lower end of the 95% interval at or above -0.005", labels: "30 days", why: "not worse"}
+  - {metric: recall_at_equal_alerts, limit: "not more than 1 point lower", labels: "30 days", why: "same work for analysts, same fraud found"}
+  - {metric: recall_per_market_and_channel, limit: "no segment with 50 or more frauds loses more than 5 points", labels: "30 days", why: "an average can hide a market"}
+  - {metric: alert_share_change, limit: "at most 10% more", labels: none, why: "analysts and customers must cope with it"}
+  - {metric: calibration_error, limit: "at most 0.05 in every score band", labels: "30 days", why: "thresholds keep their meaning"}
+  - {metric: inference_p99, limit: "at most 8 ms", labels: none, why: "latency budget"}
+  - {metric: at_least_one_improvement, limit: "better in one of the first three, simpler to explain, or needed for a regulator", labels: none, why: "a change without a benefit is only a risk"}
+approval: {by: risk-director, not_by: "the person who trained the model"}
+canary:
+  percent: 5 # [PDF]
+  minimum_days: 3
+  unit: card # a card always gets the same model
+  stop_when: ["alert_share differs from shadow by more than 20%", "share of failed or degraded scores above 1%", "inference_p99 above 8 ms"]
+rollback: {by: risk-director, target: "5 minutes", how: "the previous version stays loaded for 7 days after a promotion"}

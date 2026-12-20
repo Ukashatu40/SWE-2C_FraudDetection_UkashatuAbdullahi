@@ -1,0 +1,36 @@
+# Monitoring of the models [PDF pp.11, 15, 33]. Days 12 and 13 derive Prometheus rules and dashboards from this file.
+# source prometheus: live, from the anomaly-detection pods. source analytics: daily, from scores and labels.
+version: 1
+drift:
+  check_every: 1h # [PDF]
+  window: 24h # a single hour reports the time of day as drift (decision-study.md)
+  minimum_transactions: 5000 # fewer are noise
+  psi_alert: 0.25 # [PDF]
+  psi_watch: 0.10 # common rule of thumb: look at it, do nothing yet
+  ks_alert: 0.10 # distance, not p-value: with millions of transactions every tiny difference is significant (ASSUMED)
+metrics:
+  - {name: input_drift, source: prometheus, meter: model_input_psi, expr: 'quantile by (version, feature) (0.5, model_input_psi)', meaning: "PSI per feature. Every pod sees a random share of the traffic, so the median pod is used"}
+  - {name: score_drift, source: prometheus, meter: model_score_ks, expr: 'quantile by (version) (0.5, model_score_ks)', meaning: "KS distance between the score distribution now and in validation"}
+  - {name: inference_p99, source: prometheus, meter: model_inference, expr: 'histogram_quantile(0.99, sum by (version, mode, le) (rate(model_inference_seconds_bucket[5m])))', meaning: "models and SHAP values, without reading features"}
+  - {name: defaulted_share, source: prometheus, meter: model_inputs_defaulted_total, expr: 'sum(rate(model_inputs_defaulted_total[5m])) / sum(rate(model_inference_seconds_count{mode="active"}[5m]))', meaning: "scores that used a default for an input"}
+  - {name: alert_share, source: prometheus, meter: model_score, expr: '1 - sum by (version, mode) (rate(model_score_bucket{le="0.2"}[1h])) / sum by (version, mode) (rate(model_score_count[1h]))', meaning: "share of transactions with a score of 200 or more"}
+  - {name: shadow_dropped_rate, source: prometheus, meter: model_shadow_dropped_total, expr: 'sum(rate(model_shadow_dropped_total[5m]))', meaning: "challenger scores skipped under load"}
+  - {name: case_precision, source: analytics, meaning: "share of reviewed cases that analysts confirm as fraud; available within hours"}
+  - {name: weekly_detection_rate, source: analytics, meaning: "share of confirmed fraud that was not approved, for the newest week whose labels are at least 30 days old"}
+  - {name: calibration_error, source: analytics, meaning: "difference between mean score and share of fraud, per score band and label cohort"}
+alerts:
+  - {name: ModelInputDrift, severity: P3, metric: input_drift, condition: "PSI above 0.25 in two checks in a row", action: "check the source of the feature first; only then retrain"}
+  - {name: ModelScoreDrift, severity: P3, metric: score_drift, condition: "KS distance above 0.10 in two checks in a row", action: "compare with input drift and with alert_share; tell the analysts if reviews will increase"}
+  - {name: ModelSlow, severity: P2, metric: inference_p99, condition: "above 8 ms for 5 minutes", action: "remove challengers, then roll back the model"}
+  - {name: ModelInputsMissing, severity: P2, metric: defaulted_share, condition: "more than 1% of scores for 5 minutes", action: "check feature-store, customer-profile and the device lookup"}
+  - {name: ModelPrecisionDropped, severity: P3, metric: case_precision, condition: "below half of its four-week average for 3 days", action: "early sign of a weaker model; look at the cases"}
+  - {name: ModelMissesFraud, severity: P2, metric: weekly_detection_rate, condition: "below 90% [PDF]", action: "retrain; add rules for the missed pattern in the meantime"}
+retraining: # [PDF p.33]; starts the pipeline, never a deployment
+  - {trigger: psi, when: "PSI above 0.25, after the source of the feature was found to be correct", event: data_drift_detected}
+  - {trigger: detection_rate, when: "weekly_detection_rate below 90%", event: model_performance_computed}
+  - {trigger: calendar, when: "90 days after the last training", event: retraining_triggered}
+labels: # how old labels must be [PDF pp.15, 33]
+  - {age: "0 to 1 day", source: "analyst decisions, failed step-ups, calls from cardholders", use: "early signs only; covers flagged transactions, so it says nothing about missed fraud"}
+  - {age: "30 days", source: "chargebacks received so far", use: "weekly detection rate, challenger decision; marked provisional"}
+  - {age: "60 days", source: "chargebacks received so far", use: "the same figures again"}
+  - {age: "90 days", source: "chargebacks, complete", use: "final report and training data"}
