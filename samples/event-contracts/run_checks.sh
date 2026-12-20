@@ -50,7 +50,7 @@ generated_docs() {
   local copy="$WORK/copy" rc=0 dir gen
   mkdir -p "$copy"
   tar --exclude=node_modules --exclude=target -cf - configs docs diagrams api-specs samples | tar -xf - -C "$copy" || return 1
-  for gen in samples/event-model/generate_*.py samples/audit/generate_*.py samples/api-contracts/build_openapi.py; do
+  for gen in samples/event-model/generate_*.py samples/audit/generate_*.py samples/rules/generate_*.py samples/api-contracts/build_openapi.py; do
     (cd "$copy" && python "$gen") || { echo "generator failed: $gen"; rc=1; }
   done
   for dir in docs diagrams api-specs; do
@@ -78,6 +78,8 @@ start "sagas" python samples/event-model/check_sagas.py $MODEL configs/events/sa
 start "read models" python samples/event-model/check_read_models.py $MODEL $TOPICS configs/events/read-models.yaml
 start "audit design" python samples/audit/check_audit_design.py $MODEL configs/audit/audit-design.yaml "$DESC"
 start "audit hash chain" python samples/audit/hash_chain_demo.py
+start "Cosmos case demo" python samples/cases/cosmos_demo.py
+start "rule catalogue" python samples/rules/check_rules.py "$DESC"
 start "gRPC contracts" python samples/api-contracts/check_grpc_contracts.py "$DESC" $POLICIES $ROUTES
 start "OpenAPI" python -W ignore samples/api-contracts/check_openapi.py "$DESC" api-specs/openapi/fraud-api.v1.yaml $ROUTES $POLICIES
 start "event round trip" python samples/event-contracts/event_roundtrip.py

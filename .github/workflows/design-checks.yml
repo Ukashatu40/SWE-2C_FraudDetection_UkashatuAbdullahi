@@ -27,3 +27,23 @@ jobs:
       - run: npm ci --omit=dev --prefix samples/event-model
       # CI=true is set by GitHub, so a missing tool fails instead of being skipped.
       - run: bash samples/event-contracts/run_checks.sh
+
+  platform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+          cache-dependency-path: samples/platform/**/pom.xml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r samples/requirements.txt
+      - run: mvn -B install
+        working-directory: samples/platform
+      - run: ./smoke.sh
+        working-directory: samples/platform
