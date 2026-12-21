@@ -1,0 +1,116 @@
+# Distributed tracing [PDF pp.15, 36]: OpenTelemetry, trace context through gRPC and Kafka, sampling, span attributes, storage.
+# Source of truth for the Collector configurations, the Envoy tracer, the span attribute names in Java and docs/12-observability/tracing.md.
+version: 1
+
+versions: # pinned, checked by the test that runs them
+  java_agent: "2.34.0" # io.opentelemetry.javaagent:opentelemetry-javaagent, instruments grpc-java, kafka-clients, JDBC, Lettuce, Neo4j driver
+  collector: "0.167.0" # otel/opentelemetry-collector-contrib (tail_sampling, redaction, loadbalancing)
+  jaeger: "2.23.0" # jaegertracing/jaeger: Jaeger v2, built on the Collector
+
+# Who starts a trace and how it travels [PDF p.15: trace context across synchronous gRPC and asynchronous Kafka].
+propagation:
+  format: "W3C trace context (traceparent, tracestate). No baggage: it would carry data to every service and into Kafka"
+  edge: "Envoy starts the trace, or continues the traceparent of the client (ADR forwarded on Day 11). The decision to keep a trace never depends on the client"
+  grpc: "the agent writes traceparent into the gRPC metadata of every call and reads it on the server"
+  kafka: "the agent writes traceparent into the record headers; consumers continue the trace. Events also carry header.trace_id for readers without OpenTelemetry"
+  outbox: "transaction-ingestion stores traceparent with the row in the outbox; the relay sends the event inside that context, so the event belongs to the payment's trace and not to the relay's loop"
+
+# Every span is recorded in the services (parentbased_always_on). The choice which traces to keep is made at the end, in the Collector,
+# when the whole trace is known: a decline is known only after risk-scoring has answered.
+sampling:
+  services: parentbased_always_on
+  edge_percent: 100 # Envoy records every request; nothing is dropped before the tail
+  decision_wait_s: 10 # spans of a trace are collected this long before the decision. Kafka consumers answer within seconds
+  decision_wait_s_laptop: 4
+  num_traces: 200000 # traces held in memory per sampling Collector, about 3,000 TPS x 10 s x 2 replicas of head room / 3 replicas (ESTIMATE)
+  late_spans: "spans after the decision follow the decision of their trace (decision cache of 500,000 trace ids)"
+  drop: # before keep: work that belongs to no payment
+    - {id: actuator, key: url.path, values: ["/actuator/.*"], regex: true, why: "health probes and metric scrapes of Kubernetes and Prometheus, about 3 a minute per pod"}
+  keep: # a trace is kept when one policy matches; a trace that matches none is dropped
+    - {id: errors, policy: status_code, value: ERROR, why: "every error"}
+    - {id: not-approved, policy: string_attribute, key: fraud.decision.action, values: [DECISION_ACTION_STEP_UP_AUTH, DECISION_ACTION_MANUAL_REVIEW, DECISION_ACTION_AUTO_DECLINE], why: "every payment a customer or analyst will ask about"}
+    - {id: degraded, policy: boolean_attribute, key: fraud.decision.degraded, value: true, why: "a decision without all signals"}
+    - {id: refused, policy: string_attribute, key: fraud.submission.result, values: [UNAVAILABLE, NOT_ALLOWED, INVALID], why: "a payment without a decision"}
+    - {id: slow, policy: ottl, span: "fraud.services.v1.TransactionIngestionService/SubmitTransaction", kind: server, threshold_ms: 150,
+       why: "above the p95 target [PDF p.15]. Measured on the server span of ingestion: the whole trace is longer, because Kafka consumers continue it after the answer"}
+    - {id: probe, policy: string_attribute, key: fraud.scenario, values: [".+"], regex: true, why: "the replayed attacks of the detection probe: 7 traces every 5 minutes"}
+    - {id: sample, policy: probabilistic, percent: 2, why: "a share of the normal approvals, to compare with the kept ones"}
+
+# Settings of the agent in every Java pod (environment). The smoke test starts the services with these; Day 14 puts them in the manifests.
+agent:
+  env:
+    OTEL_TRACES_SAMPLER: parentbased_always_on
+    OTEL_PROPAGATORS: tracecontext
+    OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+    OTEL_METRICS_EXPORTER: none # Prometheus reads Micrometer (Day 12)
+    OTEL_LOGS_EXPORTER: none # logs go through standard output to Fluent Bit
+    OTEL_INSTRUMENTATION_MICROMETER_ENABLED: "false"
+    OTEL_JAVAAGENT_LOGGING: application # the agent's own lines in the JSON of the service
+    OTEL_BSP_SCHEDULE_DELAY: "500"
+  per_pod: {OTEL_SERVICE_NAME: "name of the service", OTEL_EXPORTER_OTLP_ENDPOINT: "http://$(NODE_IP):4317, the Collector of the node", OTEL_RESOURCE_ATTRIBUTES: "service.version, deployment.environment.name, k8s.pod.name"}
+  untraced: "polling loops (the outbox relay) run in a context that is not sampled, so they start no traces (TraceContext.untraced)"
+
+# Our own span attributes. Names must match samples/platform/observability/.../SpanAttributes.java. Nothing personal: no card hash,
+# no device, no address. A trace is read by more people than the case tool.
+attributes:
+  - {name: fraud.transaction_id, type: string, set_by: [transaction-ingestion, risk-scoring], meaning: "id of the payment: find the trace of a case"}
+  - {name: fraud.client_id, type: string, set_by: [transaction-ingestion], meaning: "API client (acquirer)"}
+  - {name: fraud.submission.result, type: string, set_by: [transaction-ingestion], meaning: "AUTO_APPROVE ... UNAVAILABLE: what the client got"}
+  - {name: fraud.decision.action, type: string, set_by: [risk-scoring], meaning: "the action of the decision"}
+  - {name: fraud.risk_score, type: int, set_by: [risk-scoring], meaning: "0 to 1000"}
+  - {name: fraud.decision.degraded, type: boolean, set_by: [risk-scoring], meaning: "at least one engine did not answer in time"}
+  - {name: fraud.decision.missing, type: string, set_by: [risk-scoring], meaning: "engines without an answer, comma separated"}
+  - {name: fraud.strategy, type: string, set_by: [risk-scoring], meaning: "aggregation of the engine scores, e.g. AGGREGATION_STRATEGY_WEIGHTED_LINEAR"}
+  - {name: fraud.rule_set.version, type: string, set_by: [rule-engine], meaning: "active rule set"}
+  - {name: fraud.rules.triggered, type: string, set_by: [rule-engine], meaning: "rule ids, comma separated"}
+  - {name: fraud.model.version, type: string, set_by: [anomaly-detection], meaning: "deciding model package"}
+  - {name: fraud.graph.patterns, type: string, set_by: [graph-analysis], meaning: "patterns found, comma separated"}
+  - {name: fraud.scenario, type: string, set_by: [detection-probe], meaning: "replayed attack"}
+
+# Attributes of the agent that are kept. Everything else is removed by the redaction processor of the Collector before storage,
+# with the values checked against the masks of logging.yaml (card number, e-mail, token).
+semantic_attributes: [rpc.system, rpc.service, rpc.method, rpc.grpc.status_code, network.peer.port, server.address, server.port,
+  messaging.system, messaging.destination.name, messaging.operation, messaging.kafka.message.offset, messaging.destination.partition.id,
+  messaging.kafka.consumer.group, messaging.client_id, db.system, db.system.name, db.operation, db.operation.name, db.statement, db.query.text, db.name,
+  db.namespace, db.collection.name, http.request.method, http.response.status_code, http.route, url.path, upstream_cluster, upstream_address,
+  response_flags, component, guid:x-request-id, node_id, zone, thread.name, thread.id, otel.status_code, otel.status_description,
+  error.type, exception.type, exception.message, exception.stacktrace]
+
+# The resource: who sent the span. The redaction processor treats these like span attributes, so without this list
+# every span arrives as "missing-service-name" (found in the smoke test of Day 13).
+resource_attributes: [service.name, service.namespace, service.version, service.instance.id, deployment.environment.name,
+  telemetry.sdk.name, telemetry.sdk.language, telemetry.sdk.version, telemetry.distro.name, telemetry.distro.version,
+  host.name, k8s.namespace.name, k8s.pod.name, k8s.node.name, k8s.deployment.name, cloud.region]
+
+# Two tiers: tail sampling needs all spans of one trace in one Collector [contrib README]. The first tier routes by trace id.
+collectors:
+  agent:
+    runs_as: "DaemonSet, one per node, receives OTLP from the pods of the node on 4317"
+    processors: [memory_limiter, redaction, batch]
+    exports_to: "loadbalancing exporter, routing key traceID, to the pods of the sampling tier (headless Service, DNS)"
+    memory_limit_mib: 400
+  sampling:
+    runs_as: "StatefulSet, 3 replicas per cell (ASSUMED), anti-affinity over zones"
+    processors: [memory_limiter, tail_sampling, batch]
+    exports_to: "Jaeger collector (OTLP)"
+    memory_limit_mib: 3000
+
+storage:
+  backend: "Jaeger v2 on Elasticsearch, its own indices next to the logs of the cell"
+  retention_days: 7 # ASSUMED: a trace explains a slow or wrong decision of the last days. The decision itself stays 7 years in the audit trail
+  why_not_longer: "the audit trail holds every decision with its explanation; a trace holds timings, which are worth little after a week"
+  # Size (ESTIMATE), for the cost model of Day 14.
+  # MEASURED in the smoke test, 2026-12-21: one payment through the gateway, the whole trace with the Kafka consumer.
+  # gateway 3, guard 2, ingestion 11 (database, outbox, Kafka), risk-scoring 4, feature-store 12, each engine 2, graph consumer 2.
+  spans_per_payment: 38
+  bytes_per_span: 700 # ESTIMATE, as stored with index
+  kept_share_percent: 7 # ESTIMATE: 2% of approvals plus about 5% step-up, review, decline, degraded and slow
+  transactions_per_day: 2400000 # [PDF p.18]
+
+# What a trace connects to.
+links:
+  - {from: "log line", by: "trace.id and span.id in every line (logging.yaml)"}
+  - {from: "Kafka event", by: "header.trace_id of the envelope, and traceparent in the record headers"}
+  - {from: "audit trail", by: "trace_id of every entry [PDF p.26]"}
+  - {from: "error answer of the API", by: "traceId in the error body (OpenAPI)"}
+  - {from: "metrics", by: "not built: exemplars would link a slow bucket of a histogram to a trace"}

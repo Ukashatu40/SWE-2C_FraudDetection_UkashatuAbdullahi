@@ -1,0 +1,142 @@
+# Structured logging standard [PDF pp.15, 36]. Source of truth for the log formatter of every Java service
+# (samples/platform/observability), the Fluent Bit pipeline and the Elasticsearch index. Generated: docs/12-observability/logging.md,
+# configs/logging/*. Checked by samples/observability/check_observability.py.
+version: 1
+
+format:
+  encoding: JSON, one object per line, UTF-8
+  names: "Elastic Common Schema (ECS) 8 names where ECS has the field; our own fields under fraud.*"
+  ecs_version: "8.11"
+  max_message_chars: 2000 # a longer message is cut and marked; a stack trace is cut at 8,000
+  max_stack_chars: 8000
+  time: "UTC, milliseconds, ISO 8601"
+
+# Every line has these. The formatter writes them; a line without them is a defect.
+mandatory:
+  - {name: "@timestamp", type: date, meaning: "when the line was written"}
+  - {name: log.level, type: keyword, meaning: "ERROR, WARN, INFO, DEBUG"}
+  - {name: log.logger, type: keyword, meaning: "class that wrote the line"}
+  - {name: message, type: text, meaning: "what happened, masked"}
+  - {name: process.thread.name, type: keyword, meaning: "thread"}
+  - {name: service.name, type: keyword, meaning: "one of the 12 services or the gateway guard"}
+  - {name: service.version, type: keyword, meaning: "image version"}
+  - {name: service.environment, type: keyword, meaning: "production, staging, laptop"}
+  - {name: ecs.version, type: keyword, meaning: "version of the field names"}
+
+# Every line written while a request or an event is handled has these. They link the line to the trace [PDF p.15].
+in_a_trace:
+  - {name: trace.id, type: keyword, meaning: "W3C trace id: the correlation id of the payment from the gateway to the decision and through Kafka"}
+  - {name: span.id, type: keyword, meaning: "the step inside the trace"}
+
+# Allowed when they apply. Anything else is not indexed (dynamic: false) and fails the field check of the test.
+optional:
+  - {name: event.action, type: keyword, meaning: "what was done, e.g. decision, outbox-send, key-rotated"}
+  - {name: event.outcome, type: keyword, meaning: "success, failure, unknown"}
+  - {name: error.type, type: keyword, meaning: "class of the exception"}
+  - {name: error.message, type: text, meaning: "message of the exception, masked"}
+  - {name: error.stack_trace, type: text, meaning: "stack trace, masked, cut"}
+  - {name: fraud.transaction_id, type: keyword, meaning: "id of the payment (not personal: a random UUID)"}
+  - {name: fraud.client_id, type: keyword, meaning: "API client (acquirer), never a person"}
+  - {name: fraud.decision.action, type: keyword, meaning: "approve, step-up, review, decline"}
+  - {name: fraud.rule_id, type: keyword, meaning: "rule that is meant"}
+  - {name: fraud.model_version, type: keyword, meaning: "model package"}
+  - {name: fraud.scenario, type: keyword, meaning: "scenario of the detection probe"}
+  - {name: event.reason, type: keyword, meaning: "why something was refused, e.g. NOT_ALLOWED, UNAUTHENTICATED"}
+  - {name: source.ip, type: keyword, meaning: "address of the caller, masked to /24 like every value"}
+  - {name: http.request.id, type: keyword, meaning: "correlation id of the request (X-Request-Id)"}
+  - {name: fraud.route, type: keyword, meaning: "route of the gateway"}
+  - {name: fraud.rate_tier, type: keyword, meaning: "tier of the rate limit that refused"}
+  - {name: fraud.account, type: keyword, meaning: "caller from the token: an API client or the login of an employee, never a cardholder; PCI DSS 10.2 wants the user in audit logs"}
+
+# Never in a log line, in any field [PCI DSS 3.3, 3.4; DPDP Act; GDPR art. 5]. The services do not log them, and the masks below
+# catch what slips through: first in the formatter of the service, again in Fluent Bit for every other source.
+forbidden:
+  - {what: "card number (PAN)", why: "PCI DSS 3.4: unreadable wherever stored. Our hash (card_number_hash) is allowed"}
+  - {what: "card verification code, PIN, track data", why: "PCI DSS 3.3: never stored after authorisation. Not in our API at all"}
+  - {what: "name, e-mail, phone, postal address", why: "personal data; the case tool shows them to analysts, logs do not need them"}
+  - {what: "Aadhaar number, income tax PAN", why: "personal identifiers in India"}
+  - {what: "IP address of a customer, in full", why: "personal data under GDPR; the last part is masked"}
+  - {what: "tokens, keys, passwords", why: "a log is read by more people than the vault"}
+
+# Applied in order to message, error.message and error.stack_trace. The same rules run in Java and in Lua.
+masks:
+  - {id: card-number, finds: "13 to 19 digits, also with spaces or dashes, that pass the Luhn check", becomes: "[card]", check: luhn,
+     pattern: '(?<![0-9])[0-9](?:[ -]?[0-9]){12,18}(?![0-9])'}
+  - {id: aadhaar, finds: "12 digits in groups of 4 that pass the Verhoeff check", becomes: "[aadhaar]", check: verhoeff,
+     pattern: '(?<![0-9])[2-9][0-9]{3}[ -]?[0-9]{4}[ -]?[0-9]{4}(?![0-9])'}
+  - {id: tax-pan, finds: "Indian income tax PAN: 5 letters, 4 digits, 1 letter", becomes: "[tax-id]", check: none,
+     pattern: '(?<![A-Za-z0-9])[A-Z]{3}[ABCFGHLJPT][A-Z][0-9]{4}[A-Z](?![A-Za-z0-9])'}
+  - {id: email, finds: "e-mail address", becomes: "[email]", check: none,
+     pattern: '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'}
+  - {id: phone, finds: "Indian mobile number with +91 or 0091", becomes: "[phone]", check: none,
+     pattern: '(?:\+|00)91[ -]?[6-9][0-9]{4}[ -]?[0-9]{5}(?![0-9])'}
+  - {id: token, finds: "JWT or bearer token", becomes: "[token]", check: none,
+     pattern: '(?:eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*|(?i:bearer)\s+[A-Za-z0-9._~+/-]{10,}=*)'}
+  - {id: secret, finds: "password, secret or key given as name=value", becomes: "\\1=[secret]", check: none,
+     pattern: '(?i)\b(password|passwd|secret|api[_-]?key|private[_-]?key)\s*[=:]\s*[^\s,;]+'}
+  - {id: ipv4, finds: "IPv4 address", becomes: "\\1.0", check: none,
+     pattern: '(?<![0-9.])((?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9]))\.(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(?![0-9.])'}
+
+# Test lines for both implementations: what goes in and what must come out.
+mask_tests:
+  - {in: "card 4111 1111 1111 1111 refused", out: "card [card] refused"}
+  - {in: "card 4111-1111-1111-1111", out: "card [card]"}
+  - {in: "card 5500005555555559 ok", out: "card [card] ok"}
+  - {in: "amount 4111111111111112 is no card", out: "amount 4111111111111112 is no card"} # fails Luhn: an amount or an id stays
+  - {in: "event 7d2f4c0e-3b1a-4f7e-9c55-1d0a2b3c4d5e", out: "event 7d2f4c0e-3b1a-4f7e-9c55-1d0a2b3c4d5e"}
+  - {in: "aadhaar 2341 2341 2346", out: "aadhaar [aadhaar]"}
+  - {in: "number 2341 2341 2345", out: "number 2341 2341 2345"} # fails Verhoeff
+  - {in: "tax ABCPE1234F", out: "tax [tax-id]"}
+  - {in: "mail a.b@example.com", out: "mail [email]"}
+  - {in: "call +91 98765 43210", out: "call [phone]"}
+  - {in: "auth Bearer abcdefghijklmnop", out: "auth [token]"}
+  - {in: "jwt eyJhbGciOi.eyJzdWIiOi.c2lnbmF0dXJl", out: "jwt [token]"}
+  - {in: "password=hunter2 next", out: "password=[secret] next"}
+  - {in: "from 203.0.113.77 port 443", out: "from 203.0.113.0 port 443"}
+  - {in: "version 1.2.3.4.5 stays", out: "version 1.2.3.4.5 stays"}
+  - {in: "ref 12345678901234567890 stays", out: "ref 12345678901234567890 stays"} # 20 digits: no card
+  - {in: "API_KEY: abc123", out: "API_KEY=[secret]"}
+  - {in: "to 0091-98765-43210.", out: "to [phone]."}
+
+# What each level means. A level is a promise to the reader [runbooks of Day 12 rely on it].
+levels:
+  - {level: ERROR, use: "a person has to act: data could be lost or a payment got no answer. Every ERROR has an alert or a runbook"}
+  - {level: WARN, use: "handled, but degraded: a fallback, a retry, a refused request"}
+  - {level: INFO, use: "state changes: start, stop, configuration, a new rule set or model, one line per decision that is not an approval"}
+  - {level: DEBUG, use: "off in production. Switched on for one logger for at most 1 hour through the actuator, which is written to the audit trail"}
+
+# One line per approval would be 2.4 million lines a day without a reader: approvals are counted in metrics and kept as 2% of traces.
+per_transaction:
+  - {service: transaction-ingestion, lines: "one WARN per refused or unanswered payment"}
+  - {service: risk-scoring, lines: "one INFO per step-up, review or decline; one WARN per degraded decision"}
+  - {service: "every caller of another service (GuardedCall)", lines: "one WARN per call and reason every 10 seconds with the count, not one per payment: a dependency that is down would write 3,000 lines a second; nothing for a normal answer"}
+
+shipping:
+  collector: "Fluent Bit 5.2 as a DaemonSet: reads the container logs of the node"
+  steps:
+    - "parse the container runtime line (cri), then the JSON of the service"
+    - "add namespace, pod and container from Kubernetes; no labels and no annotations (they can hold secrets)"
+    - "mask again with the rules above, for all lines: Envoy, Kafka, Neo4j and PostgreSQL write their own formats"
+    - "limit each node to 1,000 lines per second (the throttle filter counts per Fluent Bit, not per pod); the rest is dropped and counted"
+    - "buffer on the disk of the node, up to 2 GB, while Elasticsearch does not answer"
+  security_containers: [envoy, istio-proxy, gateway-guard, vault] # their lines go to the security data stream, which the security team reads
+  throttle_lines_per_s: 1000
+  buffer_gb: 2
+  store: "Elasticsearch, one data stream per service, in the region of the cell (India: Mumbai, copy in Hyderabad). Kibana to read [PDF p.15]"
+  why_not_from_the_service: "a service that sends its logs itself loses them when it crashes; a file on the node survives the crash"
+
+# Agrees with docs/10-security/compliance.md (Day 10): 12 months, 3 months online [PCI DSS 10.5.1]; at least 180 days in India [CERT-In 2022].
+retention:
+  - {class: application, what: "logs of the services", hot_days: 7, online_days: 90, kept_days: 365, basis: "PCI DSS 10.5.1: 12 months, 3 months at hand; CERT-In: 180 days in India"}
+  - {class: security, what: "gateway access log, refusals, Vault audit, Kubernetes audit", hot_days: 7, online_days: 90, kept_days: 365, basis: "same; the security team reads them during an incident"}
+  - {class: debug, what: "lines at DEBUG, only outside production", hot_days: 3, online_days: 3, kept_days: 3, basis: "ASSUMED: needed only while a defect is looked at"}
+  # The audit trail is not a log: 7 years in audit-compliance (ADR-009). Traces: see tracing.yaml.
+
+# Size of the stored logs (ESTIMATE), for the cost model of Day 14.
+volume:
+  transactions_per_day: 2400000 # [PDF p.18]
+  lines_per_transaction: 0.3 # ESTIMATE, on purpose high: step-ups, reviews, declines, degraded decisions and refusals are far fewer, so storage is not underestimated
+  service_lines_per_day: 400000 # ESTIMATE: start, configuration, jobs, consumers of 12 services with 3 pods each
+  access_lines_per_transaction: 1 # one line per request at the gateway
+  bytes_per_line: 600 # ESTIMATE: JSON with the mandatory fields
+  index_factor: 1.3 # ESTIMATE: index overhead minus compression, one replica not counted

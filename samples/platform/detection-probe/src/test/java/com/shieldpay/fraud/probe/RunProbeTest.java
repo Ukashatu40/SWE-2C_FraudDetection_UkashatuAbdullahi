@@ -8,6 +8,7 @@ import com.shieldpay.fraud.common.v1.EnrichedTransaction;
 import com.shieldpay.fraud.probe.adapter.out.metrics.MicrometerProbeObserver;
 import com.shieldpay.fraud.probe.adapter.out.scenarios.ScenarioFile;
 import com.shieldpay.fraud.probe.application.Decisions;
+import com.shieldpay.fraud.probe.application.Decisions.Answer;
 import com.shieldpay.fraud.probe.application.RunProbe;
 import com.shieldpay.fraud.probe.application.Scenario;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -39,7 +40,7 @@ class RunProbeTest {
 
     @Test
     void aPlatformThatApprovesEverythingFailsOnEveryAttack() {
-        round(p -> Optional.of(DecisionAction.DECISION_ACTION_AUTO_APPROVE));
+        round((s, p) -> Optional.of(Answer.full(DecisionAction.DECISION_ACTION_AUTO_APPROVE)));
         assertThat(correct(true)).hasSize(6).containsOnly(0.0);
         assertThat(correct(false)).containsOnly(1.0);
         assertThat(metrics.get("detection_probe_finished_timestamp_seconds").gauge().value()).isEqualTo(NOW.getEpochSecond());
@@ -48,7 +49,7 @@ class RunProbeTest {
     /** Micrometer holds the object of a gauge weakly unless told otherwise; nothing else here keeps the observer. */
     @Test
     void theValuesSurviveAGarbageCollection() throws InterruptedException {
-        round(p -> Optional.of(DecisionAction.DECISION_ACTION_AUTO_DECLINE));
+        round((s, p) -> Optional.of(Answer.full(DecisionAction.DECISION_ACTION_AUTO_DECLINE)));
         for (int i = 0; i < 5; i++) {
             System.gc();
             Thread.sleep(20);
@@ -60,26 +61,45 @@ class RunProbeTest {
     /** Without the honest payment this platform would look perfect. */
     @Test
     void aPlatformThatDeclinesEverythingFailsOnTheHonestPayment() {
-        round(p -> Optional.of(DecisionAction.DECISION_ACTION_AUTO_DECLINE));
+        round((s, p) -> Optional.of(Answer.full(DecisionAction.DECISION_ACTION_AUTO_DECLINE)));
         assertThat(correct(true)).containsOnly(1.0);
         assertThat(correct(false)).containsOnly(0.0);
     }
 
     @Test
     void noAnswerIsNotAMissedAttack() {
-        round(p -> Optional.empty());
+        round((s, p) -> Optional.empty());
         assertThat(correct(true)).allMatch(v -> Double.isNaN(v));
     }
 
     @Test
     void aLostCallIsRepeatedWithTheSamePayment() {
         List<String> asked = new ArrayList<>();
-        round(p -> {
+        round((s, p) -> {
             asked.add(p.getCore().getTransactionId());
-            return asked.size() % 2 == 1 ? Optional.empty() : Optional.of(DecisionAction.DECISION_ACTION_STEP_UP_AUTH);
+            return asked.size() % 2 == 1 ? Optional.empty() : Optional.of(Answer.full(DecisionAction.DECISION_ACTION_STEP_UP_AUTH));
         });
         assertThat(correct(true)).containsOnly(1.0);
         assertThat(new HashSet<>(asked)).hasSize(asked.size() / 2);
+    }
+
+    /** Seen in the smoke test: an engine missed its deadline while a JVM started, and the margin made the honest payment a step-up. */
+    @Test
+    void aDegradedAnswerIsAskedAgainAndOnlyTheFullAnswerCounts() {
+        List<String> asked = new ArrayList<>();
+        round((s, p) -> {
+            asked.add(p.getCore().getTransactionId());
+            boolean first = asked.stream().filter(p.getCore().getTransactionId()::equals).count() == 1;
+            return Optional.of(first ? new Answer(DecisionAction.DECISION_ACTION_STEP_UP_AUTH, true) : Answer.full(s.equals("honest-payment") ? DecisionAction.DECISION_ACTION_AUTO_APPROVE : DecisionAction.DECISION_ACTION_AUTO_DECLINE));
+        });
+        assertThat(correct(false)).containsOnly(1.0);
+        assertThat(correct(true)).containsOnly(1.0);
+    }
+
+    @Test
+    void anAnswerThatStaysDegradedCountsAsItIs() {
+        round((s, p) -> Optional.of(new Answer(DecisionAction.DECISION_ACTION_STEP_UP_AUTH, true)));
+        assertThat(correct(false)).containsOnly(0.0);
     }
 
     @Test
@@ -94,6 +114,6 @@ class RunProbeTest {
 
     @Test
     void aProbeWithoutAnHonestPaymentIsRefused() {
-        assertThatThrownBy(() -> new RunProbe(SCENARIOS.stream().filter(Scenario::fraud).toList(), p -> Optional.empty(), null, Clock.systemUTC())).hasMessageContaining("honest payment");
+        assertThatThrownBy(() -> new RunProbe(SCENARIOS.stream().filter(Scenario::fraud).toList(), (s, p) -> Optional.empty(), null, Clock.systemUTC())).hasMessageContaining("honest payment");
     }
 }

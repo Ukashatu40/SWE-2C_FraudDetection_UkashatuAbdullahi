@@ -1,6 +1,7 @@
 package com.shieldpay.fraud.ruleengine.adapter.in.grpc;
 
 import com.shieldpay.fraud.common.v1.TransactionCore;
+import com.shieldpay.fraud.observe.SpanAttributes;
 import com.shieldpay.fraud.ruleengine.application.EvaluateTransaction;
 import com.shieldpay.fraud.rules.RuleEvaluator.Outcome;
 import com.shieldpay.fraud.services.v1.EvaluateRequest;
@@ -28,6 +29,8 @@ public final class RuleEngineGrpcService extends RuleEngineServiceGrpc.RuleEngin
         }
         Instant receivedAt = Instant.ofEpochSecond(core.getReceivedAt().getSeconds(), core.getReceivedAt().getNanos());
         EvaluateTransaction.Result result = useCase.evaluate(request.getTransaction(), receivedAt);
+        SpanAttributes.set(SpanAttributes.RULE_SET_VERSION, result.ruleSetVersion());
+        SpanAttributes.set(SpanAttributes.RULES_TRIGGERED, result.outcome().results().stream().filter(r -> r.getTriggered()).map(r -> r.getRuleId()).toList());
         observer.onNext(response(result));
         observer.onCompleted();
         result.shadowWork().run();

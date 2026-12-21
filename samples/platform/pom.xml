@@ -25,6 +25,7 @@
     <module>risk-core</module>
     <module>ml-evaluation</module>
     <module>architecture-rules</module>
+    <module>observability</module>
     <module>grpc-support</module>
     <module>grpc-client</module>
     <module>feature-store</module>
@@ -48,6 +49,7 @@
     <envoy-api.version>1.0.55</envoy-api.version>
     <resilience4j.version>2.4.0</resilience4j.version>
     <jmh.version>1.37</jmh.version>
+    <otel-agent.version>2.34.0</otel-agent.version> <!-- configs/observability/tracing.yaml versions.java_agent -->
   </properties>
 
   <dependencyManagement>
@@ -56,6 +58,7 @@
       <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>features-core</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>rules-core</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>grpc-support</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>observability</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>architecture-rules</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>rule-simulation</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.shieldpay.fraud</groupId><artifactId>ml-core</artifactId><version>${project.version}</version></dependency>

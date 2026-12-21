@@ -8,6 +8,7 @@ import com.shieldpay.fraud.risk.RiskPolicy;
 import com.shieldpay.fraud.riskscoring.adapter.in.grpc.RiskScoringGrpcService;
 import com.shieldpay.fraud.riskscoring.adapter.out.engines.EngineClients;
 import com.shieldpay.fraud.riskscoring.adapter.out.metrics.MicrometerDecisionObserver;
+import com.shieldpay.fraud.riskscoring.adapter.out.tracing.TracingDecisionObserver;
 import com.shieldpay.fraud.riskscoring.application.ComputeScore;
 import com.shieldpay.fraud.services.v1.AnomalyDetectionServiceGrpc;
 import com.shieldpay.fraud.services.v1.GraphAnalysisServiceGrpc;
@@ -67,7 +68,7 @@ public class RiskScoringApplication {
                                    ExecutorService engineExecutor, MeterRegistry metrics) {
         EngineClients engines = new EngineClients(ruleEngine, anomalyDetection, graphAnalysis, policies, metrics);
         // The context carries the deadline of the caller into the engine calls.
-        ComputeScore useCase = new ComputeScore(new Decider(policy), engines, Context.currentContextExecutor(engineExecutor), new MicrometerDecisionObserver(metrics), Clock.systemUTC());
+        ComputeScore useCase = new ComputeScore(new Decider(policy), engines, Context.currentContextExecutor(engineExecutor), new TracingDecisionObserver(new MicrometerDecisionObserver(metrics)), Clock.systemUTC());
         return new GrpcServerLifecycle(port, metrics, new RiskScoringGrpcService(useCase));
     }
 }

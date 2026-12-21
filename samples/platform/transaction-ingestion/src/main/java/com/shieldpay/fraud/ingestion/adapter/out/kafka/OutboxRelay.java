@@ -1,6 +1,8 @@
 package com.shieldpay.fraud.ingestion.adapter.out.kafka;
 
+import com.shieldpay.fraud.observe.TraceContext;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.context.Scope;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -50,7 +52,8 @@ public final class OutboxRelay implements SmartLifecycle, Runnable {
     public void run() {
         while (running) {
             long pause;
-            try {
+            // Polling belongs to no payment: untraced, or it would start a trace every 20 ms. Each event is sent in its payment's trace.
+            try (Scope quiet = TraceContext.untraced()) {
                 pause = sendBatch();
             } catch (SQLException | ExecutionException e) {
                 LOG.warn("events wait in the outbox: {}", e.toString());
@@ -94,14 +97,17 @@ public final class OutboxRelay implements SmartLifecycle, Runnable {
                     return STANDBY_MS;
                 }
             }
-            try (ResultSet r = s.executeQuery("SELECT id, topic, event_key, payload, extract(epoch FROM now() - stored_at)::bigint FROM outbox ORDER BY id LIMIT " + BATCH)) {
+            try (ResultSet r = s.executeQuery("SELECT id, topic, event_key, payload, extract(epoch FROM now() - stored_at)::bigint, traceparent FROM outbox ORDER BY id LIMIT " + BATCH)) {
                 oldestSeconds.set(0);
                 while (r.next()) {
                     if (ids.isEmpty()) {
                         oldestSeconds.set(r.getLong(5));
                     }
                     ids.add(r.getLong(1));
-                    sent.add(kafka.send(new ProducerRecord<>(r.getString(2), r.getString(3), r.getBytes(4))));
+                    // In the trace of the payment: the span of the producer and the headers of the record continue it.
+                    try (Scope trace = TraceContext.resume(r.getString(6))) {
+                        sent.add(kafka.send(new ProducerRecord<>(r.getString(2), r.getString(3), r.getBytes(4))));
+                    }
                 }
             }
         }

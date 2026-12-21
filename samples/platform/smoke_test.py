@@ -2,9 +2,11 @@
 import base64
 import contextlib
 import json
+import math
 import os
 import pathlib
 import random
+import re
 import secrets
 import socket
 import statistics
@@ -18,6 +20,7 @@ import urllib.request
 
 os.environ["GRPC_ENABLE_FORK_SUPPORT"] = "0"  # programs are started while calls are running; on macOS the child would crash
 import grpc  # noqa: E402
+import yaml  # noqa: E402
 from kafka import KafkaConsumer, KafkaProducer  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -28,7 +31,10 @@ subprocess.run([sys.executable, "-m", "grpc_tools.protoc", f"-I{ROOT / 'api-spec
 sys.path.insert(0, stubs)
 sys.path.insert(0, str(ROOT / "samples/gateway"))
 sys.path.insert(0, str(ROOT / "samples/monitoring"))
+sys.path.insert(0, str(ROOT / "samples/observability"))
 import live  # noqa: E402
+from observability_lib import Observability  # noqa: E402
+from trace_stack import TraceStack  # noqa: E402
 from edge_stack import Certificates, Client, Edge, Gateway, IdentityProvider  # noqa: E402
 from edge_stack import order as json_order  # noqa: E402
 from fraud.common.v1 import common_pb2 as pb  # noqa: E402
@@ -38,6 +44,8 @@ from fraud.services.v1 import detection_services_pb2 as ds, detection_services_p
 processes, logs, containers, edges = {}, {}, [], []
 PICTURES = "--dashboards" in sys.argv  # shows the platform in Grafana and measures nothing
 CALLS = 500 if PICTURES else 5000
+TRACING = "--no-tracing" not in sys.argv  # the OpenTelemetry agent in every service, a Collector and Jaeger (Day 13)
+stack = None
 
 
 ports = iter(random.sample(range(20000, 30000), 500))  # below the range that systems use for outgoing connections
@@ -57,13 +65,17 @@ def free_port():
 def start(name, **env):
     http, rpc = free_port(), free_port()
     logs[name] = open(pathlib.Path(stubs) / f"{name}.log", "w+")
-    processes[name] = subprocess.Popen([os.environ["JAVA"], "-jar", str(next((HERE / name / "target").glob(f"{name}-*.jar")))],
-                                       env={**os.environ, "HTTP_PORT": str(http), "GRPC_PORT": str(rpc), "CONFIG_DIR": str(ROOT / "configs"), "MODEL_DIR": str(HERE / "models"), **env}, stdout=logs[name], stderr=subprocess.STDOUT)
+    options, traced = stack.java(name) if stack else ([], {})
+    # ONNX Runtime loads a native library; allowed here instead of a warning outside the log format
+    processes[name] = subprocess.Popen([os.environ["JAVA"], "--enable-native-access=ALL-UNNAMED", *options, "-jar", str(next((HERE / name / "target").glob(f"{name}-*.jar")))],
+                                       env={**os.environ, "HTTP_PORT": str(http), "GRPC_PORT": str(rpc), "CONFIG_DIR": str(ROOT / "configs"), "MODEL_DIR": str(HERE / "models"), **traced, **env},
+                                       stdout=logs[name], stderr=subprocess.STDOUT)
     return http, rpc
 
 
 def wait_ready(name, port):
-    deadline = time.monotonic() + 60
+    # The agent instruments classes while they load: six services starting at once with it took up to twice as long.
+    deadline = time.monotonic() + (120 if TRACING else 60)
     while time.monotonic() < deadline:
         if processes[name].poll() is not None:
             break
@@ -179,6 +191,8 @@ try:
     topics = ("fraud.transactions.raw", "fraud.transactions.enriched", "fraud.profiles.updates", "fraud.cases.events")
     for topic in topics:
         events.partitions_for(topic)  # creates it
+    if TRACING:
+        stack = TraceStack(ROOT, f"swe2c-trace-{run_id}")
     fs_http, fs_rpc = start("feature-store", REDIS_URI=f"redis://{address}")
     re_http, re_rpc = start("rule-engine", FEATURE_STORE_TARGET=f"localhost:{fs_rpc}")
     ad_http, ad_rpc = start("anomaly-detection", FEATURE_STORE_TARGET=f"localhost:{fs_rpc}")
@@ -349,7 +363,12 @@ try:
     probe_http, _ = start("detection-probe", RISK_SCORING_TARGET=f"localhost:{rs_rpc}")
     wait_ready("detection-probe", probe_http)
     begin = time.monotonic()
-    while "detection_probe_finished_timestamp_seconds NaN" in (state := metrics_of(probe_http)) and time.monotonic() - begin < 30:
+    # Wait for the end of the first round: the time it finished is a number (NaN before), and every scenario has a value.
+    def finished(state):
+        value = next((line.rsplit(" ", 1)[1] for line in state.splitlines() if line.startswith("detection_probe_finished_timestamp_seconds")), "NaN")
+        return not math.isnan(float(value)) and sum(line.startswith("detection_probe_correct{") for line in state.splitlines()) == len(scenarios)
+    scenarios = yaml.safe_load((ROOT / "configs/monitoring/detection-probe.yaml").read_text())["scenarios"]
+    while not finished(state := metrics_of(probe_http)) and time.monotonic() - begin < 30:
         time.sleep(0.2)
     caught = [line for line in state.splitlines() if line.startswith("detection_probe_correct{")]
     attacks = [line.endswith(" 1.0") for line in caught if 'fraud="true"' in line]
@@ -393,14 +412,17 @@ try:
     reader = KafkaConsumer("fraud.transactions.raw", "fraud.transactions.enriched", bootstrap_servers=f"localhost:{kafka_port}", auto_offset_reset="earliest", consumer_timeout_ms=3000)
     records = []
 
-    def published(transaction_id):
+    def published_event(transaction_id):
         """What ingestion sent to Kafka for this payment."""
         for _ in range(10):
             records.extend((m.topic, m.key, m.value) for m in reader)
             for topic, _, value in records:
-                if topic.endswith("enriched") and (found := te.EnrichedTransactionEvent.FromString(value).transaction).core.transaction_id == transaction_id:
+                if topic.endswith("enriched") and (found := te.EnrichedTransactionEvent.FromString(value)).transaction.core.transaction_id == transaction_id:
                     return found
         raise SystemExit("the outbox did not deliver the event")
+
+    def published(transaction_id):
+        return published_event(transaction_id).transaction
 
     core = published(answer.transaction_id).core
     dump = docker("exec", containers[0], "pg_dump", "-U", "ingestion", "--data-only", "ingestion")
@@ -425,12 +447,82 @@ try:
     check("after the case is closed, a new card on that device is not approved, and the reason is the device", after.action != pb.DECISION_ACTION_AUTO_APPROVE and why.hops_to_known_fraud == 1, why.explanation_text)
     check("the same order from another device has no link to fraud", not why_not.HasField("hops_to_known_fraud"), f"score {control.risk_score}")
 
+    def traced_checks(partner, token):
+        """Day 13: one trace from the gateway to Kafka, the trace id in logs and events, what the tail sampler keeps, no card numbers."""
+        trace_id, card = secrets.token_hex(16), card_number(900011)
+        # A device of the fraud ring found above: the payment is not approved, so the sampler must keep its trace.
+        status, headers, body = partner.send("POST", "/api/v1/transactions", token, json_order(f"{run_id}-edge-traced", pan=card, deviceFingerprintId=f"gang-{run_id}"),
+                                             traceparent=f"00-{trace_id}-{secrets.token_hex(8)}-01")
+        check("a payment from a device of the fraud ring is not approved at the gateway either", status == 200 and body["action"] != "DECISION_ACTION_AUTO_APPROVE", body)
+        wanted = {"api-gateway", "gateway-guard", "transaction-ingestion", "risk-scoring", "rule-engine", "anomaly-detection", "graph-analysis", "feature-store"}
+        begin, trace = time.monotonic(), None
+        while time.monotonic() - begin < 60:
+            trace = stack.trace(trace_id)
+            if trace and wanted <= stack.services(trace) and stack.spans(trace, "transaction-ingestion", "producer") and stack.spans(trace, "graph-analysis", "consumer"):
+                break
+            time.sleep(1)
+        found = stack.services(trace) if trace else set()
+        check("one trace from the gateway through the guard, ingestion, risk-scoring, the engines, feature-store and Kafka to the graph",
+              trace is not None and wanted <= found and stack.spans(trace, "transaction-ingestion", "producer") and stack.spans(trace, "graph-analysis", "consumer"),
+              f"after {time.monotonic() - begin:.0f} s: {sorted(found)}, missing {sorted(wanted - found)}")
+        per_service = {name: len(stack.spans(trace, name)) for name in sorted(found)}
+        promised = Observability(ROOT).tracing["storage"]["spans_per_payment"]
+        print(f"info  MEASURED: {len(trace['spans'])} spans in the trace of one payment {per_service}; tracing.yaml says {promised}")
+        check("the trace is about as large as the storage estimate assumes (within 25%)", abs(len(trace["spans"]) - promised) <= promised / 4, f"{len(trace['spans'])} against {promised}")
+        check("the event in Kafka carries the trace id in its header", published_event(body["transactionId"]).header.trace_id == trace_id)
+        # Envoy writes its access log in blocks, every 10 s by default (--file-flush-interval-msec).
+        flushed = time.monotonic() + 15
+        while trace_id not in edges[0].logs() and time.monotonic() < flushed:
+            time.sleep(1)
+        check("the access log of the gateway has the trace id", trace_id in edges[0].logs())
+
+        mandatory = [f["name"] for f in Observability(ROOT).logging["mandatory"]]
+        lines = {name: pathlib.Path(f.name).read_text().splitlines() for name, f in logs.items()}
+        lines["gateway-guard"] = edges[0].log_file.read_text().splitlines()
+        wrong = [f"{name}: {line[:160]}" for name, ls in lines.items() for line in ls if line.strip() and (not line.startswith("{") or not all(k in json.loads(line) for k in mandatory))]
+        check("every line of every Java service is JSON with the mandatory fields", not wrong, f"{len(wrong)} lines, first: {wrong[:3]}" if wrong else f"{sum(map(len, lines.values()))} lines")
+        decided = [json.loads(line) for line in lines["risk-scoring"] if trace_id in line]
+        # One line per decision that is not an approval: "decision", or "decision-degraded" when an engine was missing.
+        mine = [d for d in decided if d.get("event.action") in ("decision", "decision-degraded") and d.get("trace.id") == trace_id]
+        check("risk-scoring writes one line for the decision, with the trace id and the action", len(mine) == 1 and mine[0].get("fraud.decision.action", "").startswith("DECISION_ACTION_"), decided)
+
+        time.sleep(stack.decision_wait_s + 3)  # every trace of the test has been decided
+        counts = {}
+        for line in metrics_of(rs_http).splitlines():
+            if line.startswith("decision_seconds_count{"):
+                action = re.search(r'action="([A-Z_]+)"', line)[1]
+                counts[action] = counts.get(action, 0) + float(line.rsplit(" ", 1)[1])
+        kept = {}
+        for action in counts:
+            kept[action] = len(stack.search("risk-scoring", {"fraud.decision.action": action}))
+        approve = "DECISION_ACTION_AUTO_APPROVE"
+        # Degraded approvals are all kept (policy "degraded"); here many are, as customer-profile does not exist.
+        # The 2% sample is measured on the full approvals: all approvals minus the degraded ones, which are all in Jaeger.
+        degraded = len(stack.search("risk-scoring", {"fraud.decision.action": approve, "fraud.decision.degraded": "true"}))
+        full_kept = len(stack.search("risk-scoring", {"fraud.decision.action": approve, "fraud.decision.degraded": "false"}))
+        check("the search tells degraded and full approvals apart", degraded + full_kept == kept.get(approve, 0), f"{degraded} + {full_kept} against {kept.get(approve, 0)}")
+        share = full_kept / max(counts.get(approve, 0) - degraded, 1)
+        print(f"info  decisions made {dict((k, int(v)) for k, v in counts.items())}; traces kept {kept}")
+        if any(n >= 10000 for n in kept.values()):
+            print("info  a search reached the limit of 10,000 traces of Jaeger; the counts below are lower limits")
+        check("the tail sampler keeps every decision that is not an approval", all(kept[a] >= counts[a] for a in counts if a != approve), f"made {counts}, kept {kept}")
+        check("every degraded approval, and a small share of the full ones (2% at random, plus slow ones)", 0.005 <= share <= 0.10,
+              f"{degraded} degraded kept; {share:.1%} of {counts.get(approve, 0) - degraded:.0f} full approvals")
+        check("the search filters by attribute (a value nobody sets finds nothing)", not stack.search("risk-scoring", {"fraud.decision.action": "NO_SUCH_ACTION"}))
+        probes = [stack.trace(i) for i in stack.search("detection-probe")[:50]]
+        declined = [stack.trace(i) for i in stack.search("risk-scoring", {"fraud.decision.action": "DECISION_ACTION_AUTO_DECLINE"})[:50]]
+        check("the payments of the detection probe are traced as probes", probes and all(any(t["key"] == "fraud.scenario" for s in p["spans"] for t in s["tags"]) for p in probes), f"{len(probes)} traces")
+        text = json.dumps(trace) + json.dumps(probes) + json.dumps(declined)
+        check("no test card number in the kept traces", not re.search(r"400000[0-9]{10}", text) and card not in text, f"{len(text) // 1000} kB of traces read")
+
     # The same platform from outside: HTTPS and JSON through the gateway.
     work = pathlib.Path(tempfile.mkdtemp(prefix="smoke-gateway-"))
     work.chmod(0o755)
     tls, model = Certificates(work), Gateway(ROOT)
     idp = IdentityProvider(tls, model.mesh.mesh["istio"]["jwt"])
-    edges.append(Edge(work, "smoke", tls, idp, address, {service: ti_rpc for service, _ in model.upstreams()}))
+    guard_options, guard_env = stack.java("gateway-guard") if stack else ([], {})
+    edges.append(Edge(work, "smoke", tls, idp, address, {**{service: ti_rpc for service, _ in model.upstreams()}, **({"otel-collector": stack.otlp_port} if stack else {})},
+                      java_options=guard_options, guard_env=guard_env))
     edges[0].wait()
     partner, stranger = Client(edges[0], tls, "acquirer"), Client(edges[0], tls)
     token = idp.token("acquirer-large-1", "transactions:submit cards:pan risk:read", certificate=tls.thumbprint("acquirer"))
@@ -445,6 +537,9 @@ try:
     check("the card number is not in the logs of the gateway", card_number(900010) not in edges[0].logs() + edges[0].log_file.read_text())
     check("decisions are counted per client, for the adaptive limit", f'client_decisions_total{{action="{body["action"].removeprefix("DECISION_ACTION_")}",client_id="acquirer-large-1"}}' in metrics_of(ti_http))
 
+    if stack:
+        traced_checks(partner, token)
+
     metrics = metrics_of(re_http)
     check("every rule has its own metric", 'rule_evaluation_seconds_bucket{' in metrics and 'rule="VEL-001"' in metrics and 'mode="shadow"' in metrics)
 
@@ -457,10 +552,19 @@ try:
         with traffic(lambda: Client(edges[0], tls, "acquirer"), lambda: idp.token("acquirer-large-1", "transactions:submit cards:pan risk:read", certificate=tls.thumbprint("acquirer")), card_number):
             live.dashboards({"api-gateway": edges[0].stats, **http_ports}, free_port, check)
 
+    # After a minute of searches in Jaeger the path is cold: once, rule-engine and anomaly-detection missed their deadlines
+    # on the first call as well. This check is about the graph, so the path is warmed first and the call may be repeated.
+    for i in range(20):
+        decide(enriched(i, "warm"))
     processes["graph-analysis"].terminate()
     processes["graph-analysis"].wait(30)
-    d = decide(enriched(2, "good"))
-    check("without graph-analysis there is still a decision, marked degraded", "graph" in d.degraded_components and d.action == pb.DECISION_ACTION_AUTO_APPROVE, f"score {d.risk_score}, margin {d.safety_margin_applied}")
+    for attempt in range(1, 4):
+        d = decide(enriched(2, "good"))
+        only_graph = "graph" in d.degraded_components and not {"rules", "ml"} & set(d.degraded_components)
+        if only_graph:
+            break
+    check("without graph-analysis there is still a decision, marked degraded", only_graph and d.action == pb.DECISION_ACTION_AUTO_APPROVE,
+          f"score {d.risk_score}, margin {d.safety_margin_applied}, missing {list(d.degraded_components)}, attempt {attempt}")
 
     processes["anomaly-detection"].terminate()
     processes["anomaly-detection"].wait(30)
@@ -500,3 +604,5 @@ finally:
             p.kill()
     if containers:
         subprocess.run(["docker", "stop", "-t", "1", *containers], capture_output=True)
+    if stack:  # after the services, so that their last spans still reach the Collector
+        stack.stop()

@@ -1,0 +1,17 @@
+{
+  "index_patterns": [
+    "logs-shieldpay.debug-*"
+  ],
+  "data_stream": {},
+  "priority": 200,
+  "composed_of": [
+    "log-standard"
+  ],
+  "template": {
+    "settings": {
+      "index.lifecycle.name": "logs-shieldpay-debug",
+      "number_of_shards": 1,
+      "number_of_replicas": 1
+    }
+  }
+}

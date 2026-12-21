@@ -320,6 +320,16 @@ groups:
           at: 15
           fires: { 'model_inference_seconds_bucket{version="1",mode="active",le="0.008"}': "0+980x15", 'model_inference_seconds_bucket{version="1",mode="active",le="0.01"}': "0+1000x15", 'model_inference_seconds_bucket{version="1",mode="active",le="+Inf"}': "0+1000x15" }
           silent: { 'model_inference_seconds_bucket{version="1",mode="active",le="0.005"}': "0+900x15", 'model_inference_seconds_bucket{version="1",mode="active",le="0.008"}': "0+992x15", 'model_inference_seconds_bucket{version="1",mode="active",le="0.01"}': "0+1000x15", 'model_inference_seconds_bucket{version="1",mode="active",le="+Inf"}': "0+1000x15" }
+      - name: GraphQuerySlow
+        severity: P2
+        basis: PDF p.15
+        expr: 'service:grpc_latency:p99_5m{method="AnalyseRelationships"} > 0.05'
+        for: 5m
+        summary: "p99 of the graph lookup is {{ $value | humanizeDuration }}, the limit of the brief is 50 ms"
+        test:
+          at: 15
+          fires: { 'grpc_server_processing_duration_seconds_bucket{job="graph-analysis",method="AnalyseRelationships",le="0.035"}': "0+950x15", 'grpc_server_processing_duration_seconds_bucket{job="graph-analysis",method="AnalyseRelationships",le="0.05"}': "0+980x15", 'grpc_server_processing_duration_seconds_bucket{job="graph-analysis",method="AnalyseRelationships",le="0.07"}': "0+1000x15", 'grpc_server_processing_duration_seconds_bucket{job="graph-analysis",method="AnalyseRelationships",le="+Inf"}': "0+1000x15" }
+          silent: { 'grpc_server_processing_duration_seconds_bucket{job="graph-analysis",method="AnalyseRelationships",le="0.035"}': "0+985x15", 'grpc_server_processing_duration_seconds_bucket{job="graph-analysis",method="AnalyseRelationships",le="0.05"}': "0+995x15", 'grpc_server_processing_duration_seconds_bucket{job="graph-analysis",method="AnalyseRelationships",le="0.07"}': "0+1000x15", 'grpc_server_processing_duration_seconds_bucket{job="graph-analysis",method="AnalyseRelationships",le="+Inf"}': "0+1000x15" }
       - name: ModelInputsMissing
         severity: P2
         basis: ML

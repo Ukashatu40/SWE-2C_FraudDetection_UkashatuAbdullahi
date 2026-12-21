@@ -62,6 +62,17 @@ alert_rules() {
   python samples/monitoring/rules_test.py
 }
 
+# The Collector reads its configurations; Fluent Bit runs the masks of the log standard and loads its configuration.
+telemetry_files() {
+  docker_runs || { skip "Docker does not run"; return; }
+  local tier
+  for tier in agent sampling laptop; do
+    docker run --rm -v "$PWD/configs/otel:/c:ro" otel/opentelemetry-collector-contrib:0.167.0 validate --config=/c/$tier-collector.yaml || return 1
+  done
+  echo "Collector: three configurations valid"
+  python samples/observability/logging_test.py
+}
+
 vault_policies() {
   docker_runs || { skip "Docker does not run"; return; }
   python samples/security/vault_test.py
@@ -83,7 +94,7 @@ generated_docs() {
   local copy="$WORK/copy" rc=0 dir gen
   mkdir -p "$copy"
   tar --exclude=node_modules --exclude=target --exclude=samples/platform/data/out -cf - configs docs diagrams api-specs samples | tar -xf - -C "$copy" || return 1
-  for gen in samples/event-model/generate_*.py samples/audit/generate_*.py samples/rules/generate_*.py samples/ml/generate_*.py samples/graph/generate_*.py samples/security/generate_*.py samples/gateway/generate_*.py samples/monitoring/generate_*.py samples/api-contracts/build_openapi.py; do
+  for gen in samples/event-model/generate_*.py samples/audit/generate_*.py samples/rules/generate_*.py samples/ml/generate_*.py samples/graph/generate_*.py samples/security/generate_*.py samples/gateway/generate_*.py samples/monitoring/generate_*.py samples/observability/generate_*.py samples/api-contracts/build_openapi.py; do
     (cd "$copy" && python "$gen") || { echo "generator failed: $gen"; rc=1; }
   done
   for dir in configs docs diagrams api-specs; do
@@ -122,6 +133,8 @@ start "gateway design" python samples/gateway/check_gateway.py
 start "Envoy configuration" envoy_config
 start "monitoring design" python samples/monitoring/check_monitoring.py
 start "alert rules" alert_rules
+start "observability design" python samples/observability/check_observability.py
+start "Collector and Fluent Bit" telemetry_files
 start "Vault policies" vault_policies
 start "gRPC contracts" python samples/api-contracts/check_grpc_contracts.py "$DESC" $POLICIES $ROUTES
 start "OpenAPI" python -W ignore samples/api-contracts/check_openapi.py "$DESC" api-specs/openapi/fraud-api.v1.yaml $ROUTES $POLICIES

@@ -2,12 +2,12 @@ package com.shieldpay.fraud.graph.neo4j;
 
 import com.shieldpay.fraud.common.v1.EnrichedTransaction;
 import com.shieldpay.fraud.events.v1.CustomerProfileUpdated;
-import com.shieldpay.fraud.graph.GraphPolicy;
 import com.shieldpay.fraud.graph.GraphPolicy.Template;
+import com.shieldpay.fraud.graph.GraphPolicy;
 import com.shieldpay.fraud.graph.GraphReader;
 import com.shieldpay.fraud.graph.GraphWriter;
-import com.shieldpay.fraud.graph.Neighbour;
 import com.shieldpay.fraud.graph.Neighbour.Label;
+import com.shieldpay.fraud.graph.Neighbour;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -33,6 +34,7 @@ import org.neo4j.driver.SessionConfig;
 import org.neo4j.driver.TransactionConfig;
 import org.neo4j.driver.TransactionContext;
 import org.neo4j.driver.Value;
+import org.neo4j.driver.exceptions.Neo4jException;
 import org.neo4j.driver.exceptions.ServiceUnavailableException;
 import org.neo4j.driver.exceptions.SessionExpiredException;
 import org.neo4j.driver.exceptions.TransientException;
@@ -66,6 +68,31 @@ public final class Neo4jGraph implements GraphReader, GraphWriter {
         this.cypher = new CypherFiles(configs);
         this.lookup = onePlan(cypher.get("lookup"));
         this.timeout = TransactionConfig.builder().withTimeout(readTimeout).build();
+    }
+
+    /**
+     * Waits at start-up until Neo4j answers, up to the given time. A database that is still starting, or a busy node, is
+     * no reason to crash; the service stays not ready meanwhile. Requests later get no such patience (2 s to a connection).
+     */
+    public static void awaitConnection(Driver driver, Duration patience, Consumer<String> onRetry) {
+        Instant end = Instant.now().plus(patience);
+        while (true) {
+            try {
+                driver.verifyConnectivity();
+                return;
+            } catch (Neo4jException e) {
+                if (Instant.now().isAfter(end)) {
+                    throw e;
+                }
+                onRetry.accept(e.getMessage());
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
     }
 
     /** Constraints and indexes. Running it again changes nothing. */

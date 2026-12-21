@@ -1,0 +1,133 @@
+# SLA specification [PDF pp.15, 29, 36]: every target, how it is measured, and what happens when the error budget is spent.
+# The service table repeats docs/03-architecture/sla.md (Day 3) in structured form; the checker compares every number with it.
+version: 1
+
+terms:
+  - {term: SLI, meaning: "service level indicator: a measured share, e.g. payments answered within 200 ms / all valid payments"}
+  - {term: SLO, meaning: "service level objective: the target for an SLI over a window. The brief's numbers are SLOs"}
+  - {term: SLA, meaning: "service level agreement: what is promised to a client, with consequences. Looser than the SLO, so that a missed SLO is noticed before a promise is broken"}
+  - {term: error budget, meaning: "1 - SLO: the share of bad events allowed in the window. 99.99% over 30 days = 4.3 minutes or 1 in 10,000 payments"}
+
+window: {days: 30, kind: rolling, report: "monthly, on the first working day, to the Head of Fraud Operations and the CTO"}
+
+# Platform objectives of the brief [PDF p.15]. sli: recording rule or query of Day 12 (configs/monitoring).
+objectives:
+  - id: latency-p50
+    target: "p50 below 50 ms"
+    label: PDF
+    sli: {rule: "payments:slower_than:ratio_rate5m", le: 40, good_share: 0.50}
+    measured_at: "Envoy at the gateway: time from the request to the answer of transaction-ingestion. The 10 ms of the gateway itself are taken off the limit (limit 40 ms)"
+    alert: LatencySlaBreached
+  - id: latency-p95
+    target: "p95 below 150 ms"
+    label: PDF
+    sli: {rule: "payments:slower_than:ratio_rate5m", le: 140, good_share: 0.95}
+    measured_at: "as above, limit 140 ms"
+    alert: LatencySlaBreached
+  - id: latency-p99
+    target: "p99 below 200 ms for the entire pipeline"
+    label: PDF
+    sli: {rule: "payments:slower_than:ratio_rate5m", le: 190, good_share: 0.99}
+    measured_at: "as above, limit 190 ms. A share of fast payments is measured, not a percentile: shares add up over pods and windows, percentiles do not"
+    alert: LatencySlaBreached
+  - id: availability-critical
+    target: "99.99% of payments answered (transaction processing path)"
+    label: PDF
+    sli: {rule: "payments:errors:ratio_rate{w}", good_share: 0.9999}
+    measured_at: "Envoy at the gateway: 5xx answers of transaction-ingestion and errors of the guard / all payments. Counted per request, not per minute of downtime"
+    alert: ErrorBudgetBurnsFast
+  - id: availability-non-critical
+    target: "99.9% for case management and dashboards"
+    label: PDF
+    sli: {query: "per service: 1 - service:grpc_errors:ratio_rate5m, and probes of the dashboards", good_share: 0.999}
+    measured_at: "the services; case management is not built"
+    alert: ServiceErrorRateHigh
+  - id: error-rate
+    target: "below 0.1% of requests of a service end in a 5xx"
+    label: PDF
+    sli: {rule: "service:grpc_errors:ratio_rate5m", good_share: 0.999}
+    measured_at: "the gRPC server of each service: status UNAVAILABLE, INTERNAL, UNKNOWN, DATA_LOSS, DEADLINE_EXCEEDED"
+    alert: ServiceErrorRateAboveTarget
+  - id: detection-rate
+    target: "above 95% of known fraud correctly flagged"
+    label: PDF
+    sli: {query: "monthly reconciliation of confirmed fraud cases against the decisions; daily proxy: detection:probe:ratio", good_share: 0.95}
+    measured_at: "case management (labels arrive 30 to 90 days later [PDF p.33]); the probe replays known attacks every 5 minutes (ADR-024)"
+    alert: DetectionRateBelowTarget
+  - id: false-positive-rate
+    target: "below 0.5% of legitimate transactions flagged"
+    label: PDF
+    sli: {query: "analyst outcomes: flagged and confirmed genuine / all genuine", good_share: 0.995}
+    measured_at: "case management, from the decisions of analysts [PDF p.15]"
+    alert: FalsePositiveRateUp
+  - id: consumer-lag
+    target: "below 1,000 messages per partition at steady state"
+    label: PDF
+    sli: {query: "max by (group, topic, partition) (kafka_consumergroup_lag)", limit: 1000}
+    measured_at: "Kafka exporter, every consumer group"
+    alert: ConsumerLagAboveTarget
+  - id: model-latency
+    target: "model inference p99 below 10 ms"
+    label: PDF
+    sli: {rule: "model:inference:p99_5m", limit_ms: 10}
+    measured_at: "anomaly-detection, around the ONNX call"
+    alert: ModelSlow
+  - id: graph-latency
+    target: "graph query p99 below 50 ms"
+    label: PDF
+    sli: {rule: "service:grpc_latency:p99_5m", method: AnalyseRelationships, limit_ms: 50}
+    measured_at: "graph-analysis gRPC server"
+    alert: GraphQuerySlow
+  - id: full-signal
+    target: "at least 99.5% of decisions with rules, model and graph"
+    label: TARGET
+    sli: {rule: "decisions:full_signal:ratio_rate1h", good_share: 0.995}
+    measured_at: "risk-scoring"
+    alert: FullSignalRatioLow
+
+# Per service: the Day 3 table. Latencies in ms as seen by the caller; text keeps the remarks of Day 3.
+services:
+  - {name: transaction-ingestion, method: "decision path X", latency: [21, 50, 69], latency_note: "target; ceiling p99 100, end to end p99 200 [PDF]", availability: "99.99% [PDF]", peak: "3,000 TPS", hard: "its PostgreSQL, risk-scoring", soft: "customer-profile, device-risk provider", built: true}
+  - {name: risk-scoring, method: ComputeScore, latency: [14, 35, 48], availability: "99.99%", peak: "3,000 TPS", hard: "its PostgreSQL", soft: "rule-engine, anomaly-detection, graph-analysis", built: true}
+  - {name: rule-engine, method: Evaluate, latency: [6, 14, 20], latency_note: "deadline 30", availability: "99.95%", peak: "3,000 TPS", hard: "its rule cache", soft: "feature-store", built: true}
+  - {name: anomaly-detection, method: Score, latency: [6, 13, 18], latency_note: "deadline 25; inference under 10 [PDF]", availability: "99.95%", peak: "3,000 TPS", hard: "loaded model", soft: "feature-store", built: true}
+  - {name: graph-analysis, method: AnalyseRelationships, latency: [8, 18, 25], latency_note: "deadline 35; ceiling 50 [PDF]", availability: "99.9% with fallback", peak: "3,000 lookups/s", hard: "Neo4j read path", soft: "none", built: true}
+  - {name: feature-store, method: GetFeatures, latency: [2, 4, 5], availability: "99.95%", peak: "6,000 reads/s", hard: "Redis", soft: "offline defaults", built: true}
+  - {name: customer-profile, method: GetProfile, latency: [3, 6, 8], availability: "99.95%", peak: "3,000 TPS", hard: "its PostgreSQL, cache", soft: "none", built: false}
+  - {name: reference-data, latency_text: "Lookups served from consumer caches; admin API 50 / 100 / 200 (ASSUMED)", availability: "99.9%", peak: "low", hard: "its PostgreSQL", soft: "consumers keep last-known version", built: false}
+  - {name: case-management, latency_text: "API 50 / 150 / 300 (ASSUMED)", availability: "99.9% [PDF]", peak: "about 30 events/s", hard: "its PostgreSQL", soft: "issuer card system (circuit breaker)", built: false}
+  - {name: notification, latency_text: "Request to provider handoff p95 2 s (ASSUMED); step-up delivery inside 5 s [PDF p.12]", availability: "99.9%", peak: "bursty", hard: "providers", soft: "alternative channel", built: false}
+  - {name: audit-compliance, latency_text: "Event to chain entry p99 5 s (ASSUMED); queries p99 1 s (ASSUMED)", availability: "99.9%, no event loss (durable queue)", peak: "every service event", hard: "its store", soft: "none", built: false}
+  - {name: analytics, latency_text: "Freshness: statistics within a few seconds [PDF p.7]; geographic heat map every minute [PDF p.31]", availability: "99.9% [PDF]", peak: "about 3,000 events/s ingest", hard: "TimescaleDB", soft: "none", built: false}
+
+# How a per-service SLI is measured, the same for every gRPC service (Day 12 metrics).
+service_measurement:
+  latency: "grpc_server_processing_duration_seconds, histogram with limits at the targets, per method; share above the p99 target"
+  availability: "1 - service:grpc_errors:ratio_rate5m; a request answered with a fallback counts as good for the caller and as bad for the engine that failed"
+  window: "the rolling 30 days above"
+
+# What does not count [and why].
+exclusions:
+  - {what: "4xx answers caused by the client: schema, authentication, its own rate limit", why: "the platform worked as designed"}
+  - {what: "429 from the global limit of 50,000 TPS [PDF p.15]", counts: true, why: "a capacity limit of ours, not of the client"}
+  - {what: "payments of the detection probe", why: "synthetic; they are measured on their own (DetectionProbeFailed)"}
+  - {what: "planned maintenance", counts: true, why: "99.99% leaves 4.3 minutes a month: there is no maintenance window. Changes are rolling or blue-green (Day 14)"}
+  - {what: "a market that is cut off by its acquirer or network", why: "outside the platform; reported separately"}
+
+# Error budget policy [PDF p.29 example: freeze deployments until the budget recovers]. Per service, evaluated every hour by the pipeline (Day 14).
+budget_policy:
+  - {consumed: "below 50%", releases: "normal", other: "none"}
+  - {consumed: "50% to 100%", releases: "canary only, at most one change a day", other: "reliability work is planned first in the next sprint"}
+  - {consumed: "above 100%", releases: "frozen, except rollbacks, security fixes and fixes of the cause", other: "the team works on reliability until the 30-day window is back under 100%"}
+budget_rules:
+  - "One incident that takes more than 20% of a monthly budget needs a written postmortem within 5 working days (blameless, with actions and owners)."
+  - "The freeze is enforced by the pipeline: a deployment step asks Prometheus for the budget and stops above 100% (Day 14)."
+  - "An exception to the freeze needs the Head of Fraud Operations and the CTO, and is written to the audit trail."
+  - "A budget is not saved up: an unused budget is no reason for riskier releases."
+  - "Burn-rate alerts (Day 12): 14.4 times the allowed rate over 1 hour, or 6 times over 6 hours, is P2 (ErrorBudgetBurnsFast): the budget is gone in 2 to 5 days. The allowed rate over 3 days is P3 (ErrorBudgetBurnsSlowly). A pipeline that is down is P1 on its own (PipelineDown)."
+
+# What is promised to clients (ASSUMED, for the contract): looser than the SLO.
+client_sla:
+  - {what: "availability of the decision API, per calendar month", promise: "99.95%", slo: "99.99%", consequence: "service credit of 10% of the monthly fee below 99.95%, 25% below 99.9% (ASSUMED)"}
+  - {what: "p99 latency of the decision API at our edge", promise: "250 ms", slo: "200 ms", consequence: "reported monthly; credit only together with availability (ASSUMED)"}
+  - {what: "notice of a security incident that affects the client", promise: "within 6 hours", slo: "-", consequence: "CERT-In direction 2022, see docs/10-security/compliance.md"}

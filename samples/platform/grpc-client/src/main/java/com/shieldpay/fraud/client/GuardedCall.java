@@ -1,8 +1,9 @@
 package com.shieldpay.fraud.client;
 
+import com.shieldpay.fraud.observe.LogEvery;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
-import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig.SlidingWindowType;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.grpc.CallOptions;
 import io.grpc.Channel;
 import io.grpc.ManagedChannel;
@@ -17,6 +18,8 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * One call to another service, with the deadline and the circuit breaker of the service policies. An empty result means
@@ -28,6 +31,11 @@ public final class GuardedCall<Q, R> {
     /** Errors of the caller. They say nothing about the health of the other service. */
     private static final Set<Status.Code> NOT_ITS_FAULT = Set.of(Status.Code.INVALID_ARGUMENT, Status.Code.NOT_FOUND, Status.Code.FAILED_PRECONDITION, Status.Code.PERMISSION_DENIED, Status.Code.CANCELLED);
 
+    private static final Logger LOG = LoggerFactory.getLogger(GuardedCall.class);
+    /** configs/observability/logging.yaml per_transaction: a fallback is logged at most every 10 seconds per call and reason. */
+    private static final Duration LOG_EVERY = Duration.ofSeconds(10);
+
+    private final LogEvery fallbacks = new LogEvery(LOG_EVERY);
     private final Channel channel;
     private final MethodDescriptor<Q, R> method;
     private final Duration deadline;
@@ -76,6 +84,8 @@ public final class GuardedCall<Q, R> {
 
     private Optional<R> failed(String reason) {
         metrics.counter("service_calls_failed_total", "call", method.getBareMethodName(), "reason", reason).increment();
+        fallbacks.due(reason).ifPresent(n -> LOG.atWarn().addKeyValue("event.action", "fallback").addKeyValue("event.outcome", "failure")
+                .log("{} ended with {}: {} time(s) in the last {} s; the caller used its fallback", method.getBareMethodName(), reason, n, LOG_EVERY.toSeconds()));
         return Optional.empty();
     }
 }

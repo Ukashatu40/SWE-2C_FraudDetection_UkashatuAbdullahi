@@ -382,8 +382,9 @@ try:
     lines = [x for e in edges for x in e.access_log()]
     found = {"card number": PAN in logs, "API key": api_key in logs, "token": pay in logs, "account and correlation id": any(x["correlation_id"] == "order-12345678" and x["account"] == "acquirer-large-1" for x in lines)}
     check("Logs", "one line per request with route, client and correlation id, and no card number, key or token", len(lines) > 4000 and list(found.values()) == [False, False, False, True], f"{len(lines)} lines, found: {found}, example: {next((x for x in lines if x['correlation_id'] == 'order-12345678'), None)}")
-    security = [x for x in edges[0].log_file.read_text().splitlines() if " security" in x and "event=" in x]
-    events = collections.Counter(x.split("event=")[1].split()[0] for x in security)
+    # JSON lines of the log standard (Day 13): the security logger, with the event in its own field
+    security = [json.loads(x) for x in edges[0].log_file.read_text().splitlines() if x.startswith("{") and '"log.logger":"security"' in x]
+    events = collections.Counter(x.get("event.action") for x in security)
     check("Logs", "refusals are written to the security log", set(events) >= {"client_authentication_failed", "access_denied", "rate_limit_exceeded", "adaptive_rate_limit_tightened"}, dict(events))
 finally:
     if "--keep" not in sys.argv:

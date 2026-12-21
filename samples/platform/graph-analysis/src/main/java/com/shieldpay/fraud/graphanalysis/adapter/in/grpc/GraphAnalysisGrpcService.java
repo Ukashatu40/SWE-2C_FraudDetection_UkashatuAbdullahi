@@ -4,6 +4,7 @@ import com.google.protobuf.Timestamp;
 import com.shieldpay.fraud.common.v1.TransactionCore;
 import com.shieldpay.fraud.graph.GraphScorer.Findings;
 import com.shieldpay.fraud.graphanalysis.application.AnalyseRelationships;
+import com.shieldpay.fraud.observe.SpanAttributes;
 import com.shieldpay.fraud.services.v1.AnalyseRelationshipsRequest;
 import com.shieldpay.fraud.services.v1.AnalyseRelationshipsResponse;
 import com.shieldpay.fraud.services.v1.GraphAnalysisServiceGrpc;
@@ -44,6 +45,7 @@ public final class GraphAnalysisGrpcService extends GraphAnalysisServiceGrpc.Gra
             return;
         }
         Findings f = result.findings();
+        SpanAttributes.set(SpanAttributes.GRAPH_PATTERNS, f.matches().stream().map(m -> m.getTemplateId()).toList());
         AnalyseRelationshipsResponse.Builder response = AnalyseRelationshipsResponse.newBuilder().setGraphScore(f.score()).setCommunityId(f.communityId()).setCommunitySuspicionScore(f.communitySuspicion())
                 .setCentralityRank(f.centralityRank()).setNewConnections7D(f.newConnections()).addAllTopologyMatches(f.matches()).addAllRelationships(f.relationships()).setDegraded(result.degraded()).setCardUsedByFraudsterBefore(f.usedByFraudsterBefore());
         f.hopsToFraud().ifPresent(response::setHopsToKnownFraud);

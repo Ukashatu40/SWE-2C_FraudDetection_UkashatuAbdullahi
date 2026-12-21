@@ -1,6 +1,8 @@
 package com.shieldpay.fraud.riskscoring.adapter.in.grpc;
 
 import com.shieldpay.fraud.common.v1.TransactionCore;
+import com.shieldpay.fraud.events.v1.RiskDecision;
+import com.shieldpay.fraud.observe.TraceContext;
 import com.shieldpay.fraud.riskscoring.application.ComputeScore;
 import com.shieldpay.fraud.services.v1.ComputeScoreRequest;
 import com.shieldpay.fraud.services.v1.ComputeScoreResponse;
@@ -24,7 +26,12 @@ public final class RiskScoringGrpcService extends RiskScoringServiceGrpc.RiskSco
             observer.onError(Status.INVALID_ARGUMENT.withDescription("transaction_id, card_number_hash and received_at are required").asRuntimeException());
             return;
         }
-        observer.onNext(ComputeScoreResponse.newBuilder().setDecision(useCase.compute(request.getTransaction())).build());
+        RiskDecision decision = useCase.compute(request.getTransaction());
+        String traceId = TraceContext.traceId();
+        if (!traceId.isEmpty()) {
+            decision = decision.toBuilder().setHeader(decision.getHeader().toBuilder().setTraceId(traceId)).build();
+        }
+        observer.onNext(ComputeScoreResponse.newBuilder().setDecision(decision).build());
         observer.onCompleted();
     }
 }

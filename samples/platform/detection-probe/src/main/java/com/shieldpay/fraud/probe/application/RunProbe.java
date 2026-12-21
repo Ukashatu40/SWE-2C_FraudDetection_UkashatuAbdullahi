@@ -10,7 +10,11 @@ import java.util.UUID;
 /** One round: replay every scenario and compare the decision with what is known. */
 public final class RunProbe {
 
-    /** A single lost call says nothing about detection. Repeating is safe, because the id of the payment stays the same. */
+    /**
+     * A single lost call says nothing about detection, nor does a degraded answer: there a fallback margin decided, and the
+     * full-signal alert watches that. Both are asked again; repeating is safe, because the id of the payment stays the same.
+     * After the last attempt a degraded answer counts as it is.
+     */
     private static final int ATTEMPTS = 3;
 
     private final List<Scenario> scenarios;
@@ -37,17 +41,20 @@ public final class RunProbe {
     }
 
     private Result check(Scenario scenario, String round) {
-        Optional<DecisionAction> last = Optional.empty();
+        Optional<Decisions.Answer> last = Optional.empty();
         for (var payment : scenario.payments(round, clock.instant())) {
             last = Optional.empty();
-            for (int i = 0; i < ATTEMPTS && last.isEmpty(); i++) {
-                last = decisions.decide(payment);
+            for (int i = 0; i < ATTEMPTS && (last.isEmpty() || last.get().degraded()); i++) {
+                Optional<Decisions.Answer> answer = decisions.decide(scenario.id(), payment);
+                if (answer.isPresent()) { // a lost call does not replace a degraded answer
+                    last = answer;
+                }
             }
             if (last.isEmpty()) {
                 return Result.UNANSWERED; // the payments after it would meet other counters than intended
             }
         }
-        boolean stopped = last.orElseThrow() != DecisionAction.DECISION_ACTION_AUTO_APPROVE;
+        boolean stopped = last.orElseThrow().action() != DecisionAction.DECISION_ACTION_AUTO_APPROVE;
         return stopped == scenario.fraud() ? Result.CORRECT : Result.WRONG;
     }
 }

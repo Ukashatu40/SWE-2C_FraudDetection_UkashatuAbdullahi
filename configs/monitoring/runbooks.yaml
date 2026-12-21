@@ -137,7 +137,7 @@ alerts:
       - "Panel *p99 per service*: find the lowest service in the chain that has become slow. The services above only wait for it."
       - "All services at once: CPU of the nodes, garbage collection, or a pod that starts cold after a release."
       - "Only ingestion: its database. Two writes per payment."
-      - "A trace of one slow payment shows the step (Day 13)."
+      - "A trace of one slow payment shows the step. Every payment slower than 150 ms at ingestion is kept (ADR-025): Jaeger, service transaction-ingestion, operation SubmitTransaction, minimum duration 150 ms."
     remediation:
       - "Roll back if it began with a release."
       - "Add pods to the slow service."
@@ -242,6 +242,15 @@ alerts:
     remediation: ["Remove the challengers.", "Roll back the model version.", "Add pods."]
     escalation: ["The share of decisions without a model reaches 1%: [ModelFallback](ModelFallback.md)."]
     over: "p99 is below 8 ms for 15 minutes."
+  GraphQuerySlow:
+    symptoms: ["p99 of the graph lookup is above 50 ms, the limit of the brief", "Calls of risk-scoring reach their deadline of 35 ms first: decisions lose the graph and get 50 points instead"]
+    diagnosis:
+      - { do: "Slow everywhere or one pod?", run: "service:grpc_latency:p99_5m{method=\"AnalyseRelationships\"}" }
+      - "A trace of a slow lookup shows the Cypher query and the time in Neo4j (Jaeger, service graph-analysis, minimum duration 50 ms)."
+      - "Neo4j: page cache hit ratio, a hub node with very many edges (a merchant of a marketplace), a nightly job running at the same time."
+    remediation: ["A hub: cap the depth of the walk for that node type in configs/graph.", "The nightly job: move it, or give it the second read replica.", "Add a read replica."]
+    escalation: ["The graph is dropped from more than 1% of decisions: [GraphFallback](GraphFallback.md)."]
+    over: "p99 is below 50 ms for 15 minutes."
   ModelInputsMissing:
     symptoms: ["Scores use medians instead of real values. An attack then looks like a normal customer"]
     diagnosis:

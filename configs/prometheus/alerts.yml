@@ -232,6 +232,16 @@ groups:
     annotations:
       summary: p99 of the model is {{ $value | humanizeDuration }}, the limit of the brief is 10 ms
       runbook_url: https://runbooks.shieldpay.example/ModelSlow
+  - alert: GraphQuerySlow
+    expr: service:grpc_latency:p99_5m{method="AnalyseRelationships"} > 0.05
+    for: 5m
+    labels:
+      severity: P2
+      area: detection
+      team: operations
+    annotations:
+      summary: p99 of the graph lookup is {{ $value | humanizeDuration }}, the limit of the brief is 50 ms
+      runbook_url: https://runbooks.shieldpay.example/GraphQuerySlow
   - alert: ModelInputsMissing
     expr: sum(rate(model_inputs_defaulted_total[5m])) / (sum(rate(model_inference_seconds_count{mode="active"}[5m])) > 0) > 0.01
     for: 5m

@@ -96,7 +96,8 @@ def filters(g):
 # No path, query or body: they can contain what a client put into the wrong place.
 LOG = {"time": "%START_TIME%", "correlation_id": "%RESP(X-CORRELATION-ID)%", "route": "%ROUTE_NAME%", "method": "%REQ(:METHOD)%", "status": "%RESPONSE_CODE%", "grpc_status": "%GRPC_STATUS%", "flags": "%RESPONSE_FLAGS%",
        "details": "%RESPONSE_CODE_DETAILS%", "account": "%DYNAMIC_METADATA(envoy.filters.http.ext_authz:account)%", "address": "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%", "ms": "%DURATION%", "upstream_ms": "%RESP(X-ENVOY-UPSTREAM-SERVICE-TIME)%",
-       "bytes_in": "%BYTES_RECEIVED%", "bytes_out": "%BYTES_SENT%", "tls": "%DOWNSTREAM_TLS_VERSION%", "certificate": "%DOWNSTREAM_PEER_FINGERPRINT_256%"}
+       "bytes_in": "%BYTES_RECEIVED%", "bytes_out": "%BYTES_SENT%", "tls": "%DOWNSTREAM_TLS_VERSION%", "certificate": "%DOWNSTREAM_PEER_FINGERPRINT_256%",
+       "trace_id": "%TRACE_ID%"}  # the trace of the request (configs/observability/tracing.yaml)
 
 
 def own_answers():
@@ -137,9 +138,24 @@ def listener(g):
                     http2_protocol_options={"max_concurrent_streams": q["streams_per_connection"], "initial_stream_window_size": 65536, "initial_connection_window_size": 1048576},
                     max_request_headers_kb=q["max_headers_kb"], request_headers_timeout=f"{q['headers_timeout_s']}s", request_timeout=f"{q['request_timeout_s']}s", stream_idle_timeout=f"{q['idle_timeout_s']}s",
                     local_reply_config=own_answers(),
+                    tracing=tracing(g),
                     access_log=[{"name": "envoy.access_loggers.stdout", "typed_config": typed("access_loggers.stream.v3.StdoutAccessLog", log_format={"json_format": LOG})}],
                     http_filters=filters(g),
                     route_config={"name": "public", "virtual_hosts": [{"name": "api", "domains": [host], "routes": [route(g, r, d) for r, _, d in g.all_routes()]}]})}]}]}
+
+
+def tracing(g):
+    """Envoy starts the trace, or continues the client's traceparent, and records every request: the Collector decides what is kept
+    (configs/observability/tracing.yaml, ADR-025). Spans go to the Collector of the node; if it does not answer, they are lost, never the request."""
+    return {"random_sampling": {"value": 100}, "spawn_upstream_span": True, "provider": {"name": "envoy.tracers.opentelemetry", "typed_config": {
+        "@type": "type.googleapis.com/envoy.config.trace.v3.OpenTelemetryConfig", "service_name": "api-gateway",
+        "grpc_service": {"envoy_grpc": {"cluster_name": "otel-collector"}, "timeout": "0.25s"}}}}
+
+
+def collector(g):
+    t = g.mesh.mesh["platform"]["telemetry"]
+    return {"name": "otel-collector", "type": "STRICT_DNS", "connect_timeout": "0.25s", "typed_extension_protocol_options": http2(),
+            "load_assignment": endpoints("otel-collector", f"{t['app']}.{t['namespace']}.svc.cluster.local", t["ports"][0])}
 
 
 def upstream(g, service, port):
@@ -167,6 +183,7 @@ def envoy(g):
     clusters.append({"name": "identity-provider", "type": "LOGICAL_DNS", "connect_timeout": "2s", "load_assignment": endpoints("identity-provider", idp, 443),
                      "transport_socket": {"name": "envoy.transport_sockets.tls", "typed_config": typed("transport_sockets.tls.v3.UpstreamTlsContext", sni=idp, common_tls_context={"validation_context": {
                          "trusted_ca": {"filename": "/etc/ssl/certs/ca-certificates.crt"}, "match_typed_subject_alt_names": [{"san_type": "DNS", "matcher": {"exact": idp}}]}})}})
+    clusters.append(collector(g))
     clusters.append({"name": "admin", "type": "STATIC", "load_assignment": endpoints("admin", "127.0.0.1", 9901)})
     return {"node": {"id": "api-gateway", "cluster": "api-gateway"}, "admin": {"address": address("127.0.0.1", 9901)},
             # the default limits jump from 100 to 250 ms, so the targets of 150 and 200 ms could only be guessed

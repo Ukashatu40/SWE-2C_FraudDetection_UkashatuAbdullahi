@@ -132,7 +132,8 @@ class IdentityProvider:
 class Edge:
     """One gateway: Envoy in a container and the guard as a Java process."""
 
-    def __init__(self, work, name, certificates, idp, redis, upstreams, clients=None):
+    def __init__(self, work, name, certificates, idp, redis, upstreams, clients=None, java_options=(), guard_env=None):
+        """upstreams: cluster name to a port on this machine (the services, and otel-collector when traces are wanted)."""
         self.name, self.log_file = name, work / f"guard-{name}.log"
         self.port, self.stats, self.grpc, self.http = free_port(), free_port(), free_port(), free_port()
         config = envoy(Gateway(ROOT))
@@ -156,9 +157,9 @@ class Edge:
             (folder / f"{file}.yaml").write_text(yaml.dump(content, Dumper=Dumper, sort_keys=False))
         sh(sys.executable, "-m", "grpc_tools.protoc", f"-I{ROOT / 'api-specs/protobuf'}", "--include_imports", f"--descriptor_set_out={folder / 'api.desc'}", *(ROOT / "api-specs/protobuf/fraud").rglob("*.proto"))
         jar = next((ROOT / "samples/platform/gateway-guard/target").glob("gateway-guard-*.jar"))
-        self.guard = subprocess.Popen([os.environ.get("JAVA", "java"), "-jar", str(jar)], stdout=open(self.log_file, "w"), stderr=subprocess.STDOUT, env={
+        self.guard = subprocess.Popen([os.environ.get("JAVA", "java"), *java_options, "-jar", str(jar)], stdout=open(self.log_file, "w"), stderr=subprocess.STDOUT, env={
             **os.environ, "HTTP_PORT": str(self.http), "GRPC_PORT": str(self.grpc), "CONFIG_DIR": str(ROOT / "configs"), "OPENAPI_FILE": str(ROOT / "api-specs/openapi/fraud-api.v1.yaml"), "REDIS_URI": f"redis://{redis}",
-            "TOKEN_ENDPOINT": f"http://127.0.0.1:{idp.port}/oauth2/token", "SIGNING_KEY_FILE": str(certificates.dir / "gateway-signing.key"), **({"CLIENTS_FILE": str(clients)} if clients else {})})
+            "TOKEN_ENDPOINT": f"http://127.0.0.1:{idp.port}/oauth2/token", "SIGNING_KEY_FILE": str(certificates.dir / "gateway-signing.key"), **({"CLIENTS_FILE": str(clients)} if clients else {}), **(guard_env or {})})
         self.container = sh("docker", "run", "-d", "--rm", "--add-host", "host.docker.internal:host-gateway", "-p", f"127.0.0.1:{self.port}:8443", "-p", f"127.0.0.1:{self.stats}:8082",
                             *(x for f in [*(f"{n}.yaml" for n in files), "api.desc"] for x in ("-v", f"{folder / f}:/etc/envoy/{f}:ro")), "-v", f"{certificates.dir}:/etc/envoy/tls", f"envoyproxy/envoy:v{Gateway(ROOT).edge['envoy']['version']}")
 

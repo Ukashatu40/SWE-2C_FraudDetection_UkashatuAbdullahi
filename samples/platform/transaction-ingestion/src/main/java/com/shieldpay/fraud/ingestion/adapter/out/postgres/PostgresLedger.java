@@ -10,9 +10,10 @@ import com.shieldpay.fraud.events.v1.EventHeader;
 import com.shieldpay.fraud.events.v1.RiskDecision;
 import com.shieldpay.fraud.events.v1.TransactionEvent;
 import com.shieldpay.fraud.ingestion.application.Ledger;
-import com.shieldpay.fraud.ingestion.application.Refused;
 import com.shieldpay.fraud.ingestion.application.Refused.Reason;
+import com.shieldpay.fraud.ingestion.application.Refused;
 import com.shieldpay.fraud.ingestion.application.SubmissionObserver;
+import com.shieldpay.fraud.observe.TraceContext;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -163,16 +164,18 @@ public final class PostgresLedger implements Ledger {
     }
 
     private static void publish(Connection c, String topic, TransactionCore core, MessageLite event) throws SQLException {
-        try (PreparedStatement insert = c.prepareStatement("INSERT INTO outbox (topic, event_key, payload) VALUES (?, ?, ?)")) {
+        try (PreparedStatement insert = c.prepareStatement("INSERT INTO outbox (topic, event_key, payload, traceparent) VALUES (?, ?, ?, ?)")) {
             insert.setString(1, topic);
             insert.setString(2, core.getCardNumberHash());
             insert.setBytes(3, event.toByteArray());
+            insert.setString(4, TraceContext.traceparent());
             insert.executeUpdate();
         }
     }
 
     private static EventHeader header(TransactionCore core, String type, Timestamp at) {
-        return EventHeader.newBuilder().setEventId(UUID.randomUUID().toString()).setEventType(type).setOccurredAt(at).setProducer("transaction-ingestion").setCorrelationId(core.getTransactionId()).setMarket(core.getMarket()).build();
+        return EventHeader.newBuilder().setEventId(UUID.randomUUID().toString()).setEventType(type).setOccurredAt(at).setProducer("transaction-ingestion").setCorrelationId(core.getTransactionId()).setMarket(core.getMarket())
+                .setTraceId(TraceContext.traceId()).build();
     }
 
     private static OffsetDateTime time(Timestamp t) {

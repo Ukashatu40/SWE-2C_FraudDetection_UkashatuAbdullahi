@@ -40,6 +40,8 @@ import org.neo4j.driver.Config;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.GraphDatabase;
 import org.neo4j.driver.NotificationConfig;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -80,6 +82,9 @@ public class GraphAnalysisApplication {
 
     @Bean
     Neo4jGraph graph(Driver primary, GraphPolicy policy, @Value("${platform.config-dir}") Path configs, @Value("${graph-analysis.read-timeout}") Duration timeout) {
+        // Not a static field: a logger made before SpringApplication.run starts logback in plain text, and the agent writes into it.
+        Logger log = LoggerFactory.getLogger(GraphAnalysisApplication.class);
+        Neo4jGraph.awaitConnection(primary, Duration.ofSeconds(60), problem -> log.warn("Neo4j does not answer yet: {}", problem));
         Neo4jGraph.createSchema(primary, configs);
         Neo4jGraph graph = new Neo4jGraph(primary, policy, configs, timeout);
         graph.prepare(); // before the service reports that it is ready

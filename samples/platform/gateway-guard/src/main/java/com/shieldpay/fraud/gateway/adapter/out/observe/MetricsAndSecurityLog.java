@@ -40,14 +40,20 @@ public final class MetricsAndSecurityLog implements Observer {
         tier.ifPresent(t -> metrics.counter("gateway_rate_limited_total", "route", route, "tier", t.name()).increment());
         String event = tier.isPresent() ? "rate_limit_exceeded" : reason == Refusal.UNAUTHENTICATED ? "client_authentication_failed" : "access_denied";
         if (reason != Refusal.INVALID) {
-            SECURITY.info("event={} route={} reason={} tier={} account={} address={} correlation_id={}", event, route, reason, tier.map(Tier::name).orElse("-"), caller.map(Caller::account).orElse("-"), address, correlationId);
+            // Fields of the log standard (Day 13), so that the security index can be searched by them; the address is masked to /24 by the formatter.
+            var line = SECURITY.atInfo().addKeyValue("event.action", event).addKeyValue("event.outcome", "failure").addKeyValue("event.reason", reason.name())
+                    .addKeyValue("fraud.route", route).addKeyValue("source.ip", address).addKeyValue("http.request.id", correlationId);
+            tier.ifPresent(t -> line.addKeyValue("fraud.rate_tier", t.name()));
+            caller.ifPresent(c -> line.addKeyValue("fraud.account", c.account()));
+            line.log("refused {}: {}", route, reason);
         }
     }
 
     @Override
     public void tightened(String clientId, double factor, boolean active) {
         metrics.counter("gateway_adaptive_changes_total", "active", Boolean.toString(active)).increment();
-        SECURITY.info("event=adaptive_rate_limit_tightened account={} factor={} active={}", clientId, factor, active);
+        SECURITY.atInfo().addKeyValue("event.action", "adaptive_rate_limit_tightened").addKeyValue("fraud.client_id", clientId)
+                .log("limit of {} times {}, {}", clientId, factor, active ? "tightened" : "back to normal");
     }
 
     @Override
