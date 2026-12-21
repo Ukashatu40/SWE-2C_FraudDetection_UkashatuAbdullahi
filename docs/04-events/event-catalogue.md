@@ -203,9 +203,9 @@ Generated from configs/events/event-model.yaml by samples/event-model/generate_e
 
 | Event | Aggregate | Service | Command | Kafka topic | Audit type | Consumed by |
 |---|---|---|---|---|---|---|
-| client_authentication_failed | ApiClient | api-gateway | AuthenticateClient |  |  | terminal: security log, alert rules on Day 12 |
-| access_denied | ApiClient | api-gateway | AuthoriseRequest |  |  | terminal: security log, alert rules on Day 12 |
-| rate_limit_exceeded | ApiClient | api-gateway | LimitRate |  |  | terminal: security log, alert rules on Day 12 |
+| client_authentication_failed | ApiClient | api-gateway | AuthenticateClient |  |  | terminal: security log, counted for the alerts of the area security |
+| access_denied | ApiClient | api-gateway | AuthoriseRequest |  |  | terminal: security log, counted for the alerts of the area security |
+| rate_limit_exceeded | ApiClient | api-gateway | LimitRate |  |  | terminal: security log, counted for the alerts of the area security |
 | adaptive_rate_limit_tightened | ApiClient | api-gateway | TightenRateLimits |  | CONFIGURATION_CHANGE | audit chain |
 
 ## Commands

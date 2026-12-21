@@ -28,9 +28,9 @@ Thresholds: ASSUMED; to be set from the first weeks of real data.
 | RuleWentSilent | P3 | trigger_rate no trigger in 24 hours, although there were more than 10 a day in the last week | a renamed or missing field | compare undecided_rate and recent deployments |
 | RuleUndecided | P3 | undecided_rate more than 20 points above its 7 day average, for 15 minutes | a lookup fails | check feature-store and enrichment |
 | RuleSlow | P3 | evaluation_latency_p99 above 0.5 ms for 10 minutes | an expensive pattern | return the rule to its author |
-| RuleEngineDegraded | P2 | degraded_rate more than 1% of evaluations for 5 minutes | feature-store or Redis is slow | follow the feature-store runbook (Day 12) |
+| RuleEngineDegraded | P2 | degraded_rate more than 1% of evaluations for 5 minutes | feature-store or Redis is slow | follow the runbook FeatureStoreFallback |
 | RulePrecisionDropped | P3 | true_positive_rate below half of its simulated value in two cohorts of 30 days and older | fraud moved on, or customers changed | simulate a new version, or deprecate the rule |
 
 ## Dashboard
 
-One row per rule: trigger rate with its 7 day average, undecided rate, p99 latency, precision and false positive rate by cohort, simulated precision for comparison, version and mode. Sorted by the number of false positives. The Grafana JSON follows on Day 12.
+One row per rule: trigger rate with its 7 day average, undecided rate, p99 latency, precision and false positive rate by cohort, simulated precision for comparison, version and mode. Grafana: row Rules of [Fraud Detection](../../configs/grafana/fraud-detection.json).

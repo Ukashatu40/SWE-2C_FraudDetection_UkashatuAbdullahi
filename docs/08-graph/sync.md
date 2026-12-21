@@ -71,7 +71,7 @@ Tested with a real broker and a real database ([GraphConsumerTest](../../samples
 
 The platform expects 3,000 payments per second at peak. The laptop stores 1,940 with four writers. At that rate the graph would fall behind by 1,060 payments per second, so 10 minutes of peak would leave it more than 5 minutes behind.
 
-- Decisions do not slow down. They use a graph that is a few minutes old, and the alert on the lag (Day 12) should fire.
+- Decisions do not slow down. They use a graph that is a few minutes old, and the alert `GraphStale` (P3) fires.
 - A server with fast local disks should be quicker (ASSUMED, not measured). `graph-latency.sh` has to be run on the real machine before it is bought.
 - More writers help less than expected, because they wait for each other at popular shops and public places. If the real machine is too slow as well, the first step is to write the links to shops less often: no decision reads them, except the triangulation template.
 

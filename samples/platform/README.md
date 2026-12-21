@@ -26,6 +26,7 @@ The decision path in code, built day by day next to the design. It uses the same
 | graph-analysis | service: graph lookups, Kafka consumers, nightly jobs | graph-neo4j, grpc-support |
 | risk-scoring | service: asks the engines and decides | risk-core, grpc-client, grpc-support |
 | gateway-guard | decides about every request at the edge, next to Envoy: scopes, limits, schema, API keys, 5 s cache | grpc-support |
+| detection-probe | operations tool: replays known attacks against risk-scoring every 5 minutes, for the alert on the detection rate ([ADR-024](../../docs/adr/ADR-024-detection-rate-alert.md)) | grpc-support |
 | transaction-ingestion | service: accepts a payment, protects card and personal data, stores it, looks up, asks for the decision, publishes | card-core, grpc-client, grpc-support |
 
 Structure inside a service ([ADR-012](../../docs/adr/ADR-012-ports-and-adapters.md)):

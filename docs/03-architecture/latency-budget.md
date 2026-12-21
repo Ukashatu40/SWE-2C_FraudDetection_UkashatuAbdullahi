@@ -90,7 +90,7 @@ Reading it:
 
 - At 1x the budget holds with room: X p99 is 49 to 71 ms against 100. The hand sum (81) is higher because adding p99s overstates a serial chain.
 - Correlation matters. Moving f from 0 to 0.8 raises X p99 by about 22 ms.
-- **At 2x worse tails the target can be missed:** X p99 reaches 98 ms at f = 0.5 and 114 ms at f = 0.8. Before Day 10 it was 94 ms. The difference is the second write of ingestion. And 6 to 8% of decisions hit a deadline and fall back to weaker detection. Slow engines cost accuracy first and the limit second. Alert on the degraded share (Day 12).
+- **At 2x worse tails the target can be missed:** X p99 reaches 98 ms at f = 0.5 and 114 ms at f = 0.8. Before Day 10 it was 94 ms. The difference is the second write of ingestion. And 6 to 8% of decisions hit a deadline and fall back to weaker detection. Slow engines cost accuracy first and the limit second. The alert `FullSignalRatioLow` watches the degraded share.
 - Y at 2x and f = 0.5 or 0.8 (120 and 140 ms) stays under the 200 ms ceiling.
 
 ## 5. Why this is not a proof

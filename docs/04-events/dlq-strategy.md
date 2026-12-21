@@ -63,7 +63,7 @@ A DLQ is for poison messages and exhausted retries. It is not for dependency out
 3. Idempotent consumers drop duplicates by event_id.
 4. Messages that cannot be fixed are recorded as discarded with a reason, never silently deleted.
 
-## 7. Monitoring (feeds Day 12)
+## 7. Monitoring
 
 | Signal                                                                 | Level                                |
 | ---------------------------------------------------------------------- | ------------------------------------ |
@@ -73,7 +73,7 @@ A DLQ is for poison messages and exhausted retries. It is not for dependency out
 | Oldest DLQ message older than 24 hours                                 | P3                                   |
 | Consumer paused by circuit breaker                                     | P2 if more than 5 minutes [PDF p.15] |
 
-Metrics: dlq_messages_total{service, error_class}, consumer_retries_total{service}, consumer_paused_seconds{service}.
+Alerts: `DeadLetters` (P2), `DeadLetterPresent` (P3) and `ConsumerPaused` (P2) in [alerts](../12-observability/alerts.md). They count the messages in the topics, so they also see a consumer that forgets to report. The share of 0.01% and the age of the oldest message need metrics of the consumers: dlq_messages_total{service, error_class}, consumer_retries_total{service}.
 
 ## 8. Prevention
 

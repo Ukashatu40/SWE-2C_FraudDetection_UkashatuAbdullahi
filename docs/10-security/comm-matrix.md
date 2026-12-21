@@ -53,7 +53,7 @@ The notification service calls nothing except customer-profile. The call to the 
 
 ## Kafka
 
-The name in the client certificate is the name of the service. Permissions: [acls.yaml](../../configs/kafka/acls.yaml).
+The name in the client certificate is the name of the service. The exporter that measures the lag may describe topics and groups and read no message. Permissions: [acls.yaml](../../configs/kafka/acls.yaml).
 
 | Service | Writes | Reads |
 |---|---|---|
@@ -91,7 +91,7 @@ Databases are not part of the mesh. They use their own TLS and a login per servi
 | analytics | business | timescaledb-analytics | - | - |
 | audit-compliance | audit | postgres-audit-compliance | object-storage<br>regulator | object-storage: hashes<br>regulator: report content |
 
-Every service also reaches DNS, istiod, Vault and the telemetry collector. Prometheus may read `/actuator/prometheus` of every service.
+Every service also reaches DNS, istiod, Vault and the telemetry collector. Prometheus may read `/actuator/prometheus` of every service. The detection probe may call `ComputeScore` of risk-scoring and nothing else ([ADR-024](../adr/ADR-024-detection-rate-alert.md)).
 
 ## Limits
 

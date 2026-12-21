@@ -68,8 +68,9 @@ Part D assigns no day to the Part C designs, fallback matrix, chaos experiments 
 - [x] Gate: limits tested with two gateways and one Redis
 
 ## Day 12 - Day12_Monitoring_Design
-- [ ] D12-01 to D12-03 four dashboards, Prometheus rules, P1/P2 runbooks
-- [ ] (placed) CS-01 alert correlation and escalation design
+- [x] D12-01 to D12-03 four dashboards, Prometheus rules, P1/P2 runbooks
+- [x] CS-01 alert correlation and escalation design
+- [x] Gate: every alert tested with promtool; routes tested with real Alertmanager
 
 ## Day 13 - Day13_Observability_Design
 - [ ] D13-01 to D13-03 logging, tracing, SLA document

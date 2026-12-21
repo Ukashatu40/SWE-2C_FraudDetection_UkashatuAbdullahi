@@ -19,6 +19,7 @@ A cell is an installation with its own cluster, databases, keys and trust domain
 | **Lawful basis** | Duties under RBI directions and PMLA; DPDP Act for the rest (Rules of 14 November 2025, in phases over 18 months) | Legitimate interest with a written balancing test. It must name the kind of fraud; 'combating fraud' is not enough [edpb-li, 103 and 105](https://www.edpb.europa.eu/system/files/2026-11/edpb_guidelines_202401_legitimateinterest_v2_en.pdf). Article 22 applies to automatic declines | Not checked |
 | **Second factor** | Two factors for every domestic digital payment, one of them dynamic, unless exempt [rbi-auth](https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=12898&Mode=0) | Strong customer authentication under PSD2 (not checked in detail) | Policy of the issuer |
 | **Reports** | Fraud return (FMR) for every case classified as fraud, any amount, within 14 days [rbi-fraud, 49](https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=13641). Disputed and attempted payment fraud to CPFIR [rbi-fraud, 48](https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=13641). STR to FIU-IND within 7 working days after the suspicion is confirmed [fiu](https://fiuindia.gov.in/files/FAQs/FAQs.html) | To the national authority (not checked in detail) | Not checked |
+| **Notice after a data breach** | CERT-In within 6 hours after the incident was noticed [cert-in](https://www.hunton.com/privacy-and-cybersecurity-law-blog/2022/05/02/india-to-require-cybersecurity-incident-reporting-within-six-hours/). From May 2027 also the Data Protection Board: at once, and in detail within 72 hours [dpdp-7](https://www.dpdpa.com/dpdparules/rule7.html). Duties of RBI and the card networks: not checked | Supervisory authority within 72 hours where feasible, GDPR Article 33 [gdpr-33](https://eur-lex.europa.eu/eli/reg/2016/679/oj). PSD2, DORA and the card networks: not checked | Not checked |
 
 ## Where the rules disagree
 
@@ -113,5 +114,8 @@ Every tagged field of the contracts. The check fails when a field that looks per
 | rbi-storage | [RBI FAQ on Storage of Payment System Data (circular of 6 April 2018)](https://www.rbi.org.in/Scripts/FAQDisplay.aspx?Id=130) | 2026-12-20 |
 | fiu | [FIU-IND FAQ on the PMLA and the Maintenance of Records Rules 2005](https://fiuindia.gov.in/files/FAQs/FAQs.html) | 2026-12-20 |
 | gdpr-17 | [GDPR Article 17(3)(b)](https://eur-lex.europa.eu/eli/reg/2016/679/oj) | 2026-12-20 |
+| gdpr-33 | [GDPR Article 33 (known text, page not opened again)](https://eur-lex.europa.eu/eli/reg/2016/679/oj) | 2026-12-20 |
+| cert-in | [Report on the CERT-In directions of 28 April 2022 (secondary source)](https://www.hunton.com/privacy-and-cybersecurity-law-blog/2022/05/02/india-to-require-cybersecurity-incident-reporting-within-six-hours/) | 2026-12-20 |
+| dpdp-7 | [DPDP Rules 2025, rule 7, with its start date (secondary source)](https://www.dpdpa.com/dpdparules/rule7.html) | 2026-12-20 |
 | edpb-li | [EDPB Guidelines 1/2024 on legitimate interest, version 2, November 2026, sections 4.3 and 4.7](https://www.edpb.europa.eu/system/files/2026-11/edpb_guidelines_202401_legitimateinterest_v2_en.pdf) | 2026-12-20 |
 | dpdp | [PIB on the Digital Personal Data Protection Rules, 14 November 2025](https://pib.gov.in/PressReleasePage.aspx?PRID=2190655) | 2026-12-20 |

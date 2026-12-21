@@ -35,5 +35,5 @@ With the 5 to 15 ms of the brief, synchronous would also fit into 100 ms. Our ow
 ## Consequences
 
 - A burst with many cards on one device within seconds is not seen by the graph. The windows in feature-store count during the decision and cover it (ADR-010).
-- `graph_update_lag_seconds` becomes an important metric. Above 5 seconds there is an alert (Day 12).
+- `graph_update_lag_seconds` becomes an important metric. Above 5 seconds there is an alert (`GraphStale`, P3).
 - The result for 5 seconds comes from invented data. With real data the share must be measured again. If it is not small, the first step is smaller batches, not a synchronous write.

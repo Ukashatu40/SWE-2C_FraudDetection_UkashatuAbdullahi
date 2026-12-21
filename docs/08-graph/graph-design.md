@@ -120,7 +120,7 @@ Most of the gain is low and slow fraud, since rules and model already stop most 
 | graph_modularity, graph_communities, graph_communities_suspicious, graph_communities_refreshed_seconds | nightly analysis |
 | graph_edges_pruned_total, graph_reconciled_total, graph_reconciled_incomplete_total | maintenance |
 
-Alerts follow on Day 12.
+Alerts: `GraphFallback` (P2) and `GraphStale` (P3) in [alerts](../12-observability/alerts.md).
 
 ## Privacy
 

@@ -2,7 +2,7 @@
 
 Generated from configs/resilience/fallbacks.yaml by samples/ml/generate_ml_docs.py. Do not edit by hand. Source: p.25. The patterns behind it are in [netflix.md](netflix.md).
 
-Percentages are SIMULATED, from the [decision study](../09-risk-scoring/decision-study.md). They compare situations and do not predict real detection rates. Alerts are specified here and become Prometheus rules on Day 12.
+Percentages are SIMULATED, from the [decision study](../09-risk-scoring/decision-study.md). They compare situations and do not predict real detection rates. The alerts are in [the catalogue](../12-observability/alerts.md).
 
 ## On the decision path
 

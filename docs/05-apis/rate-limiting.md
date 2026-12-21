@@ -54,7 +54,7 @@ After 5 ms the pod counts alone and allows limit / 6 (number of pods). Payments 
 - If Redis is only slow, a request can be counted there and locally. At worst one more limit passes in total.
 - The adaptive factor does not apply.
 
-Each such request is counted in `gateway_counted_locally_total`, for an alert on Day 12.
+Each such request is counted in `gateway_counted_locally_total`, for the alert `RateLimiterCountsLocally` (P2).
 
 ## The adaptive tier
 
@@ -76,7 +76,7 @@ sequenceDiagram
 
 - **The fraud rate is measured as the share of declined payments.** The real rate is known after 30 to 90 days, when chargebacks arrive. The share of declines is known at once. It is wrong when the rules are wrong: a bad rule would also halve the limits of good clients. That is why the factor never goes below one half and why every change is in the security log.
 - It ends below 3%, not at 5%, so that it does not jump (ASSUMED).
-- The metric and the reaction of the gateway are built and tested. The alert rule follows on Day 12.
+- The metric, the alert `ClientFraudRateHigh` and the reaction of the gateway are built and tested ([alerting test](../12-observability/alerting-test-report.md)).
 
 ## How much one Redis can count
 

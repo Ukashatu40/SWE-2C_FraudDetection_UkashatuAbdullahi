@@ -12,4 +12,6 @@ Required by section E5 of the brief. This file records where AI assistance was u
 | 2026-12-20 | Claude Code | Day 10: security sources, generator and generated policies (Istio, Kubernetes, Kafka, Vault), tests in a cluster and in Vault, reading of PCI DSS, RBI, GDPR and Istio sources, security documents, ADR-018 to ADR-020, and the Java code of card-core and transaction-ingestion | To be completed by owner after review |
 | 2026-12-20 | Claude Code | Day 11: comparison of gateway products, gateway sources, generator and Envoy configuration, rate limit script, the Java code of gateway-guard, test with two gateways, flow diagrams, ADR-021 and ADR-022, changes to the security files of Day 10 | To be completed by owner after review |
 
+| 2026-12-21 | Claude Code | Day 12: monitoring sources, generator, checker and tests (promtool, amtool, live alert path), runbooks, dashboards, detection probe, ADR-023 and ADR-024, Target case and demo, metric changes in gateway, guard and gRPC services, Kafka exporter rights | To be completed by owner after review |
+
 Policy reminder: AI output is a draft. Every design decision in the final submission must be one the owner can explain without notes.

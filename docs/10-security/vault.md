@@ -32,7 +32,7 @@ A missing or short key stops the start of transaction-ingestion. An empty key mu
 | Root token | destroyed after the set-up; a new one needs 3 parts |
 | Log | every request goes to two log devices. Vault stops if it cannot write to any of them |
 | Backup | snapshot every hour, encrypted, in the same jurisdiction |
-| Vault is gone | running pods continue until the login expires (1 hour). New pods do not start. Alert at once (Day 12) |
+| Vault is gone | running pods continue until the login expires (1 hour). New pods do not start. `VaultUnavailable` (P1) calls after 2 minutes |
 
 ## Who may do what
 
@@ -57,7 +57,7 @@ The rotation job has the right `patch` and not `update`. With `update` a mistake
 
 Steps 1 and 3 are separate for a reason. If version 2 were used at once, a new card that reaches an old and a new pod would get two names. A test runs the three kinds of pods against each other. One small gap is left: in step 3, a new card whose first two payments arrive within milliseconds at two kinds of pods.
 
-If the key has leaked, 400 days are too long. Then the hashes in all stores are replaced at once, with the platform in maintenance for the affected cell. The runbook is part of Day 12.
+If the key has leaked, 400 days are too long. Then the hashes in all stores are replaced at once, with the platform in maintenance for the affected cell. Runbook: [card key leaked](../12-observability/runbooks/card-key-leaked.md).
 
 ## Tests
 
