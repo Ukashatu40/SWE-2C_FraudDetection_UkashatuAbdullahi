@@ -1,6 +1,6 @@
 # Monitoring design
 
-Sources: pp.8, 12, 15, 35. Parts: [alerting](alerting.md), [alerts](alerts.md), [dashboards](dashboards.md), [metrics](metrics.md), [runbooks](runbooks/README.md). Logs, traces and the final service levels follow on Day 13.
+Sources: pp.8, 12, 15, 35. Parts: [alerting](alerting.md), [alerts](alerts.md), [dashboards](dashboards.md), [metrics](metrics.md), [runbooks](runbooks/README.md). Logs, traces and the service levels (Day 13): [logging](logging.md), [tracing](tracing.md), [SLA](sla.md).
 
 ## From the source to the screen
 
@@ -30,7 +30,7 @@ So a limit cannot differ between the alert, its runbook and the dashboard.
 - **Envoy offers 3,068 series per pod (MEASURED). Only what is in the catalogue is kept.**
 - **The Kafka exporter may only describe.** It sees names and numbers, never a message.
 - **Two servers** read the same and send the same alerts. Alertmanager removes the doubles.
-- **35 days** are kept ([size](metrics.md#size)), because the longest look back is 28 days. The yearly view of the service levels needs a long-term store (Day 13).
+- **35 days** are kept ([size](metrics.md#size)), because the longest look back is 28 days. The yearly view of the service levels comes from the monthly reports of the [SLA](sla.md); a long-term metric store (Thanos or Mimir) is not built.
 - **One monitoring per cell.** Metrics hold no personal data, but names of clients. Grafana chooses the cell as its data source.
 - **No card, customer or payment id is a label.** The largest label is the rule (20) times the histogram limits.
 

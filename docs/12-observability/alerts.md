@@ -28,7 +28,7 @@ Reasons and routing: [alerting.md](alerting.md). An alert that is not loaded is 
 | [TerminalIncidentSpreads](runbooks/TerminalIncidentSpreads.md) | security | at once | The malware incident is in more than 3 stores or on more than 50 terminals (N) | PDF p.23 (Target case) | no, service not built |
 | [SagaCustomerAtRisk](runbooks/SagaCustomerAtRisk.md) | cases | 1m | N cards wait for a person: kind | configs/events/sagas.yaml attention_severity | no, service not built |
 
-## P2 (30)
+## P2 (31)
 
 | Alert | Area | For | Meaning | Number from | Loaded |
 |---|---|---|---|---|---|
@@ -43,6 +43,7 @@ Reasons and routing: [alerting.md](alerting.md). An alert that is not loaded is 
 | [DecisionMixChanged](runbooks/DecisionMixChanged.md) | detection | 15m | N of the payments are stopped, a third or three times of the same time last week | ASSUMED | yes |
 | [ModelMissesFraud](runbooks/ModelMissesFraud.md) | detection | at once | The detection rate of the newest labelled week is N. The pipeline retrains below 90% | ML | no, service not built |
 | [ModelSlow](runbooks/ModelSlow.md) | detection | 5m | p99 of the model is N, the limit of the brief is 10 ms | ML | yes |
+| [GraphQuerySlow](runbooks/GraphQuerySlow.md) | detection | 5m | p99 of the graph lookup is N, the limit of the brief is 50 ms | PDF p.15 | yes |
 | [ModelInputsMissing](runbooks/ModelInputsMissing.md) | detection | 5m | N of the scores used a default for an input | ML | yes |
 | [RuleTriggersFarMoreThanUsual](runbooks/RuleTriggersFarMoreThanUsual.md) | detection | 15m | rule triggers for N of the payments, more than three times as often as at this hour of the last 7 days | RULES | yes |
 | [RuleEngineDegraded](runbooks/RuleEngineDegraded.md) | detection | 5m | N of the rule evaluations had to work without some features | RULES | yes |

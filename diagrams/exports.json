@@ -45,6 +45,7 @@
   "ml/serving": "883c48b7e37cdd098bfb4dd953f4698337bcfd262e106f3c2e2a0d7ffdae1dc9",
   "observability/alert-path": "48bed93674e6a06451a91620bad12be27355bf33a6ba11eacdbaf8c9fc21b8fc",
   "observability/target-correlation": "1d6603d0704049ee81ef29cbf40bea19f96fe6c4e925b60bd6679dccc3b92805",
+  "observability/trace-path": "b6295fb2963bffd382361809976db3c89ac5eb654b962ce2613e212ce126e9ae",
   "rules/lifecycle": "91f94478a52230ef604029de373b75e5e063062ae82c149cf21e0100309e16bf",
   "security/01-zones": "181dc386b22897842b5fb39394431b7fa83c01f26d593d57afbcbbd7373c678c",
   "security/02-card-data-flow": "ec84a0934a04d5b3c6796ea21d358ac92ff79f8aa4c78869eefb28f3f5fa7f72",

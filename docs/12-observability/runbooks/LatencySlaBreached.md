@@ -20,7 +20,7 @@ payments:slower_than:ratio_rate5m{le=~"40([.]0)?"} > 0.5 or payments:slower_than
 1. Panel *p99 per service*: find the lowest service in the chain that has become slow. The services above only wait for it.
 2. All services at once: CPU of the nodes, garbage collection, or a pod that starts cold after a release.
 3. Only ingestion: its database. Two writes per payment.
-4. A trace of one slow payment shows the step (Day 13).
+4. A trace of one slow payment shows the step. Every payment slower than 150 ms at ingestion is kept (ADR-025): Jaeger, service transaction-ingestion, operation SubmitTransaction, minimum duration 150 ms.
 
 ## Remediation
 

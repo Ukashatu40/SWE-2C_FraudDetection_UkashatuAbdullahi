@@ -10,14 +10,15 @@ The decision path in code, built day by day next to the design. It uses the same
 | features-core | windows: definition, registry, in-memory store | contracts |
 | rules-core | rule compiler, evaluator, rule set, lifecycle | features-core |
 | rule-simulation | backtest with the production evaluator | rules-core |
-| grpc-support | gRPC server lifecycle, health, metrics | - |
+| observability | log standard (JSON formatter with masks), span attributes, trace context for the outbox; copies the pinned OpenTelemetry agent to `target/otel` ([logging](../../docs/12-observability/logging.md), [tracing](../../docs/12-observability/tracing.md)) | - |
+| grpc-support | gRPC server lifecycle, health, metrics | observability |
 | ml-core | model features, ensemble, SHAP values, drift | features-core |
 | ml-onnx | runs model packages with ONNX Runtime | ml-core |
 | ml-evaluation | export of training data, graph study, graph latency, decision study | ml-onnx, graph-neo4j, risk-core, rule-simulation |
 | graph-core | graph facts, score, community rules, interfaces to the graph | contracts |
 | graph-neo4j | the graph in Neo4j; runs the Cypher files of configs/graph | graph-core |
 | risk-core | strategies, limits, fallbacks, explanation | contracts |
-| grpc-client | calls to other services: deadline, retry, circuit breaker | features-core |
+| grpc-client | calls to other services: deadline, retry, circuit breaker; a fallback is logged at most every 10 s | features-core, observability |
 | card-core | card number to keyed hash, key versions, one name per card | - |
 | architecture-rules | dependency rules that every service is tested against | - |
 | feature-store | service: windows and batch features in Redis | features-core, grpc-support |
@@ -44,7 +45,7 @@ Needs Java 25, Maven, Docker and the Python environment from the main README.
 | Command | What it does |
 |---|---|
 | `mvn install` | builds and runs all tests; the tests of Redis, Neo4j, Kafka and PostgreSQL start containers |
-| `./smoke.sh` | starts Redis, Kafka, Neo4j, PostgreSQL and all services, sends payments through the public contract and through the gateway, then stops one service after the other and checks the fallbacks |
+| `./smoke.sh` | starts Redis, Kafka, Neo4j, PostgreSQL and all services, sends payments through the public contract and through the gateway, then stops one service after the other and checks the fallbacks. Every service runs with the OpenTelemetry agent, next to a Collector and Jaeger: one trace from the gateway to Kafka, the trace id in logs and events, what the sampler keeps (`--no-tracing` without) |
 | `./backtest.sh` | generates 31 days of synthetic data and writes [the report](../../docs/06-rules/backtest-report.md) |
 | `./train.sh` | exports the training data, trains the models in a container, writes `models/` and [the report](../../docs/07-ml/model-report.md) |
 | `./graph-study.sh` | replays the month through Neo4j, writes [the study](../../docs/08-graph/graph-study.md) and the graph answers for the decision study; about 15 minutes |
@@ -52,7 +53,7 @@ Needs Java 25, Maven, Docker and the Python environment from the main README.
 | `./decision-study.sh` | replays 9 days with every strategy and every failure, writes [the study](../../docs/09-risk-scoring/decision-study.md) |
 | `./benchmark.sh` | measures the evaluator; run it with nothing else running |
 
-Settings come from environment variables: `GRPC_PORT`, `HTTP_PORT`, `CONFIG_DIR`, `REDIS_URI`, `REDIS_CLUSTER`, `MODEL_DIR`, `FEATURE_STORE_TARGET`, `RULE_ENGINE_TARGET`, `ANOMALY_DETECTION_TARGET`, `GRAPH_ANALYSIS_TARGET`, `NEO4J_URI`, `NEO4J_ANALYTICS_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`, `KAFKA_SERVERS`, `ARCHIVE_DIR`, `RISK_SCORING_TARGET`, `CUSTOMER_PROFILE_TARGET`, `POSTGRES_URI`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `KEY_DIR`, `CELL`. Deadlines, retries and the circuit breaker are in `configs/grpc/service-policies.yaml`.
+Settings come from environment variables: `GRPC_PORT`, `HTTP_PORT`, `CONFIG_DIR`, `REDIS_URI`, `REDIS_CLUSTER`, `MODEL_DIR`, `FEATURE_STORE_TARGET`, `RULE_ENGINE_TARGET`, `ANOMALY_DETECTION_TARGET`, `GRAPH_ANALYSIS_TARGET`, `NEO4J_URI`, `NEO4J_ANALYTICS_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`, `KAFKA_SERVERS`, `ARCHIVE_DIR`, `RISK_SCORING_TARGET`, `CUSTOMER_PROFILE_TARGET`, `POSTGRES_URI`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `KEY_DIR`, `CELL`, `SERVICE_VERSION` and `SERVICE_ENVIRONMENT` (for the log lines), and the `OTEL_*` settings of the agent ([tracing.md](../../docs/12-observability/tracing.md)). Deadlines, retries and the circuit breaker are in `configs/grpc/service-policies.yaml`.
 
 ## How to change it
 
@@ -81,7 +82,7 @@ Settings come from environment variables: `GRPC_PORT`, `HTTP_PORT`, `CONFIG_DIR`
 - transaction-ingestion writes the raw and the enriched events, and graph-analysis reads them. Missing: events with evaluations, scores, graph signals or decisions, no repair consumer, no updates of reference data. Shadow rules and challengers run in the process instead of in a consumer.
 - Rules come from files. PostgreSQL, the management API and the scheduled release of a new rule set to running pods are specified only.
 - Batch features are read from Redis. The daily job that writes them is specified only.
-- transaction-ingestion stores the action and the score. The full decision with its reasons is not stored yet: risk-scoring gets its PostgreSQL table and outbox with the audit service (Days 11 to 13).
+- transaction-ingestion stores the action and the score. The full decision with its reasons is not stored yet: risk-scoring gets its PostgreSQL table and outbox together with the audit service, which is specified and not built.
 - transaction-ingestion asks customer-profile, which does not exist, and has no device-risk provider, no location database and no exchange rates. Every payment is therefore marked degraded, and the approval limit is stricter ([what that costs](../../docs/09-risk-scoring/decision-study.md)).
 - The deletion of old payments and card links is specified only.
 - The graph has no replica (Enterprise Edition), its archive is a directory, and the daily comparison with the ledger waits for a read API of the ledger.

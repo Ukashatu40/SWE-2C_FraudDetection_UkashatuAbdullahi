@@ -13,6 +13,7 @@ The brief wants a page when the detection rate falls below 80% (P1, p.15). It al
 2. **The true rate stays an alert too**: P1 `DetectionRateBelow80` on the newest week whose labels are at least 30 days old. Its runbook treats it as a new kind of fraud, not as a failure.
 3. **The honest payment is the control.** Declining everything would catch every attack. If it is not approved, there is an alert of its own (P2).
 4. **No answer is neither right nor wrong.** It counts in `DetectionProbeSilent` (P2).
+   A **degraded** answer is asked again too (changed on Day 13): there the margin of a fallback decided, not the detection, and `FullSignalRatioLow` watches the missing engines. Found in the smoke test, where the honest payment became a step-up while a JVM started; the log line of the decision named the missing engines. After three attempts a degraded answer counts as it is.
 5. **One attack may be missed.** With six attacks, 80% means that at most one is missed. It happened in a test: a feature was read after its deadline, and a rule could not decide. This is a known property of the platform (ADR-014), and not a reason for a page at night.
 6. **The probe calls risk-scoring directly** and not the gateway. Nothing is stored, published or sent to analysts, and no statistics of clients change. What remains are counters in Redis that end by themselves. The mesh allows it this single method.
 

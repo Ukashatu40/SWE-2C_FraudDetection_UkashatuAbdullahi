@@ -73,8 +73,8 @@ Part D assigns no day to the Part C designs, fallback matrix, chaos experiments 
 - [x] Gate: every alert tested with promtool; routes tested with real Alertmanager
 
 ## Day 13 - Day13_Observability_Design
-- [ ] D13-01 to D13-03 logging, tracing, SLA document
-- [ ] Gate: SLA numbers identical to Day 3
+- [x] D13-01 to D13-03 logging, tracing, SLA document
+- [x] Gate: SLA numbers identical to Day 3 (check_observability.py compares every number of the Day 3 table)
 
 ## Day 14 - Day14_CICD_Deployment
 - [ ] D14-01 to D14-04 CI/CD, topology, failover runbook, two Dockerfile and manifest sets

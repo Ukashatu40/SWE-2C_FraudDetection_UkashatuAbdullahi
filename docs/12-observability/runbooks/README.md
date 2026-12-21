@@ -45,6 +45,7 @@ Commands need the role *operator*. Nobody needs a card number or a key to follow
 | [DecisionMixChanged](DecisionMixChanged.md) | N% of the payments are stopped, a third or three times of the same time last week |
 | [ModelMissesFraud](ModelMissesFraud.md) | The detection rate of the newest labelled week is N% |
 | [ModelSlow](ModelSlow.md) | p99 of the model is some time, the limit of the brief is 10 ms |
+| [GraphQuerySlow](GraphQuerySlow.md) | p99 of the graph lookup is some time, the limit of the brief is 50 ms |
 | [ModelInputsMissing](ModelInputsMissing.md) | N% of the scores used a default for an input |
 | [RuleTriggersFarMoreThanUsual](RuleTriggersFarMoreThanUsual.md) | {{ $labels |
 | [RuleEngineDegraded](RuleEngineDegraded.md) | N% of the rule evaluations had to work without some features |
