@@ -1,0 +1,29 @@
+# Who hears about an alert, how, and when it is repeated (Day 12) [PDF p.15]. Becomes configs/prometheus/alertmanager.yml.
+version: 1
+runbooks_url: https://runbooks.shieldpay.example # ASSUMED; serves docs/12-observability/runbooks
+grafana_url: https://grafana.shieldpay.example # ASSUMED
+heartbeat_url: https://heartbeat.example/shieldpay # ASSUMED; outside of our platform on purpose
+
+# Alertmanager knows "send" and "send again", but not "nobody has reacted". Only a tool that records who took the incident
+# can escalate. So P1 and P2 both go to PagerDuty, and the brief's 5 and 30 minutes are set there (ADR-023).
+severities:
+  P1: { channel: "PagerDuty, high urgency: calls the person on duty at any time", group_by: [alertname], group_wait: 10s, group_interval: 1m, repeat: 1h, escalation_min: 5 } # [PDF p.15]
+  P2: { channel: "Slack #alerts, and PagerDuty with low urgency: no call in the first 30 minutes", group_by: [alertname, area], group_wait: 30s, group_interval: 5m, repeat: 4h, escalation_min: 30 } # [PDF p.15]
+  P3: { channel: "one mail per day", group_by: [severity], group_wait: 1m, group_interval: 10m, repeat: 20h, interval: daily-digest } # [PDF p.15]
+  P4: { channel: "one mail per week, with the link to the review dashboard", group_by: [severity], group_wait: 1m, group_interval: 10m, repeat: 6d, interval: weekly-review } # [PDF p.15]
+
+# A mail is sent only inside these times, in UTC. The window is longer than group_interval, so one attempt always falls into it.
+intervals:
+  daily-digest: { times: ["03:00", "03:30"], local: "08:30 in India" }
+  weekly-review: { times: ["03:00", "03:30"], weekdays: [monday], local: "Monday 08:30 in India" }
+
+# Escalation at PagerDuty. Set up there, not by this repository.
+teams:
+  operations: { key_file: pagerduty-operations, steps: ["person on duty", "second person on duty", "incident manager"], covers: "everything without another team" }
+  security: { key_file: pagerduty-security, steps: ["security person on duty", "head of security", "incident manager and compliance"], covers: "area security, P1" }
+areas: { decision-path: operations, detection: operations, security: security, events: operations, cases: operations, platform: operations }
+
+# Other receivers, chosen by the label "notify" of an alert.
+webhooks:
+  gateway-guard: { url: "http://gateway-guard.fraud-edge:8080/internal/alerts", group_by: [alertname, client_id], group_wait: 0s, group_interval: 1m, repeat: 5m, also_people: true, why: "halves the limit of the client. The guard forgets it after 10 minutes, so it has to be repeated" }
+  heartbeat: { url_from: heartbeat_url, group_by: [alertname], group_wait: 0s, group_interval: 1m, repeat: 1m, also_people: false, why: "silence is the alarm" }

@@ -1,0 +1,113 @@
+# Every metric that an alert, a rule or a dashboard may use (Day 12). The checker refuses a query with a metric or a label
+# that is not listed here. The smoke test compares "built" with what the running services really expose.
+#
+# state  built     exposed by code in samples/platform; compared with the running service
+#        external  comes from an exporter or a platform component (Kafka exporter, kube-state-metrics, Istio, Vault). Not run here
+#        planned   the service is specified and not built. Its alerts are generated and unit-tested, but not loaded
+# always exists from the start of the process. If it disappears, the alert MetricMissing fires
+version: 1
+metrics:
+  # ---- gateway (Envoy)
+  - { name: envoy_cluster_upstream_rq_xx, state: built, from: api-gateway, labels: [envoy_cluster_name, envoy_response_code_class], meaning: "answers per service behind the gateway. gRPC errors are counted as their HTTP code" }
+  - { name: envoy_cluster_ext_authz_error, state: built, from: api-gateway, labels: [envoy_cluster_name], always: true, meaning: "requests refused because the guard did not answer. They are in no other counter of the service" }
+  - { name: envoy_cluster_upstream_rq_time_bucket, state: built, from: api-gateway, labels: [envoy_cluster_name, le], meaning: "time until the answer of the service, in ms" }
+  - { name: envoy_cluster_upstream_rq_time_count, state: built, from: api-gateway, labels: [envoy_cluster_name], meaning: "see above" }
+  - { name: envoy_http_downstream_rq_xx, state: built, from: api-gateway, labels: [envoy_http_conn_manager_prefix, envoy_response_code_class], meaning: "answers to the clients, all routes" }
+  - { name: envoy_server_days_until_first_cert_expiring, state: built, from: api-gateway, labels: [], always: true, meaning: "certificate of the gateway and of the partner CA" }
+  # ---- gateway-guard
+  - { name: gateway_check_seconds_count, state: built, from: gateway-guard, labels: [route, outcome], meaning: "checks of credentials, scopes, limits and schema" }
+  - { name: gateway_client_requests_total, state: built, from: gateway-guard, labels: [client_id, route, outcome], meaning: "requests with valid credentials, per client with a contract" }
+  - { name: gateway_rate_limited_total, state: built, from: gateway-guard, labels: [route, tier], optional: true, meaning: "requests over a limit" }
+  - { name: gateway_counted_locally_total, state: built, from: gateway-guard, labels: [], optional: true, meaning: "limits that were counted without Redis" }
+  - { name: gateway_adaptive_changes_total, state: built, from: gateway-guard, labels: [active], optional: true, meaning: "the adaptive limit was set or released" }
+  # ---- transaction-ingestion
+  - { name: submission_seconds_count, state: built, from: transaction-ingestion, labels: [result], meaning: "payments by result" }
+  - { name: submission_seconds_bucket, state: built, from: transaction-ingestion, labels: [result, le], meaning: "time of the whole decision path inside of the platform" }
+  - { name: client_decisions_total, state: built, from: transaction-ingestion, labels: [client_id, action], meaning: "decisions per client" }
+  - { name: enrichment_missing_total, state: built, from: transaction-ingestion, labels: [component], meaning: "payments without profile, device risk or location" }
+  - { name: outbox_oldest_seconds, state: built, from: transaction-ingestion, labels: [], always: true, meaning: "age of the oldest event that is not in Kafka yet" }
+  - { name: hikaricp_connections_pending, state: built, from: transaction-ingestion, labels: [pool], meaning: "requests that wait for a database connection" }
+  - { name: hikaricp_connections_active, state: built, from: transaction-ingestion, labels: [pool], meaning: "database connections in use" }
+  # ---- every gRPC service
+  - { name: grpc_server_processing_duration_seconds_count, state: built, from: risk-scoring, labels: [service, method, methodType, statusCode], meaning: "calls answered, by status" }
+  - { name: grpc_server_processing_duration_seconds_bucket, state: built, from: risk-scoring, labels: [service, method, methodType, statusCode, le], meaning: "time of one call" }
+  - { name: service_calls_failed_total, state: built, from: transaction-ingestion, labels: [call, reason], meaning: "calls to another service without an answer, seen by the caller" }
+  - { name: circuit_breaker_open, state: built, from: risk-scoring, labels: [call], always: true, meaning: "1 while the circuit to a service is open" }
+  # ---- risk-scoring
+  - { name: decision_seconds_count, state: built, from: risk-scoring, labels: [action, profile], meaning: "decisions by action" }
+  - { name: decision_seconds_bucket, state: built, from: risk-scoring, labels: [action, profile, le], meaning: "time to decide" }
+  - { name: decision_score_bucket, state: built, from: risk-scoring, labels: [channel, le], meaning: "risk score" }
+  - { name: decision_degraded_total, state: built, from: risk-scoring, labels: [reason], optional: true, meaning: "decisions without an engine, or with an engine that had only part of its inputs (:partial)" }
+  # ---- engines
+  - { name: rule_evaluation_seconds_count, state: built, from: rule-engine, labels: [rule, version, mode, result], meaning: "evaluations per rule" }
+  - { name: rule_evaluation_seconds_bucket, state: built, from: rule-engine, labels: [rule, version, mode, result, le], meaning: "time per rule" }
+  - { name: rule_over_budget_total, state: built, from: rule-engine, labels: [rule], optional: true, meaning: "evaluations longer than their budget" }
+  - { name: rule_engine_degraded_total, state: built, from: rule-engine, labels: [], optional: true, meaning: "answers without all features" }
+  - { name: features_unavailable_total, state: built, from: feature-store, labels: [], optional: true, meaning: "features that Redis did not give in time" }
+  - { name: model_inference_seconds_count, state: built, from: anomaly-detection, labels: [version, mode], meaning: "scores" }
+  - { name: model_inference_seconds_bucket, state: built, from: anomaly-detection, labels: [version, mode, le], meaning: "time of models and SHAP values" }
+  - { name: model_score_points_bucket, state: built, from: anomaly-detection, labels: [version, mode, le], meaning: "score of the model in points, limits at 200, 600 and 800" }
+  - { name: model_score_points_count, state: built, from: anomaly-detection, labels: [version, mode], meaning: "see above" }
+  - { name: model_inputs_defaulted_total, state: built, from: anomaly-detection, labels: [], optional: true, meaning: "scores that used a default for an input" }
+  - { name: model_input_psi, state: built, from: anomaly-detection, labels: [version, feature], optional: true, meaning: "drift per feature, after 5,000 payments" }
+  - { name: model_score_ks, state: built, from: anomaly-detection, labels: [version, feature], optional: true, meaning: "drift of the score, after 5,000 payments" }
+  - { name: graph_update_lag_seconds_bucket, state: built, from: graph-analysis, labels: [topic, le], meaning: "time between an event and its arrival in the graph" }
+  - { name: graph_update_lag_seconds_count, state: built, from: graph-analysis, labels: [topic], meaning: "see above" }
+  - { name: graph_events_rejected_total, state: built, from: graph-analysis, labels: [topic], optional: true, meaning: "events that went to the dead letter topic" }
+  - { name: graph_template_matches_total, state: built, from: graph-analysis, labels: [template], optional: true, meaning: "fraud patterns found" }
+  # ---- detection-probe
+  - { name: detection_probe_correct, state: built, from: detection-probe, labels: [scenario, fraud], meaning: "1 when the newest replay got the right decision, 0 when not, NaN without an answer" }
+  - { name: detection_probe_finished_timestamp_seconds, state: built, from: detection-probe, labels: [], always: true, meaning: "end of the newest round" }
+  # ---- JVM
+  - { name: jvm_memory_used_bytes, state: built, from: risk-scoring, labels: [area, id], meaning: "memory of the JVM" }
+  - { name: jvm_gc_pause_seconds_sum, state: built, from: risk-scoring, labels: [action, cause, gc], optional: true, meaning: "time in garbage collection" }
+  # ---- Prometheus and Alertmanager themselves
+  - { name: up, state: built, from: prometheus, labels: [job, instance], always: true, meaning: "1 when the last scrape worked" }
+  - { name: ALERTS, state: built, from: prometheus, labels: [alertname, alertstate, severity, area, client_id], optional: true, meaning: "alerts that are pending or firing" }
+  - { name: prometheus_config_last_reload_successful, state: built, from: prometheus, labels: [], always: true, meaning: "1 when the newest configuration is in use" }
+  - { name: prometheus_rule_evaluation_failures_total, state: built, from: prometheus, labels: [rule_group], meaning: "rules that could not be calculated" }
+  - { name: alertmanager_notifications_failed_total, state: built, from: alertmanager, labels: [integration, reason], meaning: "messages that were not delivered" }
+  - { name: alertmanager_notifications_total, state: built, from: alertmanager, labels: [integration], meaning: "messages" }
+  # ---- exporters and platform
+  - { name: kafka_consumergroup_lag, state: external, from: kafka-exporter, labels: [consumergroup, topic, partition], meaning: "messages that a consumer group has not read" }
+  - { name: kafka_topic_partition_current_offset, state: external, from: kafka-exporter, labels: [topic, partition], meaning: "newest offset; its increase is the number of messages" }
+  - { name: kafka_topic_partition_under_replicated_partition, state: external, from: kafka-exporter, labels: [topic, partition], meaning: "1 when a replica is behind" }
+  - { name: kube_pod_container_status_restarts_total, state: external, from: kube-state-metrics, labels: [namespace, pod, container], meaning: "restarts" }
+  - { name: kube_pod_container_resource_requests, state: external, from: kube-state-metrics, labels: [namespace, pod, container, resource], meaning: "what was reserved" }
+  - { name: kube_pod_container_resource_limits, state: external, from: kube-state-metrics, labels: [namespace, pod, container, resource], meaning: "upper limit" }
+  - { name: kube_deployment_spec_replicas, state: external, from: kube-state-metrics, labels: [namespace, deployment], meaning: "pods wanted" }
+  - { name: kube_deployment_status_replicas_available, state: external, from: kube-state-metrics, labels: [namespace, deployment], meaning: "pods ready" }
+  - { name: container_memory_working_set_bytes, state: external, from: kubelet, labels: [namespace, pod, container], meaning: "memory in use" }
+  - { name: container_cpu_usage_seconds_total, state: external, from: kubelet, labels: [namespace, pod, container], meaning: "CPU time" }
+  - { name: kubelet_volume_stats_available_bytes, state: external, from: kubelet, labels: [namespace, persistentvolumeclaim], meaning: "free space of a volume" }
+  - { name: kubelet_volume_stats_capacity_bytes, state: external, from: kubelet, labels: [namespace, persistentvolumeclaim], meaning: "size of a volume" }
+  - { name: istio_requests_total, state: external, from: istio, labels: [source_workload, destination_workload, response_code, grpc_response_status], meaning: "calls inside of the mesh" }
+  - { name: citadel_server_root_cert_expiry_timestamp, state: external, from: istio, labels: [], meaning: "end of the root certificate of the mesh" }
+  - { name: vault_core_unsealed, state: external, from: vault, labels: [cluster], meaning: "1 when Vault can be used" }
+  # ---- services that are specified and not built
+  - { name: detection_rate, state: planned, from: analytics, labels: [cohort], meaning: "share of confirmed fraud that was not approved. cohort: week_30d is the newest week whose labels are at least 30 days old, month_90d the newest month with complete labels" }
+  - { name: false_positive_rate, state: planned, from: analytics, labels: [], meaning: "genuine payments that were declined or reviewed, by the outcome of analysts" }
+  - { name: case_precision, state: planned, from: analytics, labels: [], meaning: "share of reviewed cases that analysts confirm" }
+  - { name: rule_precision, state: planned, from: analytics, labels: [rule, cohort], meaning: "precision per rule and label cohort" }
+  - { name: rule_precision_simulated, state: planned, from: analytics, labels: [rule], meaning: "precision in the simulation before the start" }
+  - { name: read_model_age_seconds, state: planned, from: analytics, labels: [view], meaning: "age of a view" }
+  - { name: read_model_refresh_period_seconds, state: planned, from: analytics, labels: [view], meaning: "how often the view is built" }
+  - { name: reference_copy_age_seconds, state: planned, from: reference-data, labels: [job, list], meaning: "age of the copy of a list in a service" }
+  - { name: case_alert_oldest_unopened_seconds, state: planned, from: case-management, labels: [], meaning: "oldest alert that is not a case yet" }
+  - { name: case_review_oldest_seconds, state: planned, from: case-management, labels: [], meaning: "oldest payment on hold without a decision" }
+  - { name: case_open, state: planned, from: case-management, labels: [priority, state], meaning: "open cases" }
+  - { name: case_resolved_total, state: planned, from: case-management, labels: [disposition], meaning: "closed cases" }
+  - { name: case_resolution_seconds_bucket, state: planned, from: case-management, labels: [priority, le], meaning: "time from alert to decision" }
+  - { name: case_analyst_open, state: planned, from: case-management, labels: [team], meaning: "open cases per analyst of a team" }
+  - { name: saga_attention_required, state: planned, from: case-management, labels: [kind], meaning: "sagas that wait for a person. kind: customer_locked_out, card_still_active, other" }
+  - { name: notification_delay_seconds_bucket, state: planned, from: notification, labels: [template, le], meaning: "time from the decision to the message" }
+  - { name: consumer_paused_seconds, state: planned, from: notification, labels: [job], meaning: "how long a consumer has been paused by its circuit breaker" }
+  - { name: audit_chain_lag_seconds, state: planned, from: audit-compliance, labels: [], meaning: "distance between the topic and the newest chain entry" }
+  - { name: audit_chain_broken_total, state: planned, from: audit-compliance, labels: [], meaning: "failed verifications of the chain. Starts at 0" }
+  - { name: audit_card_data_found_total, state: planned, from: audit-compliance, labels: [producer], meaning: "card numbers where they do not belong" }
+  - { name: key_access_denied_total, state: planned, from: vault, labels: [role], meaning: "refused reads of keys, counted from the log of Vault (Day 13)" }
+  - { name: gitops_out_of_sync, state: planned, from: platform, labels: [app], meaning: "1 when the cluster differs from Git (Day 14)" }
+  - { name: terminal_incident_stores, state: planned, from: terminal-correlation, labels: [incident, signature], meaning: "stores in an open incident (Target case)" }
+  - { name: terminal_incident_terminals, state: planned, from: terminal-correlation, labels: [incident, signature], meaning: "terminals in an open incident (Target case)" }
+  - { name: platform_cost_month_to_date, state: planned, from: platform, labels: [], meaning: "cost of this month (Day 14)" }
+  - { name: platform_cost_budget, state: planned, from: platform, labels: [], meaning: "budget of a month (Day 14)" }

@@ -35,6 +35,7 @@
     <module>card-core</module>
     <module>transaction-ingestion</module>
     <module>gateway-guard</module>
+    <module>detection-probe</module>
   </modules>
 
   <properties>

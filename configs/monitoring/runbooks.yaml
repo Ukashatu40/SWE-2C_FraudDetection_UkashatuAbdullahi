@@ -1,0 +1,473 @@
+# One runbook for every P1 and P2 alert [PDF p.15] (Day 12): symptoms, diagnosis, remediation, escalation, and how to see
+# that it is over. "first" is something to do before looking for the cause. The generator adds severity, query and the
+# escalation times, so they cannot differ from the alert.
+version: 1
+alerts:
+  # ================================================================ decision path, P1
+  PipelineDown:
+    symptoms: ["Clients get 503 for payments", "The card network or the issuer decides with its stand-in limits. Nothing is screened", "Dashboard Transaction Processing: payments without an answer above 50%"]
+    first: "Was something released in the last hour? Then roll it back now and look for the cause afterwards: `kubectl rollout undo deployment/<service> -n <namespace>`."
+    diagnosis:
+      - { do: "Which part has no pod left?", run: "kubectl get pods -n fraud-edge; kubectl get pods -n fraud-card; kubectl get pods -n fraud-decision -l app=risk-scoring" }
+      - "Pods run, but payments fail: look at *Failed calls between services*. ComputeScore fails: risk-scoring. Nothing fails there: the database of ingestion."
+      - { do: "New pods do not start: is Vault open, and can images be pulled?", run: "kubectl get events -n fraud-card --sort-by=.lastTimestamp | tail -20" }
+      - "All zones at once: DNS, certificates or the mesh. Check [CertificateExpiresSoon](CertificateExpiresSoon.md) and istiod."
+    remediation:
+      - "Roll back the newest change, also a change of a policy or a secret."
+      - "A single zone is lost: do nothing to the pods, they move by themselves. Check that the other zones have enough pods."
+      - "The database of ingestion is gone: fail over to its standby. Do not let ingestion answer without it. It would lose payments and answer repeats twice."
+      - "Not repaired after 15 minutes, or a region is lost: the person leading the incident decides about the change to the other region (plan: Day 14)."
+    escalation: ["At once: tell the acquirers through the status page. Payments that stand-in approves are not screened.", "After the repair: let analysts look at the large payments of this time."]
+    over: "Payments without an answer stay below 0.1% for 15 minutes, and the detection probe has finished a round."
+  PaymentsStopped:
+    symptoms: ["Almost no payments arrive, and nothing reports an error", "All our services look healthy"]
+    diagnosis:
+      - "Does the gateway get requests that it refuses? Panel *Requests over a limit* and the counter of `UNAUTHENTICATED`. Then tokens or certificates of clients are the cause."
+      - { do: "Is the public address reachable from outside?", run: "curl -sv --max-time 5 https://api.shieldpay.example/ -o /dev/null   # from a network outside of the platform; 404 is fine" }
+      - "One client or all? Table *Clients, last 5 minutes*. One large acquirer alone can cause this alert."
+      - "A holiday that was no holiday last week also looks like this."
+    remediation:
+      - "DNS or load balancer: undo the newest change."
+      - "Our certificate has ended: [CertificateExpiresSoon](CertificateExpiresSoon.md)."
+      - "The identity provider is down: clients keep their tokens for up to 15 minutes. Call its support."
+      - "The cause is at the client: call the client and write it down. There is nothing to repair here."
+    escalation: ["Call the largest acquirers. They see the problem from the other side."]
+    over: "Payments are back above half of last week, and *Clients* shows all large clients."
+  IngestionUnavailable:
+    symptoms: ["More than 1% of the payments get 503", "Clients repeat the same payment, so the load rises"]
+    diagnosis:
+      - "*Failed calls between services*: ComputeScore fails? Then follow [RiskScoringUnavailable](RiskScoringUnavailable.md)."
+      - { do: "Does the guard of the gateway answer? Its errors are refusals too.", run: "sum(rate(envoy_cluster_ext_authz_error{envoy_cluster_name=\"transaction-ingestion\"}[1m]))" }
+      - "*Database connections of ingestion*: waiting above 0 means that PostgreSQL is slow or has no connection left."
+      - { do: "Only some pods?", run: "sum by (instance) (rate(submission_seconds_count{result=~\"UNAVAILABLE|ERROR\"}[2m]))" }
+    remediation:
+      - "Some pods only: delete them one after the other. Repeated payments get the same answer, so nothing is counted twice."
+      - "PostgreSQL is slow: look for long statements and stop the job that causes them. Then consider the standby."
+      - "Too much load: add pods. Do not raise the limits of the gateway, they protect what still works."
+      - "After a release: roll back."
+    escalation: ["Above 10% for 5 minutes: treat it as [PipelineDown](PipelineDown.md)."]
+    over: "The share stays below 0.1% for 15 minutes."
+  RiskScoringUnavailable:
+    symptoms: ["Ingestion refuses payments, because no other service may decide", "Failed calls of ComputeScore above 1%"]
+    diagnosis:
+      - { do: "Why do the calls fail?", run: "sum by (reason) (rate(service_calls_failed_total{call=\"ComputeScore\"}[2m]))" }
+      - "DEADLINE_EXCEEDED: risk-scoring is slow. *p99 per service* shows which engine it waits for. An engine cannot take longer than its own deadline, so look at garbage collection and CPU first."
+      - "UNAVAILABLE: pods are gone, or the mesh refuses the call. Check [ServiceAccessRefused](ServiceAccessRefused.md) after a change of policies."
+      - "CIRCUIT_OPEN: the circuit of ingestion is open. It closes by itself 5 seconds after risk-scoring is healthy."
+    remediation:
+      - "After a release or a new policy file: roll back. A policy with a mistake stops the start of a pod, the old pods go on."
+      - "Too few pods for the load: add pods. The service has no state."
+      - "One engine is slow: switch it off in `configs/risk-scoring/policy.yaml` (`enabled: false`) with an emergency approval. Its fallback takes over."
+    escalation: ["Switching off an engine weakens detection: tell the risk director."]
+    over: "No failed calls of ComputeScore for 10 minutes."
+  NoEngineAnswers:
+    symptoms: ["Every customer gets a step-up", "More than half of the decisions have neither rules nor model"]
+    first: "Both engines read from feature-store. Look there first: [FeatureStoreFallback](FeatureStoreFallback.md)."
+    diagnosis:
+      - { do: "Are the pods of both engines running?", run: "kubectl get pods -n fraud-decision -l 'app in (rule-engine, anomaly-detection, feature-store)'" }
+      - "Both lost at the same minute: something common. A node, a network policy, the mesh, or a change of `configs/`."
+    remediation:
+      - "Undo the common change."
+      - "Bring back the rule engine first. It knows the watchlists and can block."
+      - "Do not switch off the step-up. It is the only protection that is left."
+    escalation: ["At once: the risk director decides whether large payments go to review.", "Tell customer service: many customers will call about step-ups."]
+    over: "Both reasons stay below 1% for 10 minutes, and the probe catches at least 80%."
+  RuleEngineFallback:
+    symptoms: ["Decisions without rules. Listed cards are no longer blocked for certain", "More step-ups, because the approval limit falls from 200 to 20"]
+    diagnosis:
+      - { do: "Late, gone or refused?", run: "sum by (reason) (rate(service_calls_failed_total{call=\"Evaluate\"}[2m]))" }
+      - "DEADLINE_EXCEEDED: is one rule slow? Table *Rules*, column p99. Is feature-store slow? Panel *p99 per service*."
+      - "A new rule set in the last hour? A set that does not compile is refused at the start, so look for pods that restart."
+    remediation:
+      - "New rule set: switch traffic back to the other colour (blue-green). This takes seconds."
+      - "One slow rule: deactivate it with an emergency approval."
+      - "Pods missing: at least 2 have to be ready. Add nodes if pods cannot be placed."
+    escalation: ["Above 50% for 10 minutes: tell the risk director. Cards on the watchlist can pay."]
+    over: "Below 1% for 10 minutes, and the scenario `listed-card` of the probe is right."
+  ModelFallback:
+    symptoms: ["Decisions without a model score. Almost nothing is declined automatically", "More work for analysts and more step-ups"]
+    diagnosis:
+      - { do: "Late, gone or refused?", run: "sum by (reason) (rate(service_calls_failed_total{call=\"Score\"}[2m]))" }
+      - "Was a new model released? Panel *Time of the model* shows versions. A model that fails its self-test stops the start of the pod."
+      - "Late: see [ModelSlow](ModelSlow.md)."
+    remediation:
+      - "New version: end the canary. All traffic goes back to the version before."
+      - "Challengers use CPU: remove them from `configs/ml/deployment.yaml`. They do not decide anything."
+      - "Too few pods: add pods."
+    escalation: ["After 30 minutes: ask the lead of the analysts for more people. The reviews will grow."]
+    over: "Below 1% for 10 minutes."
+  FeatureStoreFallback:
+    symptoms: ["Velocity features are missing. Fast attacks are harder to see", "Rules of the family VEL are undecided, the model uses medians", "Often seen together with RuleEngineDegraded and ModelInputsMissing, which are hidden"]
+    diagnosis:
+      - { do: "Does feature-store fail, or Redis behind it?", run: "sum(rate(features_unavailable_total[2m]))   # above 0: Redis\nsum by (reason) (rate(service_calls_failed_total{call=\"GetFeatures\"}[2m]))" }
+      - { do: "Redis: slow commands, memory, primary and replicas", run: "redis-cli --tls -h redis-features.fraud-data info replication\nredis-cli --tls -h redis-features.fraud-data slowlog get 10\nredis-cli --tls -h redis-features.fraud-data info memory" }
+      - "One very active key, for example a merchant under a card test, can fill one slot. Look at [RuleTriggersFarMoreThanUsual](RuleTriggersFarMoreThanUsual.md) for VEL-005."
+    remediation:
+      - "The primary of Redis is gone: the replica takes over within seconds. If it does not: `redis-cli --cluster failover`."
+      - "Redis is full: check for keys without an end time. Windows have one. Add memory, never delete keys of windows by hand."
+      - "feature-store itself: restart pods one by one. Windows are in Redis and are not lost."
+      - "Redis was lost completely: the windows fill again by themselves, the longest within 24 hours. Aggregates come back with the nightly job."
+    escalation: ["Redis empty: tell the risk director that velocity rules are weak for up to 24 hours."]
+    over: "Failed calls below 1% for 10 minutes, and the scenario `rapid-spending` of the probe is right."
+
+  # ================================================================ decision path, P2
+  GraphFallback:
+    symptoms: ["Decisions without the graph, with 50 points added instead", "Some more step-ups. Low and slow fraud is found less often"]
+    diagnosis:
+      - { do: "Late, gone or refused?", run: "sum by (reason) (rate(service_calls_failed_total{call=\"AnalyseRelationships\"}[5m]))" }
+      - "Neo4j: is the nightly analysis still running? It belongs on the read replica, not on the server that answers."
+      - { do: "Slow queries in Neo4j", run: "SHOW TRANSACTIONS YIELD elapsedTime, currentQuery WHERE elapsedTime > duration('PT1S')" }
+    remediation:
+      - "Stop the query or the nightly job that uses the server."
+      - "One node with very many edges: the limits of the templates should hold. Report the node to the graph team, do not delete it."
+      - "Neo4j is gone: restore from the last backup and let the updater read again from Kafka (7 days)."
+    escalation: ["Longer than 4 hours: the risk director decides whether the margin of 50 points is enough."]
+    over: "Below 1% for 15 minutes."
+  ProfileFallback:
+    symptoms: ["Payments are scored with a default profile", "Rules about unusual amounts are undecided, and the approval limit is 20"]
+    diagnosis:
+      - { do: "Late, gone or refused?", run: "sum by (reason) (rate(service_calls_failed_total{call=\"GetProfile\"}[5m]))" }
+      - "Its PostgreSQL: connections, long statements, a table without an index after a migration."
+    remediation: ["Roll back customer-profile after a release.", "Add pods when CPU is the limit.", "PostgreSQL is gone: fail over to its standby."]
+    escalation: ["Longer than 2 hours: tell the lead of the analysts. More payments come to review."]
+    over: "Below 1% for 15 minutes."
+  LatencySlaBreached:
+    symptoms: ["Payments take longer than p50 50 ms, p95 150 ms or p99 200 ms", "Often before failures: calls reach their deadlines next"]
+    diagnosis:
+      - "Panel *p99 per service*: find the lowest service in the chain that has become slow. The services above only wait for it."
+      - "All services at once: CPU of the nodes, garbage collection, or a pod that starts cold after a release."
+      - "Only ingestion: its database. Two writes per payment."
+      - "A trace of one slow payment shows the step (Day 13)."
+    remediation:
+      - "Roll back if it began with a release."
+      - "Add pods to the slow service."
+      - "Switch off what does not decide: shadow rules and challengers."
+    escalation: ["p99 above 400 ms: clients stop waiting and repeat. Treat it as [IngestionUnavailable](IngestionUnavailable.md)."]
+    over: "All three shares are below their limit for 15 minutes."
+  ErrorBudgetBurnsFast:
+    symptoms: ["A small share of payments fails, too much for 99.99%", "No single alert is clear. Many small failures together"]
+    diagnosis:
+      - { do: "Since when, and how much is left?", run: "payments:errors:ratio_rate1h\npayments:errors:ratio_rate6h" }
+      - "Does it come in waves? Compare with releases, restarts of pods and nightly jobs."
+      - { do: "One route or pod?", run: "sum by (instance, result) (rate(submission_seconds_count{result=~\"UNAVAILABLE|ERROR\"}[30m]))" }
+    remediation: ["Stop releases until the cause is known.", "Find the wave: a pod that is stopped before it has finished its calls, or a job that fills the database.", "Repair it on the same day. The budget of a month is 4.3 minutes."]
+    escalation: ["The budget is used up: only repairs are released until it is back (docs/03-architecture/sla.md)."]
+    over: "Both windows are below 6 times the budget."
+  ServiceErrorRateHigh:
+    symptoms: ["One service answers more than 1% of its calls with an error"]
+    diagnosis:
+      - { do: "Which method and which status?", run: "sum by (method, statusCode) (rate(grpc_server_processing_duration_seconds_count{job=\"<service>\",statusCode!=\"OK\"}[5m]))" }
+      - "INTERNAL or UNKNOWN: a mistake in the code. Its log has the reason."
+      - "UNAVAILABLE or RESOURCE_EXHAUSTED: something behind the service, or too much load."
+    remediation: ["Roll back after a release.", "One bad pod: delete it.", "A database behind it: follow its alert."]
+    escalation: ["The service is rule-engine, anomaly-detection or feature-store and its fallback alert fires too: that one is P1 and leads."]
+    over: "Below 0.1% for 15 minutes."
+  ServiceDown:
+    symptoms: ["No pod of a service answers Prometheus", "For a service of the decision path its fallback alert fires too"]
+    diagnosis:
+      - { do: "Is it really down, or can only Prometheus not read it?", run: "kubectl get pods -A -l app=<service>\nkubectl logs -n <namespace> -l app=<service> --tail=50" }
+      - "Pods are ready: certificate of Prometheus or access policy. The service works, but nobody watches it."
+      - "Pods do not start: image, secret, or a check at the start that found a wrong configuration. The last line of the log says which."
+    remediation: ["Roll back the service.", "Undo the newest change of `configs/`.", "Services behind Kafka continue where they stopped. Nothing is lost for 7 days and more."]
+    escalation: ["case-management is down for more than 1 hour: tell the lead of the analysts. Payments on hold have a limit of 4 hours."]
+    over: "At least two pods answer."
+  # ================================================================ detection
+  DetectionProbeFailed:
+    symptoms: ["At least two of six known attacks were approved, in two rounds", "All services may look healthy. This is the alert for a platform that works and does not protect"]
+    first: "Was a rule set, a model or a limit released today? Switch back first, then look."
+    diagnosis:
+      - { do: "Which attacks?", run: "detection_probe_correct{fraud=\"true\"} == 0" }
+      - "Each scenario names what it needs (`configs/monitoring/detection-probe.yaml`). `listed-card`: the watchlist. `rapid-spending`, `cloned-card`, `test-then-buy`: the windows in feature-store. `account-takeover`: the model."
+      - "Compare with *Decisions without an engine* and the column *Undecided* in the table of rules."
+      - "Scenarios fail one by one and not at once: the test data may have aged. Compare with *Payments that were stopped*."
+    remediation:
+      - "Go back to the rule set, model or policy before."
+      - "Windows are empty: [FeatureStoreFallback](FeatureStoreFallback.md)."
+      - "The watchlist is empty or old: [ReferenceDataStale](ReferenceDataStale.md)."
+      - "Not found within 30 minutes: lower the approval limit with an emergency approval. More customers get a step-up, and less fraud passes."
+    escalation: ["At once: the risk director. Fraud is probably being approved now.", "After the repair: score the payments since the first failed round again and send the suspicious ones to review."]
+    over: "All attacks are caught in two rounds (10 minutes), and the honest payment is approved."
+  DetectionRateBelow80:
+    symptoms: ["Less than 80% of the confirmed fraud of a week was caught", "The week lies at least 30 days back. The damage is done, and it may still go on"]
+    diagnosis:
+      - "Does the probe still pass? Then the platform works as designed, and the fraud is of a new kind."
+      - "Sort the missed fraud by amount, channel, merchant and market. Is it one pattern?"
+      - "Was there a fallback in that week? The degraded share per day is in the same dashboard."
+      - "How complete are the labels? Early chargebacks are not typical for all fraud."
+    remediation:
+      - "Write a rule for the new pattern, simulate it on the missed payments, and release it with the normal approval. This takes hours."
+      - "Start the retraining. The pipeline checks the new model against the old one. This takes days."
+      - "Until then: lower the approval limit for the channel or merchant category that is hit."
+      - "Look for the same pattern in the last 30 days, which have no labels yet."
+    escalation: ["At once: the risk director and compliance. Returns to the regulator may be needed.", "Do not call people at night for the analysis. Page for the decision about the limit, analyse in the morning."]
+    over: "The rule is active, and the missed payments of that week are caught in the simulation. The rate itself follows after 30 days."
+  DetectionProbeSilent:
+    symptoms: ["No finished round for 15 minutes, or several scenarios without an answer", "Detection may work, but nobody checks it"]
+    diagnosis:
+      - { do: "Does the probe run, and what does it log?", run: "kubectl logs -n monitoring -l app=detection-probe --tail=50" }
+      - "`PERMISSION_DENIED`: the access policy of risk-scoring. `DEADLINE_EXCEEDED`: risk-scoring is slow, look at its own alerts."
+      - "It stops at the start: a scenario uses a field that the contract no longer has."
+    remediation: ["Restart the probe.", "Undo the newest change of `configs/monitoring/detection-probe.yaml`."]
+    escalation: ["Do not release rules or models while the probe is silent."]
+    over: "A round has finished, and every scenario has an answer."
+  HonestPaymentNotApproved:
+    symptoms: ["The ordinary payment of the probe got a step-up, a review or a decline", "Customers are probably stopped too"]
+    diagnosis:
+      - "*Share of each action*: do real approvals fall too?"
+      - "*Decisions without an engine*: the fallback limits are strict. Then the fallback is the cause, and it has its own alert."
+      - { do: "Which rule or input stops it? Score the same payment again and read the explanation.", run: "kubectl logs -n monitoring -l app=detection-probe --tail=50" }
+    remediation: ["Switch back the newest rule set, model or policy.", "A rule that stops everybody: deactivate it with an emergency approval."]
+    escalation: ["Approvals fall by more than 10 points: tell the risk director and customer service."]
+    over: "The payment is approved in two rounds."
+  DecisionMixChanged:
+    symptoms: ["Three times as many payments are stopped as a week ago, or a third", "Both can be an attack, a mistake of ours, or a real change"]
+    diagnosis:
+      - "Fewer are stopped: does the probe pass? Was a limit raised? Is an engine missing?"
+      - "More are stopped: one client, one merchant category, one rule? Tables *Clients* and *Rules*."
+      - "A holiday or a sale on one of the two days?"
+    remediation: ["An attack: check that the rules and the adaptive limit hold. Write a rule for the pattern.", "Our mistake: switch back.", "A real change: write it down. The comparison is right again after a week."]
+    escalation: ["An attack on one client: tell the client."]
+    over: "The share is back between a third and three times, or the reason is written down."
+  ModelMissesFraud:
+    symptoms: ["The detection rate of the newest labelled week is below 90%", "The pipeline has started a retraining by itself"]
+    diagnosis: ["Compare with drift of inputs and scores in that week.", "Which fraud is missed? The model, the rules and the graph are shown separately in the report.", "Is the number of labels of that week normal?"]
+    remediation: ["Check the new model in shadow mode, then as a canary.", "Add a rule for the missed pattern in the meantime."]
+    escalation: ["Below 80% it is [DetectionRateBelow80](DetectionRateBelow80.md)."]
+    over: "A new model is active, or the cause is written down."
+  ModelSlow:
+    symptoms: ["p99 of the model is above 8 ms. The limit of the brief is 10 ms", "Next the calls reach their deadline of 25 ms, and decisions lose the model"]
+    diagnosis:
+      - "One version or all? Panel *Time of the model*. shadow: the challengers use the CPU."
+      - "CPU limit of the pods, garbage collection, number of threads of ONNX (one per call)."
+    remediation: ["Remove the challengers.", "Roll back the model version.", "Add pods."]
+    escalation: ["The share of decisions without a model reaches 1%: [ModelFallback](ModelFallback.md)."]
+    over: "p99 is below 8 ms for 15 minutes."
+  ModelInputsMissing:
+    symptoms: ["Scores use medians instead of real values. An attack then looks like a normal customer"]
+    diagnosis:
+      - { do: "Which input is missing?", run: "sum by (component) (rate(enrichment_missing_total[5m]))\nsum(rate(features_unavailable_total[5m]))" }
+      - "device_risk: the lookup at the third party is slow or refused. Check its status page and our account."
+    remediation: ["Follow the runbook of the missing source.", "device_risk for hours: the lookup is skipped after 15 ms by itself. Nothing to switch off."]
+    escalation: ["The partner for device risk does not answer within 4 hours: the risk director decides about a stricter limit for e-commerce."]
+    over: "Below 1% for 15 minutes."
+  RuleTriggersFarMoreThanUsual:
+    symptoms: ["One rule triggers more than three times as often as at this hour of the last week"]
+    diagnosis:
+      - "Look at 10 hits with their matched values. Are they plausible?"
+      - "One merchant, device or client behind most of them: an attack. Spread evenly: a broken input or a new version of the rule."
+      - "VEL-005 with one merchant: leaked card numbers are being tested there."
+    remediation: ["Attack: let the rule work. Block the merchant or the device through the watchlist (two persons).", "Broken input: repair the source. Deactivate the rule if customers are stopped.", "New version: go back to the version before."]
+    escalation: ["A card test: tell the merchant and the acquirer, and watch the tested cards. The purchases follow."]
+    over: "The rate is back, or the attack is written down as a case."
+  RuleEngineDegraded:
+    symptoms: ["More than 1% of the evaluations lack features. Rules with windows cannot decide"]
+    diagnosis: ["Panel *p99 per service*: feature-store above 10 ms? That is the deadline of the rule engine.", "Only some pods of rule-engine: their connection to feature-store. Restart these pods."]
+    remediation: ["Follow [FeatureStoreFallback](FeatureStoreFallback.md). This alert is its smaller form."]
+    escalation: ["It rises: expect FeatureStoreFallback (P1)."]
+    over: "Below 1% for 15 minutes."
+
+  # ================================================================ security, P1
+  CardDataFound:
+    symptoms: ["The audit service found a card number in an event. It has moved the event to quarantine", "The same producer may have written it to its log, its database or another topic too"]
+    first: "Treat it as a possible data breach until it is proven to be a mistake in our code. Copy no card number into chat, ticket or mail."
+    diagnosis:
+      - "Which producer, which field, since which version? The entry in quarantine names them without the number."
+      - "Where else does this producer write? Logs, its outbox, its topics. Search with the pattern of card numbers and the check digit."
+      - "Who could read these places since then? Access log of Kafka, of the log store and of the database."
+    remediation:
+      - "Stop the source: roll back the producer."
+      - "Delete or shorten the numbers everywhere. Kafka: shorten the retention of the topic until the message is gone, then set it back."
+      - "Logs: delete the index of the hours in question after the security team has a sealed copy."
+      - "Add the pattern to the tests of this producer."
+    escalation:
+      - "At once: security and compliance. They decide whether card networks, banks and the regulator have to be told, and the time is running: CERT-In asks for 6 hours, GDPR for 72 hours ([all notices](../../10-security/compliance.md))."
+      - "Give compliance the number of cards and the time span, not the cards."
+    over: "The search finds nothing more, the source is repaired, and compliance has closed the incident."
+  ServiceAccessRefused:
+    symptoms: ["A service called another one without permission, and the mesh refused", "In normal operation this never happens: all permitted calls are generated from the contracts"]
+    diagnosis:
+      - "Was something released or a policy changed in the last hour? Then it is probably our mistake."
+      - "Which method, and how often? Once per start is a new call that is missing in the contracts. Many methods in a row is a person."
+      - { do: "Look at the pod that called", run: "kubectl describe pod -n <namespace> <pod>\nkubectl get pod -n <namespace> <pod> -o jsonpath='{.status.containerStatuses[*].imageID}'" }
+      - "Is the image the one that the pipeline signed?"
+    remediation:
+      - "Our mistake: add the call to the contract with a review, or roll back. Never open a policy by hand."
+      - "No explanation within 15 minutes: isolate the pod. Give it the label `quarantine=true`, so that no policy permits anything, and keep it for the investigation."
+      - "Change the secrets of this service in Vault."
+    escalation: ["No explanation: security leads. Think of [CardDataFound](CardDataFound.md) and look for data that has left."]
+    over: "The call is explained and gone, or the pod is isolated and security has the incident."
+  KeyAccessRefused:
+    symptoms: ["A service asked Vault for a key that does not belong to it, and Vault refused"]
+    diagnosis: ["Which role and which path? The log of Vault has both.", "A change of `configs/vault` in the last hour?", "No change: check the pod as in [ServiceAccessRefused](ServiceAccessRefused.md)."]
+    remediation: ["Our mistake: correct the role or the policy.", "Otherwise: revoke the login of the service (`vault lease revoke -prefix auth/kubernetes/login/<role>`) and isolate the pod.", "If any key was read: [card key leaked](card-key-leaked.md)."]
+    escalation: ["The path is the card key: the head of security at once."]
+    over: "The request is explained, and the log shows no other path."
+  VaultUnavailable:
+    symptoms: ["No server of Vault is open", "Running pods work for up to one hour. New pods do not start. Certificates are not renewed"]
+    first: "Stop releases and do not restart pods. Every pod that stops now does not come back."
+    diagnosis:
+      - { do: "Sealed, or gone?", run: "kubectl get pods -n vault\nkubectl exec -n vault vault-0 -- vault status" }
+      - "Sealed: the key service of the cloud cannot be reached, or somebody sealed it on purpose. Ask security before you open it."
+      - "It stops by itself when it cannot write its log. Is the disk of the log full?"
+    remediation:
+      - "Log disk full: make space, the servers start again."
+      - "Key service of the cloud: repair access. Vault opens by itself."
+      - "It cannot open by itself: 3 of the 5 holders of the recovery key."
+      - "Data lost: restore the snapshot of the last hour."
+    escalation: ["After 20 minutes: call the holders of the recovery key. They need time, and the hour is running.", "After 60 minutes expect [PipelineDown](PipelineDown.md)."]
+    over: "Vault is open, and one test pod has started and received its keys."
+  AuditChainBroken:
+    symptoms: ["An entry of the audit chain does not fit to the one before. It was changed, deleted or written twice"]
+    first: "Do not repair anything. The state is evidence."
+    diagnosis:
+      - "Which segment, which entry? Run the verification for the hour again. A read error of the disk looks the same."
+      - "Compare with the copy in the second account and with the events in Kafka. Which of them differs?"
+      - "Who had access to the store in this time?"
+    remediation:
+      - "Read error: restore the segment from the copy, verify it, write down why."
+      - "Change by a person: keep store, log and access list untouched, and take away the access of all persons."
+      - "A mistake in the chain builder: stop it. Events wait in Kafka without loss."
+    escalation: ["At once: security and compliance. Evidence for the regulator may be affected.", "Nobody who has write access to the store leads the investigation."]
+    over: "The verification of all hours is right, and compliance has the report."
+  AuditLag:
+    symptoms: ["Decisions are made, but their proof is more than 10 minutes behind", "Nothing is lost: events wait in Kafka without end date"]
+    diagnosis: ["Does the chain builder run? There is exactly one per chain.", "Is its PostgreSQL or the object store slow or full?", "One event that it cannot read? It should go to quarantine and not stop the chain."]
+    remediation: ["Restart the chain builder. It continues after the last entry.", "Store full: add space. Never delete segments.", "One event stops it: move it to the dead letter topic and report it as a mistake."]
+    escalation: ["Longer than 4 hours: compliance. Questions of the regulator cannot be answered for this time."]
+    over: "The chain is less than 5 seconds behind, and the next verification is right."
+  TerminalIncidentOpen:
+    symptoms: ["The same malware was reported by several terminals of one store within an hour", "The correlation has opened a case. The terminals are on the block list"]
+    diagnosis: ["Open the case. It has the store, the terminals, the signature, the first report and the cards that were used there.", "Is it malware or a wrong report after an update of the scanner? Same version on all terminals, first reports right after an update: probably wrong.", "Payments since the first report: how many cards?"]
+    remediation: ["Confirmed: leave the terminals blocked. Other payment ways of the store (online, wallet, UPI) go on.", "Mark the cards that were used since the first report as *exposed*. They get a step-up and are not blocked.", "Wrong report: release the terminals in the case. This needs a second person."]
+    escalation: ["Tell the acquirer and the merchant. They take the terminals off the network.", "More than 3 stores or 50 terminals: [TerminalIncidentSpreads](TerminalIncidentSpreads.md) pages security by itself."]
+    over: "The terminals are replaced or released, and the case is closed."
+  TerminalIncidentSpreads:
+    symptoms: ["The same malware is in more than 3 stores or on more than 50 terminals", "This is a campaign and not a single infection. In the Target case it took 19 days until it was contained"]
+    first: "Check that containment works: payments from the listed terminals must be declined. Do not wait for the analysis."
+    diagnosis: ["What do the stores have in common? Software version, supplier, remote access, network.", "When was the first report, and which stores run the same version without a report?", "Does a partner read data at unusual times? [ClientReadsOutsideHours](ClientReadsOutsideHours.md)."]
+    remediation:
+      - "Extend the block to all terminals with the same software version of this merchant, if the risk director agrees."
+      - "Cut the access of the supplier they have in common."
+      - "Mark all cards used at these stores since the first report as exposed, in one list. Give the list to the issuers."
+    escalation: ["At once: head of security, compliance, risk director and the acquirer.", "The card networks want to know the affected cards. Compliance sends them."]
+    over: "No new terminal for 24 hours, all infected ones are replaced, and the exposed cards are with the issuers."
+
+  # ================================================================ security, P2
+  ClientFraudRateHigh:
+    symptoms: ["More than 5% of the payments of one client are declined", "The gateway has halved the limit of this client by itself"]
+    diagnosis: ["Did the limit change? Panel *Requests over a limit* and `gateway_adaptive_changes_total`.", "Which rule or pattern? One merchant of the client, one range of cards, small amounts: a card test.", "Are the declines right? Compare with the outcome of analysts and the honest payment of the probe."]
+    remediation: ["Attack: ask the client to block the source. If it goes on, set its limit lower in `clients.yaml`.", "Our mistake: repair the rule. The limit comes back by itself below 3%, at the latest 10 minutes after the last message."]
+    escalation: ["Call the client. It sees its merchants, we do not."]
+    over: "Below 3%, and the limit is back."
+  ClientReadsOutsideHours:
+    symptoms: ["A partner reads data at a time when it never does", "In the Target case the access of a supplier was the way in [PDF p.22]"]
+    diagnosis: ["What is read, and how much? `gateway_client_requests_total` by route.", "From the usual addresses and with the usual certificate? Security log of the gateway.", "Call the partner at the number in the contract, not at a number from a mail."]
+    remediation: ["The partner confirms: write it down, change `access_hours` if it is permanent.", "The partner does not know about it, or cannot be reached in 30 minutes: block the client at the identity provider. Its tokens end after 15 minutes at the latest.", "Change its certificate and its keys."]
+    escalation: ["Not confirmed: security. List what was read; compliance decides about notices."]
+    over: "The reads are explained or the access is blocked."
+  ClientProbesPermissions:
+    symptoms: ["A client with valid credentials asks again and again for something that its contract does not contain"]
+    diagnosis: ["Always the same route: a mistake in its software, often after an update. Many routes: somebody is looking around.", "Is the certificate the usual one? Security log of the gateway."]
+    remediation: ["Mistake: tell the client.", "Looking around: block the client at the identity provider and follow [ClientReadsOutsideHours](ClientReadsOutsideHours.md)."]
+    escalation: ["Security, when more than two routes are tried."]
+    over: "No refusals for 30 minutes."
+  CertificateExpiresSoon:
+    symptoms: ["A certificate ends within 14 days (gateway) or 30 days (root of the mesh). It should have been renewed by itself"]
+    diagnosis:
+      - { do: "Which one?", run: "kubectl get certificates -A\nopenssl s_client -connect api.shieldpay.example:443 </dev/null 2>/dev/null | openssl x509 -noout -subject -enddate" }
+      - "Why was it not renewed? Vault, rights of the issuing role, or a job that does not run."
+    remediation: ["Repair the renewal and start it by hand.", "The gateway reads new files without a restart (tested on Day 11).", "Root of the mesh: both roots have to be trusted for a while. Follow the plan of Istio, never replace it in one step."]
+    escalation: ["Less than 3 days left: treat it as P1. Without the certificate no payment arrives."]
+    over: "The new certificate is in use for more than 60 days."
+
+  # ================================================================ Kafka
+  ConsumerLagHigh:
+    symptoms: ["A consumer group is more than 10,000 messages behind", "Decisions are not affected. Graph, features, cases or audit are late"]
+    diagnosis:
+      - { do: "Growing or shrinking? One partition or all?", run: "kafka-consumer-groups.sh --bootstrap-server kafka:9093 --command-config client.properties --describe --group <group>" }
+      - "One partition: one message that fails again and again, or one very active card. All partitions: too slow or no pods."
+      - "After an outage the lag is normal as long as it shrinks."
+    remediation: ["Pods missing: start them.", "Too slow: add pods, at most one per partition.", "One bad message: it should go to the dead letter topic after its retries. If not, restart the pod and report a mistake.", "Never skip messages by hand. For audit and cases this loses evidence and alerts."]
+    escalation: ["The lag grows and the retention of the topic ends within a day (7 days for most topics): raise the retention now."]
+    over: "Below 1,000 per partition."
+  OutboxGrowing:
+    symptoms: ["Events wait in the database of ingestion. Payments are decided as usual", "New cases, graph updates and audit entries are missing"]
+    diagnosis: ["Is Kafka reachable? Alert KafkaReplicaBehind and the pods of Kafka.", "Only one pod of ingestion: restart it.", "Log of ingestion: an event that Kafka refuses, for example too large."]
+    remediation: ["Repair Kafka. The outbox empties by itself, in order.", "Watch the disk of PostgreSQL: at 28 payments per second the table grows by about 10 GB per day (ESTIMATE: 4.5 KB per payment)."]
+    escalation: ["Longer than 1 hour: the lead of the analysts and compliance. Cases and audit are late."]
+    over: "The oldest event is younger than 5 seconds."
+  DeadLetters:
+    symptoms: ["Messages could not be processed and were put aside. For cases and audit one message is enough for this alert"]
+    diagnosis:
+      - { do: "Why? The header names the error, the source and the number of tries.", run: "kafka-console-consumer.sh --bootstrap-server kafka:9093 --consumer.config client.properties --topic <topic> --property print.headers=true --property print.value=false --max-messages 20 --timeout-ms 10000" }
+      - "The same error for all: a mistake in the consumer or a new schema. Different ones: look at single messages."
+    remediation: ["Repair or roll back the consumer.", "Play the messages back with the replay tool (docs/04-events/dlq-strategy.md). Cases and audit need two persons.", "What cannot be repaired is written down as discarded, with a reason."]
+    escalation: ["The topic of audit-compliance: tell compliance.", "The topic of case-management: an alert has no case. Open the case by hand."]
+    over: "No new messages for 30 minutes, and every old one is played back or written down."
+  ConsumerPaused:
+    symptoms: ["A consumer waits, because the system behind it does not answer. Messages stay in Kafka"]
+    diagnosis: ["Which system? Issuer, card management, SMS provider, database.", "Is it down, or does it refuse us (password, limit, address)?"]
+    remediation: ["Wait if the partner repairs it. The consumer tries again by itself.", "Notification: switch to the second channel.", "Card freezes wait: block the most urgent cards by phone with the issuer."]
+    escalation: ["Card freezes wait longer than 15 minutes: the saga alert (P1) follows. Call the issuer."]
+    over: "The consumer reads again, and its lag shrinks."
+
+  # ================================================================ cases
+  SagaCustomerAtRisk:
+    symptoms: ["`customer_locked_out`: the card of an honest customer stays frozen, because the unfreeze failed", "`card_still_active`: a card with confirmed fraud can still pay, because the block failed"]
+    first: "A card that is still active: put it on the watchlist now. Our platform then declines it, whatever the issuer does."
+    diagnosis: ["Open the case. The timeline shows every try and the answer of the issuer.", "One card or many? Many: the interface of the issuer is down."]
+    remediation: ["Ask the issuer by phone to block or unfreeze the card. Enter the result in the case, the workflow continues from there.", "Many cards: give the issuer a list through the agreed secure way, never by mail."]
+    escalation: ["An honest customer waits longer than 1 hour: customer service calls the customer."]
+    over: "No card of these two kinds is waiting."
+  SagaNeedsAttention:
+    symptoms: ["A workflow has used up its retries. Often a replacement card or a chargeback"]
+    diagnosis: ["The timeline of the case names the step and the last error.", "The same step in many cases: the partner system."]
+    remediation: ["Repair the cause and press *continue*. The steps can be repeated without harm.", "A chargeback that is refused: file it by hand. The card networks have end dates."]
+    escalation: ["A chargeback with less than 3 days left: the lead of the disputes team."]
+    over: "No workflow waits for a person."
+  CaseBacklog:
+    symptoms: ["Alerts do not become cases within 15 minutes, or a payment on hold has used 3 of its 4 hours"]
+    diagnosis: ["Alerts wait: does case-management run, and does it read its topic? [ConsumerLagHigh](ConsumerLagHigh.md).", "Payments wait: too many reviews or too few analysts? *Payments sent to review* compared with yesterday."]
+    remediation: ["Sort by the time that is left, and not by priority alone.", "Too many reviews because of a fallback: repair the fallback.", "Move analysts from finished investigations to payments on hold."]
+    escalation: ["30 minutes before the 4 hours end: the lead of the analysts decides per payment. A payment is never approved only because time is over."]
+    over: "The oldest payment on hold is younger than 2 hours."
+  NotificationDelayed:
+    symptoms: ["Customers learn late that a payment was declined, and call"]
+    diagnosis: ["One channel or all? SMS, push and mail have different providers.", "Too many messages at once, for example after an incident?"]
+    remediation: ["Switch to the second provider.", "Messages older than their useful time are dropped by themselves. Do not send them again."]
+    escalation: ["Customer service, so that it can explain the calls."]
+    over: "95% of the messages are sent within 60 seconds."
+  ReferenceDataStale:
+    symptoms: ["A service works with an old copy of a list. A new entry of the watchlist has no effect there"]
+    diagnosis: ["One service or all? All: reference-data or its topic. One: its consumer.", "Did the source deliver? The feed of a partner may be late."]
+    remediation: ["Restart the consumer. It loads the last snapshot.", "Feed is late: load the last good file by hand (two persons).", "Right after a breach the watchlist is urgent: put the most important cards in by hand."]
+    escalation: ["An old watchlist during an open breach: security. Treat it as P1."]
+    over: "The copies are younger than 5 minutes (watchlist) and 1 hour (others)."
+
+  # ================================================================ platform
+  MonitoringBroken:
+    symptoms: ["Prometheus uses an old configuration, rules fail, or messages are not delivered", "Until it is repaired, silence does not mean that all is well"]
+    diagnosis:
+      - { do: "Which part?", run: "prometheus_config_last_reload_successful\nsum by (rule_group) (increase(prometheus_rule_evaluation_failures_total[10m]))\nsum by (integration) (rate(alertmanager_notifications_failed_total[5m]))" }
+      - "Messages fail: key or address of the receiver, or the egress policy."
+    remediation: ["Configuration: go back to the last version. `promtool check config` finds the mistake before the release.", "Receiver: renew its key in Vault. Until then watch Alertmanager in the browser."]
+    escalation: ["PagerDuty cannot be reached: call the person on duty by phone, and watch the dashboards in turns."]
+    over: "A test alert arrives in Slack and PagerDuty."
+  MetricMissing:
+    symptoms: ["A metric that always exists is gone. Alerts on it stay silent, whatever happens"]
+    diagnosis: ["The label `metric` names it. Was its service released? A new version may have renamed it.", "All metrics of one service: [ServiceDown](ServiceDown.md), or Prometheus has no access."]
+    remediation: ["Roll back the service, or change `configs/monitoring/metrics.yaml` and all alerts together.", "The smoke test compares the list with the running services. Why did it not find it?"]
+    escalation: ["It is a metric of a P1 alert: watch this value by hand until it is back."]
+    over: "The metric is back."
+  RateLimiterCountsLocally:
+    symptoms: ["The gateway cannot count in Redis within 5 ms. Every pod counts alone", "Limits are looser, and the adaptive limit does not work. Payments are not affected"]
+    diagnosis: ["Redis of the gateway: CPU above 80%? One primary counts 29,000 to 39,000 requests per second (MEASURED, laptop).", "Is it down? Is the network slow between zones?"]
+    remediation: ["Fail over to the replica.", "Too many requests without credentials: block the source network in front of the gateway.", "An attack goes on at the same time: lower the limit of the client in `clients.yaml`."]
+    escalation: ["Together with an attack: security."]
+    over: "Below 1% for 10 minutes."
+  DiskFillsUp:
+    symptoms: ["A volume will be full within a day. Kafka, PostgreSQL and Prometheus stop when it is"]
+    diagnosis: ["Which volume, and since when does it grow faster?", "Kafka: a topic with a long retention, or a consumer group that blocks nothing but looks like it. PostgreSQL: the outbox, or old log files that a lost replica holds back."]
+    remediation: ["Make the volume larger first. This works without a restart.", "Then remove the cause.", "Never delete files of a database or of Kafka by hand. Never shorten the retention of audit topics."]
+    escalation: ["Less than 4 hours left: treat it as P1."]
+    over: "At least 7 days are left at the present speed."

@@ -169,6 +169,8 @@ def envoy(g):
                          "trusted_ca": {"filename": "/etc/ssl/certs/ca-certificates.crt"}, "match_typed_subject_alt_names": [{"san_type": "DNS", "matcher": {"exact": idp}}]}})}})
     clusters.append({"name": "admin", "type": "STATIC", "load_assignment": endpoints("admin", "127.0.0.1", 9901)})
     return {"node": {"id": "api-gateway", "cluster": "api-gateway"}, "admin": {"address": address("127.0.0.1", 9901)},
+            # the default limits jump from 100 to 250 ms, so the targets of 150 and 200 ms could only be guessed
+            "stats_config": {"histogram_bucket_settings": [{"match": {"prefix": p}, "buckets": e["latency_limits_ms"]} for p in ("http.public.", "cluster.transaction-ingestion.")]},
             "overload_manager": {"resource_monitors": [{"name": "envoy.resource_monitors.global_downstream_max_connections", "typed_config": {"@type": X + "resource_monitors.downstream_connections.v3.DownstreamConnectionsConfig", "max_active_downstream_connections": 20000}}]},
             "static_resources": {"listeners": [listener(g), stats], "clusters": clusters}}
 

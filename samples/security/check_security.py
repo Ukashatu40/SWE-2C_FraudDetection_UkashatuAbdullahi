@@ -121,6 +121,21 @@ def findings(m, files):
             if network_allows(docs, "monitoring", app, gate, "api-gateway", port) != (app in allowed):
                 errors.append(f"network: {app} -> api-gateway:{port} is wrong")
 
+    # the detection probe: one method of one service
+    probe, pairs_seen = m.mesh["platform"]["detection_probe"], 0
+    for callee, path, port, method in paths:
+        allowed = path == probe["calls"]
+        pairs_seen += allowed
+        real = path.replace("*", "entries")
+        if istio_allows(docs, m.namespace(callee), callee, "shieldpay.internal/ns/monitoring/sa/detection-probe", real, m.port(port), {c["scope"] for c in m.calls if c["scope"]}, method) != allowed:
+            errors.append(f"istio: wrong answer for the detection probe at {callee}{path}")
+    if pairs_seen != 1:
+        errors.append(f"mesh: the detection probe calls {probe['calls']}, which is not in the contracts")
+    for s in services:
+        for app, port, allowed in (("detection-probe", 9090, m.probed(s)), ("detection-probe", 8080, False), ("prometheus", 9090, False), ("prometheus", 8080, True)):
+            if network_allows(docs, "monitoring", app, m.namespace(s), s, port) != allowed:
+                errors.append(f"network: {app} -> {s}:{port} is wrong")
+
     # 2. connections, from both ends
     pairs = {(c["caller"], c["callee"], m.port(c["port"])) for c in m.calls}
     for a in services:
@@ -136,6 +151,11 @@ def findings(m, files):
 
     # 3. Kafka
     acls = {u["principal"].split("=")[1]: u["allow"] for u in yaml.safe_load(files["configs/kafka/acls.yaml"])["users"]}
+    if {op for r in acls["kafka-exporter"] for op in r["operations"]} != {"Describe"}:
+        errors.append("kafka: the exporter may do more than describe")
+    for app, allowed in (("kafka-exporter", True), ("prometheus", False), ("detection-probe", False)):
+        if network_allows(docs, "monitoring", app, m.mesh["zones"]["data"]["namespace"], m.mesh["kafka"]["app"], m.mesh["kafka"]["port"]) != allowed:
+            errors.append(f"network: {app} -> kafka is wrong")
     for t in m.topics["topics"]:
         for op, expected in (("Write", set(t["producers"])), ("Read", {c["service"] for c in t["consumers"]})):
             got = {s for s, rules in acls.items() if any(r.get("topic") in (t["name"], "*") and op in r["operations"] for r in rules)}
@@ -251,6 +271,8 @@ def mistakes():
         ("all methods instead of one", re_file, "- /fraud.services.v1.RuleEngineService/Evaluate\n        ports", "- /*\n        ports"),
         ("any identity may change the limits of the gateway", "configs/istio/02-gateway.yaml", "- shieldpay.internal/ns/monitoring/sa/alertmanager", "- '*'"),
         ("the whole monitoring zone reaches the gateway", ns + "fraud-edge.yaml", "app: alertmanager", "app: grafana"),
+        ("the detection probe may call the rule engine too", re_file, risk, risk + "\n        - shieldpay.internal/ns/monitoring/sa/detection-probe"),
+        ("the detection probe reaches another engine", ns + "fraud-decision.yaml", "app: detection-probe", "app: grafana"),
         ("caller removed", re_file, risk, "- shieldpay.internal/ns/fraud-decision/sa/nobody"),
         ("scope not checked", re_file, "      - rules:write", "      - rules:read\n      - rules:write"),
         ("plain text accepted", "configs/istio/01-mesh-security.yaml", "mode: STRICT", "mode: PERMISSIVE"),
@@ -261,6 +283,7 @@ def mistakes():
         ("no mutual TLS towards a service", re_file, "mode: ISTIO_MUTUAL", "mode: DISABLE"),
         ("database open for another service", ns + "fraud-data.yaml", "app: risk-scoring", "app: rule-engine"),
         ("network closed for a real call", ns + "fraud-decision.yaml", "app: feature-store\n    ports", "app: nobody\n    ports"),
+        ("the exporter may read messages", "configs/kafka/acls.yaml", "  - topic: '*'\n    operations:\n    - Describe", "  - topic: '*'\n    operations:\n    - Read"),
         ("wrong service may write decisions", "configs/kafka/acls.yaml", "- topic: fraud.rules.evaluations", "- topic: fraud.decisions"),
         ("rule engine can read the card key", "configs/vault/policies/rule-engine.hcl", "pki-kafka/issue/rule-engine", "secret/data/identity/card"),
     ]

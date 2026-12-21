@@ -1,0 +1,35 @@
+# Recording rules: names for numbers that several alerts and panels share (Day 12). Form of the name: level:metric:operation.
+# {w} is repeated for every window of the rule. access_hours is written by the generator from configs/gateway/clients.yaml.
+version: 1
+groups:
+  - name: payments # what the client sees. This is the SLI of the 99.99% [PDF p.15]
+    interval: 10s
+    rules:
+      - { record: "payments:requests:rate{w}", windows: [1m, 5m, 30m, 1h, 6h, 3d], expr: 'sum(rate(envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion"}[{w}])) + sum(rate(envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}[{w}]))', meaning: "payments per second at the gateway" }
+      - { record: "payments:errors:ratio_rate{w}", windows: [1m, 5m, 30m, 1h, 6h, 3d], expr: '((sum(rate(envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="5"}[{w}])) or vector(0)) + sum(rate(envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}[{w}]))) / (payments:requests:rate{w} > 0)', meaning: "share of payments without an answer. Refusals for wrong content (4xx) are not errors of ours" }
+      - { record: "payments:slower_than:ratio_rate5m", expr: '1 - sum by (le) (rate(envoy_cluster_upstream_rq_time_bucket{envoy_cluster_name="transaction-ingestion",le=~"(40|140|190)([.]0)?"}[5m])) / scalar(sum(rate(envoy_cluster_upstream_rq_time_count{envoy_cluster_name="transaction-ingestion"}[5m])) > 0)', meaning: "share of payments slower than 50, 150 and 200 ms, 10 ms of them for the gateway. Counted, not estimated from a histogram" }
+
+  - name: decisions
+    interval: 10s
+    rules:
+      - { record: "decisions:count:rate5m", expr: 'sum(rate(decision_seconds_count[5m]))', meaning: "decisions per second" }
+      - { record: "decisions:missing:ratio_rate2m", expr: 'sum by (reason) (rate(decision_degraded_total[2m])) / scalar(sum(rate(decision_seconds_count[2m])) > 0)', meaning: "share of decisions without rules, model or graph" }
+      - { record: "decisions:full_signal:ratio_rate1h", expr: '1 - (sum(rate(decision_degraded_total{reason=~"rules|ml|graph"}[1h])) or vector(0)) / (sum(rate(decision_seconds_count[1h])) > 0)', meaning: "lower bound: a decision that misses two engines counts twice" }
+      - { record: "decisions:stopped:ratio_rate15m", expr: '(sum(rate(decision_seconds_count{action!="DECISION_ACTION_AUTO_APPROVE"}[15m])) or vector(0)) / (sum(rate(decision_seconds_count[15m])) > 0)', meaning: "share of payments that were not simply approved" }
+      - { record: "client:declined:ratio_rate5m", expr: '(sum by (client_id) (rate(client_decisions_total{action="AUTO_DECLINE"}[5m])) or 0 * sum by (client_id) (rate(client_decisions_total[5m]))) / (sum by (client_id) (rate(client_decisions_total[5m])) > 0)', meaning: "share of declined payments per client, the signal of the adaptive limit" }
+
+  - name: services
+    interval: 30s
+    rules:
+      - { record: "service:grpc_requests:rate5m", expr: 'sum by (job) (rate(grpc_server_processing_duration_seconds_count[5m]))', meaning: "calls per second" }
+      - { record: "service:grpc_errors:ratio_rate5m", expr: '(sum by (job) (rate(grpc_server_processing_duration_seconds_count{statusCode=~"UNAVAILABLE|INTERNAL|UNKNOWN|DATA_LOSS|RESOURCE_EXHAUSTED|DEADLINE_EXCEEDED"}[5m])) or 0 * service:grpc_requests:rate5m) / (service:grpc_requests:rate5m > 0)', meaning: "errors of the service, the gRPC form of 5xx. CANCELLED is the deadline of the caller and is counted there" }
+      - { record: "service:grpc_latency:p99_5m", expr: 'histogram_quantile(0.99, sum by (job, method, le) (rate(grpc_server_processing_duration_seconds_bucket[5m])))', meaning: "p99 per method, in seconds" }
+
+  - name: engines
+    interval: 30s
+    rules:
+      - { record: "rule:triggered:ratio_rate15m", expr: 'sum by (rule) (rate(rule_evaluation_seconds_count{mode="active",result="TRUE"}[15m])) / (sum by (rule) (rate(rule_evaluation_seconds_count{mode="active"}[15m])) > 0)', source: "configs/rules/monitoring.yaml trigger_rate", meaning: "how often a rule triggers" }
+      - { record: "rule:undecided:ratio_rate15m", expr: 'sum by (rule) (rate(rule_evaluation_seconds_count{mode="active",result="UNKNOWN"}[15m])) / (sum by (rule) (rate(rule_evaluation_seconds_count{mode="active"}[15m])) > 0)', source: "configs/rules/monitoring.yaml undecided_rate", meaning: "how often a value was missing" }
+      - { record: "model:inference:p99_5m", expr: 'histogram_quantile(0.99, sum by (version, mode, le) (rate(model_inference_seconds_bucket[5m])))', source: "configs/ml/monitoring.yaml inference_p99", meaning: "p99 of the model, in seconds" }
+      - { record: "graph:update_lag:p99_5m", expr: 'histogram_quantile(0.99, sum by (le) (rate(graph_update_lag_seconds_bucket{topic="fraud.transactions.enriched"}[5m])))', meaning: "p99 of the age of a payment when it arrives in the graph" }
+      - { record: "detection:probe:ratio", expr: 'avg(detection_probe_correct{fraud="true"} >= 0)', meaning: "share of the known attacks that the newest round caught. NaN (no answer) is left out" }

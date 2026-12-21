@@ -27,6 +27,14 @@ public final class MetricsAndSecurityLog implements Observer {
         Timer.builder("gateway_check").tag("route", route).tag("outcome", outcome).register(metrics).record(nanos, TimeUnit.NANOSECONDS);
     }
 
+    /** Only for clients with a contract. Their number is small, the number of people is not, and names of people do not belong here. */
+    @Override
+    public void answered(Caller caller, String route, String outcome) {
+        if (caller.kind() != Caller.Kind.PERSON) {
+            metrics.counter("gateway_client_requests_total", "client_id", caller.clientId(), "route", route, "outcome", outcome).increment();
+        }
+    }
+
     @Override
     public void refused(String route, Refusal reason, Optional<Caller> caller, Optional<Tier> tier, String address, String correlationId) {
         tier.ifPresent(t -> metrics.counter("gateway_rate_limited_total", "route", route, "tier", t.name()).increment());

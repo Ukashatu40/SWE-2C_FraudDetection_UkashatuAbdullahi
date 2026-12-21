@@ -317,3 +317,11 @@ users:
     operations:
     - Write
     - Describe
+- principal: User:CN=kafka-exporter
+  allow:
+  - topic: '*'
+    operations:
+    - Describe
+  - group: '*'
+    operations:
+    - Describe

@@ -1,0 +1,38 @@
+# How often every metric source is read (Day 12) [PDF p.15: scrape intervals per service]. Becomes configs/prometheus/prometheus.yml.
+#
+# An alert needs at least 4 values in its shortest window. P1 alerts of the decision path look at 1 minute, so 10 seconds.
+# series: MEASURED, one pod after the smoke test (samples/platform/smoke_test.py). It sizes the disk in docs/12-observability/monitoring-design.md.
+version: 1
+retention_days: 35 # the longest look back is 28 days (ModelPrecisionDropped). Checked
+replicas: 2 # both read everything; Alertmanager removes the doubles
+bytes_per_sample: 2 # ESTIMATE, upper end of what the Prometheus documentation names (1 to 2)
+
+classes:
+  decision-path: { interval: 10s, timeout: 5s, why: "P1 within 1 to 2 minutes" }
+  background: { interval: 30s, timeout: 10s, why: "alerts look at 5 minutes and more" }
+  platform: { interval: 30s, timeout: 10s, why: "exporters ask other systems for every reading" }
+
+# jobs of our services: name, zone and replicas come from configs/security/mesh.yaml
+services:
+  api-gateway: { class: decision-path, path: /stats/prometheus, port: 8082, series: 107, keep_listed: true } # Envoy has 3,068 series per pod, 107 of them in use. The rest is dropped when it is read
+  gateway-guard: { class: decision-path, pod: api-gateway, port: 8080, series: 105 }
+  transaction-ingestion: { class: decision-path, series: 203 }
+  risk-scoring: { class: decision-path, series: 195 }
+  rule-engine: { class: decision-path, series: 462 }
+  anomaly-detection: { class: decision-path, series: 152 }
+  graph-analysis: { class: decision-path, series: 138 }
+  feature-store: { class: decision-path, series: 112 }
+  customer-profile: { class: decision-path, built: false }
+  reference-data: { class: background, built: false }
+  case-management: { class: background, built: false }
+  notification: { class: background, built: false }
+  analytics: { class: background, built: false }
+  audit-compliance: { class: background, built: false }
+platform:
+  detection-probe: { class: platform, namespace: monitoring, port: 8080, path: /actuator/prometheus, series: 105 }
+  kafka-exporter: { class: platform, namespace: monitoring, port: 9308, path: /metrics }
+  kube-state-metrics: { class: platform, namespace: monitoring, port: 8080, path: /metrics }
+  vault: { class: platform, namespace: vault, port: 8200, path: /v1/sys/metrics, params: { format: [prometheus] } }
+  istiod: { class: platform, namespace: istio-system, port: 15014, path: /metrics }
+  prometheus: { class: platform, namespace: monitoring, port: 9090, path: /metrics }
+  alertmanager: { class: platform, namespace: monitoring, port: 9093, path: /metrics }

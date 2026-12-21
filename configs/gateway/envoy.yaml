@@ -8,6 +8,46 @@ admin:
     socket_address:
       address: 127.0.0.1
       port_value: 9901
+stats_config:
+  histogram_bucket_settings:
+  - match:
+      prefix: http.public.
+    buckets:
+    - 5
+    - 10
+    - 25
+    - 40
+    - 50
+    - 75
+    - 100
+    - 140
+    - 150
+    - 190
+    - 200
+    - 250
+    - 500
+    - 1000
+    - 2500
+    - 10000
+  - match:
+      prefix: cluster.transaction-ingestion.
+    buckets:
+    - 5
+    - 10
+    - 25
+    - 40
+    - 50
+    - 75
+    - 100
+    - 140
+    - 150
+    - 190
+    - 200
+    - 250
+    - 500
+    - 1000
+    - 2500
+    - 10000
 overload_manager:
   resource_monitors:
   - name: envoy.resource_monitors.global_downstream_max_connections

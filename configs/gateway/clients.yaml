@@ -1,11 +1,13 @@
 # Clients of the public API and their contracts (Day 11). Examples, ASSUMED. In production the file is written when the
 # contract is signed and the client is registered at the identity provider.
+# access_hours: when a client that reads data usually works, in UTC. Reads at other times raise the alert ClientReadsOutsideHours
+# (Day 12), the lesson of the Target case [PDF p.22]. They are not refused: a person at the partner may have a good reason.
 # An API key is 32 random bytes, so a plain SHA-256 cannot be guessed. Only the hash is stored here.
 version: 1
 clients:
   - { id: acquirer-large-1, contract: large-acquirer }
   - { id: merchant-small-1, contract: small-merchant }
-  - { id: issuer-core-1, contract: issuer-core }
+  - { id: issuer-core-1, contract: issuer-core, access_hours: { days: [1, 2, 3, 4, 5, 6], from: "02:30", to: "14:30" } } # Monday to Saturday, 08:00 to 20:00 in India
   - id: legacy-pos-1
     contract: legacy
     markets: [IN]

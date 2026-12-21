@@ -1,4 +1,4 @@
-# Monitoring of single rules [PDF pp.9, 32]. The Day 12 Prometheus rules are derived from this file.
+# Monitoring of single rules [PDF pp.9, 32]. The alerts are in configs/monitoring/alerts.yaml with the same names; samples/monitoring/check_monitoring.py compares them.
 # source prometheus: live, from the rule-engine pods. source analytics: daily, once cases and chargebacks give labels.
 metrics:
   - {name: trigger_rate, source: prometheus, meter: rule_evaluation, live: true, expr: 'sum by (rule) (rate(rule_evaluation_seconds_count{mode="active",result="TRUE"}[15m])) / sum by (rule) (rate(rule_evaluation_seconds_count{mode="active"}[15m]))', meaning: "share of evaluations in which the rule triggers"}
@@ -15,6 +15,6 @@ alerts:
   - {name: RuleWentSilent, severity: P3, metric: trigger_rate, condition: "no trigger in 24 hours, although there were more than 10 a day in the last week", likely: "a renamed or missing field", action: "compare undecided_rate and recent deployments"}
   - {name: RuleUndecided, severity: P3, metric: undecided_rate, condition: "more than 20 points above its 7 day average, for 15 minutes", likely: "a lookup fails", action: "check feature-store and enrichment"}
   - {name: RuleSlow, severity: P3, metric: evaluation_latency_p99, condition: "above 0.5 ms for 10 minutes", likely: "an expensive pattern", action: "return the rule to its author"}
-  - {name: RuleEngineDegraded, severity: P2, metric: degraded_rate, condition: "more than 1% of evaluations for 5 minutes", likely: "feature-store or Redis is slow", action: "follow the feature-store runbook (Day 12)"}
+  - {name: RuleEngineDegraded, severity: P2, metric: degraded_rate, condition: "more than 1% of evaluations for 5 minutes", likely: "feature-store or Redis is slow", action: "follow the runbook FeatureStoreFallback"}
   - {name: RulePrecisionDropped, severity: P3, metric: true_positive_rate, condition: "below half of its simulated value in two cohorts of 30 days and older", likely: "fraud moved on, or customers changed", action: "simulate a new version, or deprecate the rule"}
 thresholds_basis: "ASSUMED; to be set from the first weeks of real data"

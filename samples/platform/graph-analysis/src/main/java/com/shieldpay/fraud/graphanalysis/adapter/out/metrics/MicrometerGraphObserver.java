@@ -62,7 +62,7 @@ public final class MicrometerGraphObserver implements GraphObserver {
 
     private void gauge(String name, double value) {
         if (gauges.put(name, value) == null) {
-            Gauge.builder(name, gauges, g -> g.get(name)).register(metrics);
+            Gauge.builder(name, gauges, g -> g.get(name)).strongReference(true).register(metrics);
         }
     }
 }

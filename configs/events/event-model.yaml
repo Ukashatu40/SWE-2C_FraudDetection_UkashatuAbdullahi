@@ -1450,21 +1450,21 @@ events:
       aggregate: ApiClient,
       command: AuthenticateClient,
       stage: security,
-      terminal: "security log, alert rules on Day 12",
+      terminal: "security log, counted for the alerts of the area security",
     }
   - {
       name: access_denied,
       aggregate: ApiClient,
       command: AuthoriseRequest,
       stage: security,
-      terminal: "security log, alert rules on Day 12",
+      terminal: "security log, counted for the alerts of the area security",
     }
   - {
       name: rate_limit_exceeded,
       aggregate: ApiClient,
       command: LimitRate,
       stage: security,
-      terminal: "security log, alert rules on Day 12",
+      terminal: "security log, counted for the alerts of the area security",
     }
   - {
       name: adaptive_rate_limit_tightened,

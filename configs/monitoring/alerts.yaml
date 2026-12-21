@@ -1,0 +1,737 @@
+# Every alert of the platform (Day 12) [PDF pp.15, 22, 35].
+#
+# severity  P1 pages a person, P2 goes to Slack, P3 into the daily mail, P4 into the weekly review (routing.yaml)
+# basis     PDF: number of the brief. FALLBACKS, RULES, ML, GATEWAY: specified on an earlier day in that file. ASSUMED: start value
+# hides     alerts that only repeat this one while it fires; equal: labels that must match
+# test      input series for promtool. "fires" must raise the alert at minute "at", "silent" must not. 60s between values.
+#           Both sides of the limit are close to it, so that a wrong number or a wrong unit is found
+# An alert that needs a metric of a service that is not built goes into alerts-planned.yml, which Prometheus does not load:
+# it could never fire, and a silent alert looks like safety.
+version: 1
+
+groups:
+  # ================================================================ decision path
+  - area: decision-path
+    alerts:
+      - name: PipelineDown
+        severity: P1
+        basis: PDF p.15
+        expr: 'payments:errors:ratio_rate1m > 0.5 or on() (count(up{job="api-gateway"} == 1) or vector(0)) == 0 or on() (count(up{job="transaction-ingestion"} == 1) or vector(0)) == 0 or on() (count(up{job="risk-scoring"} == 1) or vector(0)) == 0'
+        for: 1m
+        summary: "Payments are not screened any more: more than half fail, or a service without a fallback has no pod left"
+        hides: [IngestionUnavailable, RiskScoringUnavailable, PaymentsStopped, LatencySlaBreached, ErrorBudgetBurnsFast, ServiceErrorRateHigh, ServiceDown, DetectionProbeSilent]
+        test:
+          at: 10
+          fires: { 'up{job="api-gateway",instance="a"}': "1x10", 'up{job="transaction-ingestion",instance="a"}': "1x10", 'up{job="risk-scoring",instance="a"}': "1x5 0x5" }
+          silent: { 'up{job="api-gateway",instance="a"}': "1x10", 'up{job="transaction-ingestion",instance="a"}': "1x10", 'up{job="risk-scoring",instance="a"}': "1x5 0x5", 'up{job="risk-scoring",instance="b"}': "1x10" }
+          also:
+            - { name: "55% fail", expect: fires, at: 5, interval: 10s, series: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+9x40", 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="5"}': "0+11x40", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0x40", 'up{job="api-gateway",instance="a"}': "1x40", 'up{job="transaction-ingestion",instance="a"}': "1x40", 'up{job="risk-scoring",instance="a"}': "1x40" } }
+            - { name: "45% fail", expect: silent, at: 5, interval: 10s, series: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+11x40", 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="5"}': "0+9x40", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0x40", 'up{job="api-gateway",instance="a"}': "1x40", 'up{job="transaction-ingestion",instance="a"}': "1x40", 'up{job="risk-scoring",instance="a"}': "1x40" } }
+      - name: PaymentsStopped
+        severity: P1
+        basis: ASSUMED
+        expr: 'payments:requests:rate5m < 0.1 * (payments:requests:rate5m offset 1w > 1)'
+        for: 5m
+        summary: "Less than a tenth of the payments of the same time last week. No error is visible, because nothing arrives"
+        test:
+          at: 10090
+          fires: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+600x10060 6036000x40", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0x10100" }
+          silent: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+600x10060 6036000+90x40", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0x10100" }
+      - name: IngestionUnavailable
+        severity: P1
+        basis: FALLBACKS
+        expr: 'payments:errors:ratio_rate1m > 0.01'
+        for: 1m
+        summary: "{{ $value | humanizePercentage }} of the payments get no answer"
+        hides: [ErrorBudgetBurnsFast]
+        test:
+          interval: 10s
+          at: 5
+          fires: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+987x40", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0+13x40" }
+          silent: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+992x40", 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="5"}': "0+8x40", 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="4"}': "0+100x40", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0x40" }
+      - name: RiskScoringUnavailable
+        severity: P1
+        basis: FALLBACKS
+        expr: 'sum(rate(service_calls_failed_total{call="ComputeScore"}[1m])) / (sum(rate(submission_seconds_count{result!~"INVALID|NOT_ALLOWED|REPLAY"}[1m])) > 0) > 0.01'
+        for: 1m
+        summary: "{{ $value | humanizePercentage }} of the calls to risk-scoring fail. These payments are refused"
+        hides: [IngestionUnavailable, ErrorBudgetBurnsFast]
+        test:
+          interval: 10s
+          at: 5
+          fires: { 'service_calls_failed_total{call="ComputeScore",reason="UNAVAILABLE"}': "0+3x40", 'submission_seconds_count{result="AUTO_APPROVE"}': "0+247x40", 'submission_seconds_count{result="UNAVAILABLE"}': "0+3x40" }
+          silent: { 'service_calls_failed_total{call="ComputeScore",reason="UNAVAILABLE"}': "0+1x40", 'service_calls_failed_total{call="GetProfile",reason="UNAVAILABLE"}': "0+100x40", 'submission_seconds_count{result="AUTO_APPROVE"}': "0+120x40" }
+      - name: NoEngineAnswers
+        severity: P1
+        basis: FALLBACKS
+        expr: 'min(decisions:missing:ratio_rate2m{reason=~"rules|ml"}) > 0.5 and count(decisions:missing:ratio_rate2m{reason=~"rules|ml"}) == 2'
+        for: 1m
+        summary: "Rules and model are both missing. Every customer gets a step-up"
+        hides: [RuleEngineFallback, ModelFallback]
+        test:
+          at: 10
+          fires: { 'decision_degraded_total{reason="rules"}': "0+60x10", 'decision_degraded_total{reason="ml"}': "0+60x10", 'decision_seconds_count{action="DECISION_ACTION_STEP_UP_AUTH",profile="DEFAULT-v1"}': "0+100x10" }
+          silent: { 'decision_degraded_total{reason="rules"}': "0+90x10", 'decision_seconds_count{action="DECISION_ACTION_STEP_UP_AUTH",profile="DEFAULT-v1"}': "0+100x10" }
+          also:
+            - { name: "40% without both", expect: silent, at: 10, series: { 'decision_degraded_total{reason="rules"}': "0+40x10", 'decision_degraded_total{reason="ml"}': "0+40x10", 'decision_seconds_count{action="DECISION_ACTION_STEP_UP_AUTH",profile="DEFAULT-v1"}': "0+100x10" } }
+      - name: RuleEngineFallback
+        severity: P1
+        basis: FALLBACKS
+        expr: 'decisions:missing:ratio_rate2m{reason="rules"} > 0.01'
+        for: 2m
+        summary: "{{ $value | humanizePercentage }} of the decisions have no rules. Watchlists and blocks do not work for them"
+        test:
+          at: 10
+          fires: { 'decision_degraded_total{reason="rules"}': "0+3x10", 'decision_seconds_count{action="DECISION_ACTION_AUTO_APPROVE",profile="DEFAULT-v1"}': "0+250x10" }
+          silent: { 'decision_degraded_total{reason="rules"}': "0+1x10", 'decision_degraded_total{reason="rules:partial"}': "0+50x10", 'decision_seconds_count{action="DECISION_ACTION_AUTO_APPROVE",profile="DEFAULT-v1"}': "0+120x10" }
+      - name: ModelFallback
+        severity: P1
+        basis: FALLBACKS
+        expr: 'decisions:missing:ratio_rate2m{reason="ml"} > 0.01'
+        for: 2m
+        summary: "{{ $value | humanizePercentage }} of the decisions have no model. New patterns pass"
+        test:
+          at: 10
+          fires: { 'decision_degraded_total{reason="ml"}': "0+3x10", 'decision_seconds_count{action="DECISION_ACTION_AUTO_APPROVE",profile="DEFAULT-v1"}': "0+250x10" }
+          silent: { 'decision_degraded_total{reason="ml"}': "0+1x10", 'decision_seconds_count{action="DECISION_ACTION_AUTO_APPROVE",profile="DEFAULT-v1"}': "0+120x10" }
+      - name: FeatureStoreFallback
+        severity: P1
+        basis: FALLBACKS
+        expr: 'sum(rate(service_calls_failed_total{call="GetFeatures"}[2m])) / (sum(rate(grpc_server_processing_duration_seconds_count{method=~"Evaluate|Score"}[2m])) > 0) > 0.01 or sum(rate(features_unavailable_total[2m])) / (sum(rate(decision_seconds_count[2m])) > 0) > 0.1'
+        for: 2m
+        summary: "Velocity features are missing. The approval limit is strict, and fast attacks are harder to see"
+        hides: [RuleEngineDegraded, ModelInputsMissing]
+        test:
+          at: 10
+          fires: { 'service_calls_failed_total{call="GetFeatures",reason="DEADLINE_EXCEEDED"}': "0+3x10", 'grpc_server_processing_duration_seconds_count{method="Evaluate",statusCode="OK"}': "0+120x10", 'grpc_server_processing_duration_seconds_count{method="Score",statusCode="OK"}': "0+120x10" }
+          silent: { 'service_calls_failed_total{call="GetFeatures",reason="DEADLINE_EXCEEDED"}': "0+2x10", 'features_unavailable_total': "0+10x10", 'decision_seconds_count{action="DECISION_ACTION_AUTO_APPROVE",profile="DEFAULT-v1"}': "0+120x10", 'grpc_server_processing_duration_seconds_count{method="Evaluate",statusCode="OK"}': "0+120x10", 'grpc_server_processing_duration_seconds_count{method="Score",statusCode="OK"}': "0+120x10" }
+          also:
+            - { name: "Redis does not answer", expect: fires, at: 10, series: { 'features_unavailable_total': "0+15x10", 'decision_seconds_count{action="DECISION_ACTION_AUTO_APPROVE",profile="DEFAULT-v1"}': "0+120x10" } }
+      - name: GraphFallback
+        severity: P2
+        basis: FALLBACKS
+        expr: 'decisions:missing:ratio_rate2m{reason="graph"} > 0.01'
+        for: 5m
+        summary: "{{ $value | humanizePercentage }} of the decisions have no graph. 50 points are added instead"
+        test:
+          at: 10
+          fires: { 'decision_degraded_total{reason="graph"}': "0+3x10", 'decision_seconds_count{action="DECISION_ACTION_AUTO_APPROVE",profile="DEFAULT-v1"}': "0+250x10" }
+          silent: { 'decision_degraded_total{reason="graph"}': "0+1x10", 'decision_seconds_count{action="DECISION_ACTION_AUTO_APPROVE",profile="DEFAULT-v1"}': "0+120x10" }
+      - name: ProfileFallback
+        severity: P2
+        basis: FALLBACKS
+        expr: 'sum(rate(enrichment_missing_total{component="profile"}[5m])) / (sum(rate(submission_seconds_count{result!~"INVALID|NOT_ALLOWED|REPLAY"}[5m])) > 0) > 0.01'
+        for: 5m
+        summary: "{{ $value | humanizePercentage }} of the payments use a default profile"
+        hides: [ModelInputsMissing]
+        test:
+          at: 15
+          fires: { 'enrichment_missing_total{component="profile"}': "0+3x15", 'submission_seconds_count{result="AUTO_APPROVE"}': "0+250x15" }
+          silent: { 'enrichment_missing_total{component="profile"}': "0+1x15", 'submission_seconds_count{result="AUTO_APPROVE"}': "0+120x15", 'submission_seconds_count{result="INVALID"}': "0+9x15" }
+      - name: LatencySlaBreached
+        severity: P2
+        basis: PDF p.15
+        expr: 'payments:slower_than:ratio_rate5m{le=~"40([.]0)?"} > 0.5 or payments:slower_than:ratio_rate5m{le=~"140([.]0)?"} > 0.05 or payments:slower_than:ratio_rate5m{le=~"190([.]0)?"} > 0.01'
+        for: 5m
+        summary: "{{ $value | humanizePercentage }} of the payments take longer than {{ $labels.le }} ms plus 10 ms for the gateway"
+        test:
+          at: 15
+          fires: { 'envoy_cluster_upstream_rq_time_bucket{envoy_cluster_name="transaction-ingestion",le="190"}': "0+985x15", 'envoy_cluster_upstream_rq_time_bucket{envoy_cluster_name="transaction-ingestion",le="140"}': "0+970x15", 'envoy_cluster_upstream_rq_time_count{envoy_cluster_name="transaction-ingestion"}': "0+1000x15" }
+          silent: { 'envoy_cluster_upstream_rq_time_bucket{envoy_cluster_name="transaction-ingestion",le="190"}': "0+992x15", 'envoy_cluster_upstream_rq_time_bucket{envoy_cluster_name="transaction-ingestion",le="140"}': "0+960x15", 'envoy_cluster_upstream_rq_time_bucket{envoy_cluster_name="transaction-ingestion",le="40"}': "0+600x15", 'envoy_cluster_upstream_rq_time_count{envoy_cluster_name="transaction-ingestion"}': "0+1000x15" }
+          also:
+            - { name: "only p50", expect: fires, at: 15, series: { 'envoy_cluster_upstream_rq_time_bucket{envoy_cluster_name="transaction-ingestion",le="40"}': "0+480x15", 'envoy_cluster_upstream_rq_time_bucket{envoy_cluster_name="transaction-ingestion",le="140"}': "0+960x15", 'envoy_cluster_upstream_rq_time_bucket{envoy_cluster_name="transaction-ingestion",le="190"}': "0+995x15", 'envoy_cluster_upstream_rq_time_count{envoy_cluster_name="transaction-ingestion"}': "0+1000x15" } }
+            - { name: "only p95", expect: fires, at: 15, series: { 'envoy_cluster_upstream_rq_time_bucket{envoy_cluster_name="transaction-ingestion",le="40"}': "0+600x15", 'envoy_cluster_upstream_rq_time_bucket{envoy_cluster_name="transaction-ingestion",le="140"}': "0+940x15", 'envoy_cluster_upstream_rq_time_bucket{envoy_cluster_name="transaction-ingestion",le="190"}': "0+995x15", 'envoy_cluster_upstream_rq_time_count{envoy_cluster_name="transaction-ingestion"}': "0+1000x15" } }
+      - name: ErrorBudgetBurnsFast
+        severity: P2
+        basis: "PDF p.15 (99.99%), multiples from the Google SRE workbook"
+        expr: '(payments:errors:ratio_rate1h > 14.4 * 0.0001 and payments:errors:ratio_rate5m > 14.4 * 0.0001) or (payments:errors:ratio_rate6h > 6 * 0.0001 and payments:errors:ratio_rate30m > 6 * 0.0001)'
+        for: 2m
+        summary: "The 4.3 minutes of failure per month are used up too fast: 2% in an hour or 5% in six hours"
+        hides: [ErrorBudgetBurnsSlowly]
+        test:
+          at: 70
+          fires: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+9980x70", 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="5"}': "0+20x70", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0x70" }
+          silent: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+9995x70", 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="5"}': "0+5x70", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0x70" }
+          also:
+            - { name: "0.2% for one hour", expect: fires, at: 365, series: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+10000x370", 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="5"}': "0x300 0+20x70", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0x370" } }
+            - { name: "one peak of 7 minutes", expect: silent, at: 365, series: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+10000x370", 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="5"}': "0x358 100+100x11", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0x370" } }
+            - { name: "a bad hour that is over", expect: silent, at: 365, series: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+10000x370", 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="5"}': "0x310 30+30x40 1240+10x20", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0x370" } }
+            - { name: "0.08% for six hours", expect: fires, at: 400, series: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+10000x400", 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="5"}': "0+8x400", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0x400" } }
+            - { name: "0.045% in six hours, more at the end", expect: silent, at: 362, series: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+10000x370", 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="5"}': "0+2.6x302 788+14x67", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0x370" } }
+            - { name: "0.077% in six hours, less at the end", expect: silent, at: 372, series: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+10000x380", 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="5"}': "0+8x330 2640+5x49", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0x380" } }
+      - name: ErrorBudgetBurnsSlowly
+        severity: P3
+        basis: "PDF p.15 (99.99%), multiples from the Google SRE workbook"
+        expr: 'payments:errors:ratio_rate3d > 0.0001 and payments:errors:ratio_rate6h > 0.0001'
+        for: 1h
+        summary: "At this rate the error budget of the month will be used up"
+        test:
+          at: 500
+          fires: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+9998x500", 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="5"}': "0+1.3x500", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0x500" }
+          silent: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+19999x500", 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="5"}': "0+1x500", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0x500" }
+          also:
+            - { name: "0.008% in three days, more today", expect: silent, at: 4400, series: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+10000x4400", 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="5"}': "0+0.5x4040 2020+4x360", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0x4400" } }
+            - { name: "over since six hours", expect: silent, at: 4470, series: { 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="2"}': "0+10000x4470", 'envoy_cluster_upstream_rq_xx{envoy_cluster_name="transaction-ingestion",envoy_response_code_class="5"}': "0+2x4040 8080+0.8x430", 'envoy_cluster_ext_authz_error{envoy_cluster_name="transaction-ingestion"}': "0x4470" } }
+      - name: ServiceErrorRateHigh
+        severity: P2
+        basis: PDF p.15
+        expr: 'service:grpc_errors:ratio_rate5m > 0.01'
+        for: 5m
+        summary: "{{ $labels.job }} answers {{ $value | humanizePercentage }} of its calls with an error"
+        hides: [ServiceErrorRateAboveTarget]
+        equal: [job]
+        test:
+          at: 15
+          fires: { 'grpc_server_processing_duration_seconds_count{job="rule-engine",statusCode="INTERNAL"}': "0+3x15", 'grpc_server_processing_duration_seconds_count{job="rule-engine",statusCode="OK"}': "0+250x15" }
+          silent: { 'grpc_server_processing_duration_seconds_count{job="rule-engine",statusCode="INTERNAL"}': "0+1x15", 'grpc_server_processing_duration_seconds_count{job="rule-engine",statusCode="CANCELLED"}': "0+9x15", 'grpc_server_processing_duration_seconds_count{job="rule-engine",statusCode="OK"}': "0+120x15" }
+      - name: ServiceErrorRateAboveTarget
+        severity: P3
+        basis: PDF p.15
+        expr: 'service:grpc_errors:ratio_rate5m > 0.001'
+        for: 30m
+        summary: "{{ $labels.job }} is above its target of 0.1% errors"
+        test:
+          at: 40
+          fires: { 'grpc_server_processing_duration_seconds_count{job="rule-engine",statusCode="INTERNAL"}': "0+13x40", 'grpc_server_processing_duration_seconds_count{job="rule-engine",statusCode="OK"}': "0+9987x40" }
+          silent: { 'grpc_server_processing_duration_seconds_count{job="rule-engine",statusCode="INTERNAL"}': "0+1x40", 'grpc_server_processing_duration_seconds_count{job="rule-engine",statusCode="OK"}': "0+1200x40" }
+      - name: ServiceDown
+        severity: P2
+        basis: ASSUMED
+        expr: 'sum by (job) (up{job!~"api-gateway|transaction-ingestion|risk-scoring"}) == 0'
+        for: 3m
+        summary: "No pod of {{ $labels.job }} answers"
+        hides: [TargetDown]
+        equal: [job]
+        test:
+          at: 10
+          fires: { 'up{job="graph-analysis",instance="a"}': "1x3 0x7", 'up{job="graph-analysis",instance="b"}': "1x3 0x7" }
+          silent: { 'up{job="graph-analysis",instance="a"}': "1x3 0x7", 'up{job="graph-analysis",instance="b"}': "1x10" }
+      - name: FullSignalRatioLow
+        severity: P3
+        basis: "TARGET, docs/03-architecture/sla.md"
+        expr: 'decisions:full_signal:ratio_rate1h < 0.995'
+        for: 30m
+        summary: "Only {{ $value | humanizePercentage }} of the decisions had rules, model and graph"
+        test:
+          at: 100
+          fires: { 'decision_degraded_total{reason="graph"}': "0+1x100", 'decision_seconds_count{action="DECISION_ACTION_AUTO_APPROVE",profile="DEFAULT-v1"}': "0+120x100" }
+          silent: { 'decision_degraded_total{reason="graph"}': "0+1x100", 'decision_seconds_count{action="DECISION_ACTION_AUTO_APPROVE",profile="DEFAULT-v1"}': "0+300x100" }
+      - name: CircuitOpen
+        severity: P3
+        basis: "PDF p.25 (pattern)"
+        expr: 'sum by (call) (circuit_breaker_open) > 0'
+        for: 5m
+        summary: "Callers have stopped calling {{ $labels.call }}"
+        test:
+          at: 10
+          fires: { 'circuit_breaker_open{call="Score",instance="a"}': "0x2 1x8", 'circuit_breaker_open{call="Score",instance="b"}': "0x10" }
+          silent: { 'circuit_breaker_open{call="Score",instance="a"}': "0x2 1x2 0 1x4" }
+
+  # ================================================================ does it still detect fraud?
+  - area: detection
+    alerts:
+      - name: DetectionProbeFailed
+        severity: P1
+        basis: "PDF p.15 (80%), by replay of known attacks (ADR-024)"
+        expr: 'detection:probe:ratio < 0.8'
+        for: 6m
+        summary: "Only {{ $value | humanizePercentage }} of the known attacks are still caught, in two rounds"
+        hides: [DecisionMixChanged]
+        test:
+          at: 20
+          fires: { 'detection_probe_correct{scenario="a",fraud="true"}': "1x9 0x11", 'detection_probe_correct{scenario="b",fraud="true"}': "1x9 0x11", 'detection_probe_correct{scenario="c",fraud="true"}': "1x20", 'detection_probe_correct{scenario="d",fraud="true"}': "1x20", 'detection_probe_correct{scenario="e",fraud="true"}': "1x20", 'detection_probe_correct{scenario="f",fraud="true"}': "1x20" }
+          silent: { 'detection_probe_correct{scenario="a",fraud="true"}': "1x9 0x11", 'detection_probe_correct{scenario="b",fraud="true"}': "NaNx20", 'detection_probe_correct{scenario="c",fraud="true"}': "1x20", 'detection_probe_correct{scenario="d",fraud="true"}': "1x20", 'detection_probe_correct{scenario="e",fraud="true"}': "1x20", 'detection_probe_correct{scenario="f",fraud="true"}': "1x20", 'detection_probe_correct{scenario="honest",fraud="false"}': "0x20" }
+      - name: DetectionRateBelow80
+        severity: P1
+        basis: PDF p.15
+        expr: 'detection_rate{cohort="week_30d"} < 0.8'
+        summary: "{{ $value | humanizePercentage }} of the confirmed fraud of the newest labelled week was caught. This week lies at least 30 days back"
+        hides: [ModelMissesFraud, DetectionRateBelowTarget]
+        test: { at: 5, fires: { 'detection_rate{cohort="week_30d"}': "0.79x5" }, silent: { 'detection_rate{cohort="week_30d"}': "0.81x5" } }
+      - name: DetectionProbeSilent
+        severity: P2
+        basis: ASSUMED
+        expr: 'time() - max(detection_probe_finished_timestamp_seconds) > 900 or absent(detection_probe_finished_timestamp_seconds) or count(detection_probe_correct) - (count(detection_probe_correct >= 0) or vector(0)) > 2'
+        for: 10m
+        summary: "Nobody checks at the moment whether attacks are still caught"
+        test:
+          at: 40
+          fires: { 'detection_probe_finished_timestamp_seconds': "0+60x10 600x30" }
+          silent: { 'detection_probe_finished_timestamp_seconds': "0+60x25 1500x15", 'detection_probe_correct{scenario="a",fraud="true"}': "1x40", 'detection_probe_correct{scenario="b",fraud="true"}': "NaNx40" }
+          also:
+            - { name: "a slow round every 13 minutes", expect: silent, at: 40, series: { 'detection_probe_finished_timestamp_seconds': "-800+60x40", 'detection_probe_correct{scenario="a",fraud="true"}': "1x40" } }
+            - { name: "three of six without an answer", expect: fires, at: 40, series: { 'detection_probe_finished_timestamp_seconds': "0+60x40", 'detection_probe_correct{scenario="a",fraud="true"}': "NaNx40", 'detection_probe_correct{scenario="b",fraud="true"}': "NaNx40", 'detection_probe_correct{scenario="c",fraud="true"}': "NaNx40", 'detection_probe_correct{scenario="d",fraud="true"}': "1x40", 'detection_probe_correct{scenario="e",fraud="true"}': "1x40", 'detection_probe_correct{scenario="f",fraud="true"}': "1x40" } }
+            - { name: "two of six without an answer", expect: silent, at: 40, series: { 'detection_probe_finished_timestamp_seconds': "0+60x40", 'detection_probe_correct{scenario="a",fraud="true"}': "NaNx40", 'detection_probe_correct{scenario="b",fraud="true"}': "NaNx40", 'detection_probe_correct{scenario="c",fraud="true"}': "1x40", 'detection_probe_correct{scenario="d",fraud="true"}': "1x40", 'detection_probe_correct{scenario="e",fraud="true"}': "1x40", 'detection_probe_correct{scenario="f",fraud="true"}': "1x40" } }
+      - name: HonestPaymentNotApproved
+        severity: P2
+        basis: "ADR-024"
+        expr: 'min(detection_probe_correct{fraud="false"}) == 0'
+        for: 6m
+        summary: "The ordinary payment of the probe is not approved. Real customers probably have the same problem"
+        test: { at: 20, fires: { 'detection_probe_correct{scenario="honest-payment",fraud="false"}': "1x9 0x11" }, silent: { 'detection_probe_correct{scenario="honest-payment",fraud="false"}': "1x9 0x5 1x6" } }
+      - name: DecisionMixChanged
+        severity: P2
+        basis: ASSUMED
+        expr: '(decisions:stopped:ratio_rate15m > 3 * (decisions:stopped:ratio_rate15m offset 1w) or decisions:stopped:ratio_rate15m < (decisions:stopped:ratio_rate15m offset 1w) / 3) and decisions:count:rate5m > 1'
+        for: 15m
+        summary: "{{ $value | humanizePercentage }} of the payments are stopped, a third or three times of the same time last week"
+        test:
+          at: 10120
+          fires: { 'decision_seconds_count{action="DECISION_ACTION_AUTO_APPROVE",profile="DEFAULT-v1"}': "0+95x10200", 'decision_seconds_count{action="DECISION_ACTION_AUTO_DECLINE",profile="DEFAULT-v1"}': "0+5x10080 50400+1x120" }
+          silent: { 'decision_seconds_count{action="DECISION_ACTION_AUTO_APPROVE",profile="DEFAULT-v1"}': "0+95x10200", 'decision_seconds_count{action="DECISION_ACTION_AUTO_DECLINE",profile="DEFAULT-v1"}': "0+5x10080 50400+2x120" }
+          also:
+            - { name: "3.2 times as many", expect: fires, at: 10120, series: { 'decision_seconds_count{action="DECISION_ACTION_AUTO_APPROVE",profile="DEFAULT-v1"}': "0+95x10200", 'decision_seconds_count{action="DECISION_ACTION_AUTO_DECLINE",profile="DEFAULT-v1"}': "0+5x10080 50400+18x120" } }
+            - { name: "2.4 times as many", expect: silent, at: 10120, series: { 'decision_seconds_count{action="DECISION_ACTION_AUTO_APPROVE",profile="DEFAULT-v1"}': "0+95x10200", 'decision_seconds_count{action="DECISION_ACTION_AUTO_DECLINE",profile="DEFAULT-v1"}': "0+5x10080 50400+13x120" } }
+            - { name: "too few payments to say anything", expect: silent, at: 10120, series: { 'decision_seconds_count{action="DECISION_ACTION_AUTO_APPROVE",profile="DEFAULT-v1"}': "0+45x10200", 'decision_seconds_count{action="DECISION_ACTION_AUTO_DECLINE",profile="DEFAULT-v1"}': "0+3x10080 30240+0x120" } }
+      - name: ModelMissesFraud
+        severity: P2
+        basis: ML
+        expr: 'detection_rate{cohort="week_30d"} < 0.9'
+        summary: "The detection rate of the newest labelled week is {{ $value | humanizePercentage }}. The pipeline retrains below 90%"
+        hides: [DetectionRateBelowTarget]
+        test: { at: 5, fires: { 'detection_rate{cohort="week_30d"}': "0.89x5" }, silent: { 'detection_rate{cohort="week_30d"}': "0.91x5" } }
+      - name: DetectionRateBelowTarget
+        severity: P3
+        basis: PDF p.15
+        expr: 'detection_rate{cohort="month_90d"} < 0.95'
+        summary: "The monthly reconciliation shows a detection rate of {{ $value | humanizePercentage }}, the target is 95%"
+        test: { at: 5, fires: { 'detection_rate{cohort="month_90d"}': "0.94x5" }, silent: { 'detection_rate{cohort="month_90d"}': "0.96x5" } }
+      - name: FalsePositiveRateUp
+        severity: P3
+        basis: PDF p.15
+        expr: 'false_positive_rate > 1.2 * avg_over_time(false_positive_rate[7d]) or false_positive_rate > 0.005'
+        for: 1h
+        summary: "{{ $value | humanizePercentage }} of the genuine payments are stopped: 20% above the last 7 days, or above the target of 0.5%"
+        test:
+          interval: 10m
+          at: 10200
+          fires: { 'false_positive_rate': "0.002x1008 0.0026x20" }
+          silent: { 'false_positive_rate': "0.002x1008 0.0023x20" }
+          also:
+            - { name: "0.55% all week", expect: fires, at: 600, interval: 10m, series: { 'false_positive_rate': "0.0055x70" } }
+            - { name: "0.45% all week", expect: silent, at: 600, interval: 10m, series: { 'false_positive_rate': "0.0045x70" } }
+      - name: ModelSlow
+        severity: P2
+        basis: ML
+        expr: 'model:inference:p99_5m{mode="active"} > 0.008'
+        for: 5m
+        summary: "p99 of the model is {{ $value | humanizeDuration }}, the limit of the brief is 10 ms"
+        test:
+          at: 15
+          fires: { 'model_inference_seconds_bucket{version="1",mode="active",le="0.008"}': "0+980x15", 'model_inference_seconds_bucket{version="1",mode="active",le="0.01"}': "0+1000x15", 'model_inference_seconds_bucket{version="1",mode="active",le="+Inf"}': "0+1000x15" }
+          silent: { 'model_inference_seconds_bucket{version="1",mode="active",le="0.005"}': "0+900x15", 'model_inference_seconds_bucket{version="1",mode="active",le="0.008"}': "0+992x15", 'model_inference_seconds_bucket{version="1",mode="active",le="0.01"}': "0+1000x15", 'model_inference_seconds_bucket{version="1",mode="active",le="+Inf"}': "0+1000x15" }
+      - name: ModelInputsMissing
+        severity: P2
+        basis: ML
+        expr: 'sum(rate(model_inputs_defaulted_total[5m])) / (sum(rate(model_inference_seconds_count{mode="active"}[5m])) > 0) > 0.01'
+        for: 5m
+        summary: "{{ $value | humanizePercentage }} of the scores used a default for an input"
+        test:
+          at: 15
+          fires: { 'model_inputs_defaulted_total': "0+3x15", 'model_inference_seconds_count{version="1",mode="active"}': "0+250x15" }
+          silent: { 'model_inputs_defaulted_total': "0+1x15", 'model_inference_seconds_count{version="1",mode="active"}': "0+120x15" }
+      - name: ModelInputDrift
+        severity: P3
+        basis: "ML, PDF p.33 (0.25)"
+        expr: 'quantile by (version, feature) (0.5, model_input_psi) > 0.25'
+        for: 1h
+        summary: "{{ $labels.feature }} has moved away from the training data (PSI {{ $value | humanize }})"
+        test:
+          at: 90
+          fires: { 'model_input_psi{version="1",feature="amount",instance="a"}': "0.26x90", 'model_input_psi{version="1",feature="amount",instance="b"}': "0.27x90" }
+          silent: { 'model_input_psi{version="1",feature="amount",instance="a"}': "0.9x90", 'model_input_psi{version="1",feature="amount",instance="b"}': "0.1x90", 'model_input_psi{version="1",feature="amount",instance="c"}': "0.1x90" }
+          also:
+            - { name: "0.2 on every pod", expect: silent, at: 90, series: { 'model_input_psi{version="1",feature="amount",instance="a"}': "0.2x90" } }
+      - name: ModelScoreDrift
+        severity: P3
+        basis: ML
+        expr: 'quantile by (version) (0.5, model_score_ks) > 0.10'
+        for: 1h
+        summary: "The scores are distributed differently from the validation data (KS {{ $value | humanize }})"
+        test: { at: 90, fires: { 'model_score_ks{version="1",feature="score"}': "0.11x90" }, silent: { 'model_score_ks{version="1",feature="score"}': "0.09x90" } }
+      - name: ModelPrecisionDropped
+        severity: P3
+        basis: ML
+        expr: 'case_precision < 0.5 * avg_over_time(case_precision[28d])'
+        for: 3d
+        summary: "Analysts confirm only {{ $value | humanizePercentage }} of the cases, half of the last four weeks"
+        test: { interval: 60m, at: 43200, fires: { 'case_precision': "0.4x620 0.1x110" }, silent: { 'case_precision': "0.4x620 0.25x110" } }
+      - name: RuleTriggersFarMoreThanUsual
+        severity: P2
+        basis: RULES
+        expr: 'rule:triggered:ratio_rate15m > 3 * (avg_over_time(rule:triggered:ratio_rate15m[1h] offset 1d) + avg_over_time(rule:triggered:ratio_rate15m[1h] offset 2d) + avg_over_time(rule:triggered:ratio_rate15m[1h] offset 3d) + avg_over_time(rule:triggered:ratio_rate15m[1h] offset 4d) + avg_over_time(rule:triggered:ratio_rate15m[1h] offset 5d) + avg_over_time(rule:triggered:ratio_rate15m[1h] offset 6d) + avg_over_time(rule:triggered:ratio_rate15m[1h] offset 7d)) / 7 and rule:triggered:ratio_rate15m > 0.001'
+        for: 15m
+        summary: "{{ $labels.rule }} triggers for {{ $value | humanizePercentage }} of the payments, more than three times as often as at this hour of the last 7 days"
+        test:
+          at: 10200
+          fires: { 'rule_evaluation_seconds_count{rule="VEL-001",version="1",mode="active",result="TRUE"}': "0+1x10140 10140+4x60", 'rule_evaluation_seconds_count{rule="VEL-001",version="1",mode="active",result="FALSE"}': "0+100x10200" }
+          silent: { 'rule_evaluation_seconds_count{rule="VEL-001",version="1",mode="active",result="TRUE"}': "0+1x10140 10140+2x60", 'rule_evaluation_seconds_count{rule="VEL-001",version="1",mode="active",result="FALSE"}': "0+100x10200" }
+      - name: RuleWentSilent
+        severity: P3
+        basis: RULES
+        expr: 'sum by (rule) (increase(rule_evaluation_seconds_count{mode="active",result="TRUE"}[1d])) == 0 and sum by (rule) (increase(rule_evaluation_seconds_count{mode="active",result="TRUE"}[7d])) > 60'
+        for: 1h
+        summary: "{{ $labels.rule }} has not triggered for a day. Before that it did so more than 10 times a day"
+        test: { interval: 5m, at: 10000, fires: { 'rule_evaluation_seconds_count{rule="VEL-001",version="1",mode="active",result="TRUE"}': "0+1x1600 1600x500" }, silent: { 'rule_evaluation_seconds_count{rule="VEL-001",version="1",mode="active",result="TRUE"}': "0+1x1600 1600x300 1601x200" } }
+      - name: RuleUndecided
+        severity: P3
+        basis: RULES
+        expr: 'rule:undecided:ratio_rate15m > 0.2 + avg_over_time(rule:undecided:ratio_rate15m[7d])'
+        for: 15m
+        summary: "{{ $labels.rule }} cannot decide for {{ $value | humanizePercentage }} of the payments, because a value is missing"
+        test:
+          at: 3040
+          fires: { 'rule_evaluation_seconds_count{rule="AMT-003",version="1",mode="active",result="UNKNOWN"}': "0x3000 0+30x40", 'rule_evaluation_seconds_count{rule="AMT-003",version="1",mode="active",result="FALSE"}': "0+100x3040" }
+          silent: { 'rule_evaluation_seconds_count{rule="AMT-003",version="1",mode="active",result="UNKNOWN"}': "0x3000 0+20x40", 'rule_evaluation_seconds_count{rule="AMT-003",version="1",mode="active",result="FALSE"}': "0+100x3040" }
+      - name: RuleSlow
+        severity: P3
+        basis: RULES
+        expr: 'histogram_quantile(0.99, sum by (rule, le) (rate(rule_evaluation_seconds_bucket[5m]))) > 0.0005'
+        for: 10m
+        summary: "p99 of {{ $labels.rule }} is {{ $value | humanizeDuration }}"
+        test:
+          at: 20
+          fires: { 'rule_evaluation_seconds_bucket{rule="VEL-005",le="5.0E-4"}': "0+98x20", 'rule_evaluation_seconds_bucket{rule="VEL-005",le="0.001"}': "0+100x20", 'rule_evaluation_seconds_bucket{rule="VEL-005",le="+Inf"}': "0+100x20" }
+          silent: { 'rule_evaluation_seconds_bucket{rule="VEL-005",le="1.0E-4"}': "0+90x20", 'rule_evaluation_seconds_bucket{rule="VEL-005",le="5.0E-4"}': "0+100x20", 'rule_evaluation_seconds_bucket{rule="VEL-005",le="+Inf"}': "0+100x20" }
+      - name: RuleEngineDegraded
+        severity: P2
+        basis: RULES
+        expr: 'sum(rate(rule_engine_degraded_total[5m])) / (sum(rate(grpc_server_processing_duration_seconds_count{method="Evaluate"}[5m])) > 0) > 0.01'
+        for: 5m
+        summary: "{{ $value | humanizePercentage }} of the rule evaluations had to work without some features"
+        test:
+          at: 15
+          fires: { 'rule_engine_degraded_total': "0+3x15", 'grpc_server_processing_duration_seconds_count{method="Evaluate",statusCode="OK"}': "0+250x15" }
+          silent: { 'rule_engine_degraded_total': "0+1x15", 'grpc_server_processing_duration_seconds_count{method="Evaluate",statusCode="OK"}': "0+120x15" }
+      - name: RulePrecisionDropped
+        severity: P3
+        basis: RULES
+        expr: 'count by (rule) (rule_precision < on(rule) group_left() (0.5 * rule_precision_simulated)) >= 2'
+        for: 1h
+        summary: "{{ $labels.rule }} is right half as often as in its simulation, in two cohorts"
+        test:
+          at: 90
+          fires: { 'rule_precision{rule="VEL-001",cohort="a"}': "0.1x90", 'rule_precision{rule="VEL-001",cohort="b"}': "0.12x90", 'rule_precision_simulated{rule="VEL-001"}': "0.3x90" }
+          silent: { 'rule_precision{rule="VEL-001",cohort="a"}': "0.1x90", 'rule_precision{rule="VEL-001",cohort="b"}': "0.2x90", 'rule_precision_simulated{rule="VEL-001"}': "0.3x90" }
+      - name: GraphStale
+        severity: P3
+        basis: "PDF p.12 (1 to 5 seconds), ADR-017"
+        expr: 'graph:update_lag:p99_5m > 5'
+        for: 10m
+        summary: "Payments arrive in the graph after {{ $value | humanizeDuration }}. Rings that form right now are seen late"
+        test:
+          at: 20
+          fires: { 'graph_update_lag_seconds_bucket{topic="fraud.transactions.enriched",le="5.0"}': "0+98x20", 'graph_update_lag_seconds_bucket{topic="fraud.transactions.enriched",le="10.0"}': "0+100x20", 'graph_update_lag_seconds_bucket{topic="fraud.transactions.enriched",le="+Inf"}': "0+100x20" }
+          silent: { 'graph_update_lag_seconds_bucket{topic="fraud.transactions.enriched",le="1.0"}': "0+90x20", 'graph_update_lag_seconds_bucket{topic="fraud.transactions.enriched",le="5.0"}': "0+100x20", 'graph_update_lag_seconds_bucket{topic="fraud.transactions.enriched",le="+Inf"}': "0+100x20" }
+
+  # ================================================================ security and data breach indicators [PDF p.15]
+  - area: security
+    alerts:
+      - name: CardDataFound
+        severity: P1
+        basis: "PDF p.15 (data breach indicator), PCI DSS 12.10.7"
+        # A counter that is born with its first event has no increase, so the first half looks for a new series.
+        expr: '(audit_card_data_found_total > 0 unless audit_card_data_found_total offset 10m) or increase(audit_card_data_found_total[10m]) > 0'
+        summary: "{{ $labels.producer }} wrote a card number to a place where none may be"
+        test: { at: 20, fires: { 'audit_card_data_found_total{producer="notification"}': "_x15 1x5" }, silent: { 'audit_card_data_found_total{producer="notification"}': "1x20" } }
+      - name: ServiceAccessRefused
+        severity: P1
+        basis: "PDF p.15 (data breach indicator)"
+        expr: 'sum by (source_workload, destination_workload) (increase(istio_requests_total{response_code="403"}[5m]) or increase(istio_requests_total{response_code!="403",grpc_response_status="7",source_workload!="api-gateway",destination_workload!="transaction-ingestion"}[5m])) > 0'
+        summary: "{{ $labels.source_workload }} tried to call {{ $labels.destination_workload }} and may not. The contracts contain no such call"
+        test:
+          at: 10
+          fires: { 'istio_requests_total{source_workload="notification",destination_workload="rule-engine",response_code="403",grpc_response_status="7"}': "0x7 1x3" }
+          silent: { 'istio_requests_total{source_workload="notification",destination_workload="rule-engine",response_code="403",grpc_response_status="7"}': "1x10", 'istio_requests_total{source_workload="risk-scoring",destination_workload="rule-engine",response_code="200",grpc_response_status="0"}': "0+100x10" }
+      - name: KeyAccessRefused
+        severity: P1
+        basis: "PDF p.15 (data breach indicator), PCI DSS 10.7.2"
+        expr: '(key_access_denied_total > 0 unless key_access_denied_total offset 10m) or increase(key_access_denied_total[10m]) > 0'
+        summary: "{{ $labels.role }} asked Vault for a key that is not its own"
+        test: { at: 20, fires: { 'key_access_denied_total{role="rule-engine"}': "2x15 3x5" }, silent: { 'key_access_denied_total{role="rule-engine"}': "2x20" } }
+      - name: VaultUnavailable
+        severity: P1
+        basis: "docs/10-security/vault.md, PCI DSS 10.7.2"
+        expr: '(max(vault_core_unsealed) or vector(0)) < 1'
+        for: 2m
+        summary: "Vault is sealed or gone. Running pods work for at most one hour, new pods do not start"
+        test: { at: 10, fires: { 'vault_core_unsealed{cluster="a",instance="1"}': "1x5 0x5" }, silent: { 'vault_core_unsealed{cluster="a",instance="1"}': "1x5 0x5", 'vault_core_unsealed{cluster="a",instance="2"}': "1x10" } }
+      - name: AuditChainBroken
+        severity: P1
+        basis: "PDF p.15 (data breach indicator), PCI DSS 10.7.2"
+        expr: 'increase(audit_chain_broken_total[2h]) > 0'
+        summary: "The hourly verification found a changed or missing entry in the audit chain"
+        test: { at: 150, fires: { 'audit_chain_broken_total': "0x140 1x10" }, silent: { 'audit_chain_broken_total': "1x150" } }
+      - name: AuditLag
+        severity: P1
+        basis: FALLBACKS
+        expr: 'audit_chain_lag_seconds > 600'
+        for: 1m
+        summary: "The audit chain is {{ $value | humanizeDuration }} behind its topic"
+        test: { at: 10, fires: { 'audit_chain_lag_seconds': "0x5 610x5" }, silent: { 'audit_chain_lag_seconds': "590x10" } }
+      - name: TerminalIncidentOpen
+        severity: P1
+        basis: "PDF p.22 (Target case)"
+        expr: 'terminal_incident_terminals > 0'
+        summary: "The same malware was found on {{ $value }} terminals of one store within an hour. A case is open, the terminals are blocked"
+        test: { at: 5, fires: { 'terminal_incident_terminals{incident="i",signature="s"}': "0x3 3x2" }, silent: { 'terminal_incident_terminals{incident="i",signature="s"}': "0x5" } }
+      - name: TerminalIncidentSpreads
+        severity: P1
+        basis: "PDF p.23 (Target case)"
+        expr: 'terminal_incident_stores > 3 or terminal_incident_terminals > 50'
+        team: security
+        summary: "The malware incident is in more than 3 stores or on more than 50 terminals ({{ $value }})"
+        hides: [TerminalIncidentOpen]
+        equal: [incident]
+        test:
+          at: 5
+          fires: { 'terminal_incident_stores{incident="i",signature="s"}': "3x3 4x2", 'terminal_incident_terminals{incident="i",signature="s"}': "12x5" }
+          silent: { 'terminal_incident_stores{incident="i",signature="s"}': "3x5", 'terminal_incident_terminals{incident="i",signature="s"}': "50x5" }
+          also:
+            - { name: "one large store", expect: fires, at: 5, series: { 'terminal_incident_stores{incident="i",signature="s"}': "1x5", 'terminal_incident_terminals{incident="i",signature="s"}': "51x5" } }
+      - name: ClientFraudRateHigh
+        severity: P2
+        basis: "PDF p.15 (5%), GATEWAY"
+        # Fires above 5% and ends below 3%, so the limit of the client does not jump up and down.
+        expr: '(client:declined:ratio_rate5m > 0.05 and on(client_id) sum by (client_id) (increase(client_decisions_total[5m])) >= 200) or (client:declined:ratio_rate5m > 0.03 and on(client_id) ALERTS{alertname="ClientFraudRateHigh",alertstate="firing"})'
+        notify: gateway-guard
+        summary: "{{ $value | humanizePercentage }} of the payments of {{ $labels.client_id }} are declined. Its limit is halved until this ends"
+        test:
+          at: 20
+          fires: { 'client_decisions_total{client_id="acquirer-large-1",action="AUTO_DECLINE"}': "0+6x10 60+4x10", 'client_decisions_total{client_id="acquirer-large-1",action="AUTO_APPROVE"}': "0+94x20" }
+          silent: { 'client_decisions_total{client_id="acquirer-large-1",action="AUTO_DECLINE"}': "0+4x20", 'client_decisions_total{client_id="acquirer-large-1",action="AUTO_APPROVE"}': "0+94x20", 'client_decisions_total{client_id="merchant-small-1",action="AUTO_DECLINE"}': "0+10x20" }
+          also:
+            - { name: "6% of 250 payments", expect: fires, at: 15, interval: 1m, series: { 'client_decisions_total{client_id="acquirer-1",action="AUTO_APPROVE"}': "0+47x15", 'client_decisions_total{client_id="acquirer-1",action="AUTO_DECLINE"}': "0+3x15" } }
+            - { name: "10% of 150 payments say little", expect: silent, at: 15, interval: 1m, series: { 'client_decisions_total{client_id="acquirer-1",action="AUTO_APPROVE"}': "0+27x15", 'client_decisions_total{client_id="acquirer-1",action="AUTO_DECLINE"}': "0+3x15" } }
+            - { name: "falls to 4%: goes on", expect: fires, at: 30, interval: 1m, series: { 'client_decisions_total{client_id="acquirer-1",action="AUTO_APPROVE"}': "0+90x15 1350+96x15", 'client_decisions_total{client_id="acquirer-1",action="AUTO_DECLINE"}': "0+10x15 150+4x15" } }
+            - { name: "falls to 2.4%: ends", expect: silent, at: 30, interval: 1m, series: { 'client_decisions_total{client_id="acquirer-1",action="AUTO_APPROVE"}': "0+900x15 13500+976x15", 'client_decisions_total{client_id="acquirer-1",action="AUTO_DECLINE"}': "0+100x15 1500+24x15" } }
+      - name: ClientReadsOutsideHours
+        severity: P2
+        basis: "PDF p.22 (Target case: access of a third party)"
+        expr: 'sum by (client_id) (increase(gateway_client_requests_total[10m])) > 5 and on(client_id) client:access_hours:open == 0'
+        summary: "{{ $labels.client_id }} reads data outside its usual hours"
+        test: # promtool starts on Thursday 1970-01-01 00:00 UTC. This client works from 02:30, so it may read at 02:40 and not at 01:00
+          at: 60
+          fires: { 'gateway_client_requests_total{client_id="issuer-core-1",route="get-risk-score",outcome="ALLOWED"}': "0x40 0+2x20" }
+          silent_at: 160
+          silent: { 'gateway_client_requests_total{client_id="issuer-core-1",route="get-risk-score",outcome="ALLOWED"}': "0x140 0+2x20", 'gateway_client_requests_total{client_id="acquirer-large-1",route="submit-transaction",outcome="ALLOWED"}': "0+200x160" }
+      - name: ClientProbesPermissions
+        severity: P2
+        basis: ASSUMED
+        expr: 'sum by (client_id) (increase(gateway_client_requests_total{outcome="NOT_ALLOWED"}[10m])) > 20'
+        summary: "{{ $labels.client_id }} was refused {{ $value | humanize }} times for something its contract does not contain. Its credentials may be stolen"
+        test: { at: 20, fires: { 'gateway_client_requests_total{client_id="merchant-small-1",route="get-risk-score",outcome="NOT_ALLOWED"}': "0+3x20" }, silent: { 'gateway_client_requests_total{client_id="merchant-small-1",route="get-risk-score",outcome="NOT_ALLOWED"}': "0+1x20", 'gateway_client_requests_total{client_id="merchant-small-1",route="submit-transaction",outcome="ALLOWED"}': "0+90x20" } }
+      - name: CredentialGuessing
+        severity: P3
+        basis: ASSUMED
+        expr: 'sum(rate(gateway_check_seconds_count{outcome="UNAUTHENTICATED"}[5m])) > 10'
+        for: 10m
+        summary: "{{ $value | humanize }} requests per second without valid credentials. The limit per address holds"
+        test: { at: 20, fires: { 'gateway_check_seconds_count{route="submit-transaction",outcome="UNAUTHENTICATED"}': "0+660x20" }, silent: { 'gateway_check_seconds_count{route="submit-transaction",outcome="UNAUTHENTICATED"}': "0+540x20" } }
+      - name: CertificateExpiresSoon
+        severity: P2
+        basis: "ASSUMED, PCI DSS 10.7.2"
+        expr: 'min(envoy_server_days_until_first_cert_expiring) < 14 or (min(citadel_server_root_cert_expiry_timestamp) - time()) / 86400 < 30'
+        for: 1h
+        summary: "A certificate ends in {{ $value | humanize }} days, and its renewal has not worked"
+        test: { at: 90, fires: { 'envoy_server_days_until_first_cert_expiring': "13x90" }, silent: { 'envoy_server_days_until_first_cert_expiring': "14x90", 'citadel_server_root_cert_expiry_timestamp': "9000000x90" } }
+      - name: SecurityPolicyDrift
+        severity: P3
+        basis: "PCI DSS 10.7.2"
+        expr: 'gitops_out_of_sync > 0'
+        for: 15m
+        summary: "{{ $labels.app }} in the cluster differs from the approved version in Git"
+        test: { at: 30, fires: { 'gitops_out_of_sync{app="istio"}': "0x10 1x20" }, silent: { 'gitops_out_of_sync{app="istio"}': "0x20 1x10" } }
+
+  # ================================================================ Kafka
+  - area: events
+    alerts:
+      - name: ConsumerLagHigh
+        severity: P2
+        basis: PDF p.15
+        expr: 'sum by (consumergroup, topic) (kafka_consumergroup_lag) > 10000'
+        for: 2m
+        summary: "{{ $labels.consumergroup }} is {{ $value | humanize }} messages behind on {{ $labels.topic }}"
+        hides: [ConsumerLagAboveTarget]
+        equal: [consumergroup, topic]
+        test:
+          at: 10
+          fires: { 'kafka_consumergroup_lag{consumergroup="g",topic="t",partition="0"}': "6000x10", 'kafka_consumergroup_lag{consumergroup="g",topic="t",partition="1"}': "4100x10" }
+          silent: { 'kafka_consumergroup_lag{consumergroup="g",topic="t",partition="0"}': "9900x10", 'kafka_consumergroup_lag{consumergroup="h",topic="t",partition="0"}': "9900x10" }
+      - name: ConsumerLagAboveTarget
+        severity: P3
+        basis: PDF p.15
+        expr: 'max by (consumergroup, topic) (kafka_consumergroup_lag) > 1000'
+        for: 15m
+        summary: "{{ $labels.consumergroup }} has more than 1,000 unread messages in one partition of {{ $labels.topic }}"
+        test: { at: 30, fires: { 'kafka_consumergroup_lag{consumergroup="g",topic="t",partition="0"}': "1001x30" }, silent: { 'kafka_consumergroup_lag{consumergroup="g",topic="t",partition="0"}': "999x30", 'kafka_consumergroup_lag{consumergroup="g",topic="t",partition="1"}': "999x30" } }
+      - name: OutboxGrowing
+        severity: P2
+        basis: FALLBACKS
+        expr: 'max(outbox_oldest_seconds) > 60'
+        for: 2m
+        summary: "Events have waited {{ $value | humanizeDuration }} in the outbox. Kafka does not accept them"
+        test: { at: 10, fires: { 'outbox_oldest_seconds{instance="a"}': "0x2 61x8" }, silent: { 'outbox_oldest_seconds{instance="a"}': "59x10" } }
+      - name: DeadLetters
+        severity: P2
+        basis: "docs/04-events/dlq-strategy.md"
+        expr: 'sum by (topic) (increase(kafka_topic_partition_current_offset{topic=~"fraud[.]dlq[.].+"}[5m])) > 50 or sum by (topic) (increase(kafka_topic_partition_current_offset{topic=~"fraud[.]dlq[.](audit-compliance|case-management)"}[5m])) > 0'
+        summary: "{{ $value | humanize }} messages in 5 minutes went to {{ $labels.topic }}"
+        hides: [DeadLetterPresent]
+        equal: [topic]
+        test:
+          at: 10
+          fires: { 'kafka_topic_partition_current_offset{topic="fraud.dlq.case-management",partition="0"}': "7x7 8x3" }
+          silent: { 'kafka_topic_partition_current_offset{topic="fraud.dlq.graph-analysis",partition="0"}': "0+9x10", 'kafka_topic_partition_current_offset{topic="fraud.dlq.case-management",partition="0"}': "7x10", 'kafka_topic_partition_current_offset{topic="fraud.decisions",partition="0"}': "0+9000x10" }
+          also:
+            - { name: "60 in 5 minutes", expect: fires, at: 10, series: { 'kafka_topic_partition_current_offset{topic="fraud.dlq.graph-analysis",partition="0"}': "0+12x10" } }
+      - name: DeadLetterPresent
+        severity: P3
+        basis: "docs/04-events/dlq-strategy.md"
+        expr: 'sum by (topic) (increase(kafka_topic_partition_current_offset{topic=~"fraud[.]dlq[.].+"}[1d])) > 0 or sum by (topic) (increase(graph_events_rejected_total[1d])) > 0'
+        summary: "New messages in {{ $labels.topic }} wait for a decision"
+        test: { at: 30, fires: { 'kafka_topic_partition_current_offset{topic="fraud.dlq.graph-analysis",partition="0"}': "7x7 8x23" }, silent: { 'kafka_topic_partition_current_offset{topic="fraud.dlq.graph-analysis",partition="0"}': "7x30" } }
+      - name: ConsumerPaused
+        severity: P2
+        basis: "docs/04-events/dlq-strategy.md, PDF p.15"
+        expr: 'max by (job) (consumer_paused_seconds) > 300'
+        summary: "{{ $labels.job }} has stopped reading its topic for {{ $value | humanizeDuration }}, because its target does not answer"
+        test: { at: 10, fires: { 'consumer_paused_seconds{job="notification"}': "0+33x10" }, silent: { 'consumer_paused_seconds{job="notification"}': "0+30x10" } }
+      - name: KafkaReplicaBehind
+        severity: P3
+        basis: ASSUMED
+        expr: 'sum by (topic) (kafka_topic_partition_under_replicated_partition) > 0'
+        for: 15m
+        summary: "{{ $labels.topic }} has fewer copies than it should"
+        test: { at: 30, fires: { 'kafka_topic_partition_under_replicated_partition{topic="fraud.decisions",partition="1"}': "0x10 1x20" }, silent: { 'kafka_topic_partition_under_replicated_partition{topic="fraud.decisions",partition="1"}': "0x20 1x10" } }
+
+  # ================================================================ cases and the services around them
+  - area: cases
+    alerts:
+      - name: SagaCustomerAtRisk
+        severity: P1
+        basis: "configs/events/sagas.yaml attention_severity"
+        expr: 'sum by (kind) (saga_attention_required{kind=~"customer_locked_out|card_still_active"}) > 0'
+        for: 1m
+        summary: "{{ $value }} cards wait for a person: {{ $labels.kind }}"
+        test: { at: 10, fires: { 'saga_attention_required{kind="card_still_active"}': "0x5 1x5" }, silent: { 'saga_attention_required{kind="card_still_active"}': "0x10", 'saga_attention_required{kind="other"}': "5x10" } }
+      - name: SagaNeedsAttention
+        severity: P2
+        basis: "configs/events/sagas.yaml attention_severity"
+        expr: 'sum(saga_attention_required{kind="other"}) > 0'
+        for: 10m
+        summary: "{{ $value }} workflows have used up their retries and wait for a person"
+        test: { at: 20, fires: { 'saga_attention_required{kind="other"}': "1x20" }, silent: { 'saga_attention_required{kind="other"}': "0x15 1x5" } }
+      - name: CaseBacklog
+        severity: P2
+        basis: "FALLBACKS, PDF p.12 (4 hours)"
+        expr: 'case_alert_oldest_unopened_seconds > 900 or case_review_oldest_seconds > 10800'
+        for: 1m
+        summary: "Alerts do not become cases, or a payment on hold has used three of its four hours"
+        test:
+          at: 10
+          fires: { 'case_alert_oldest_unopened_seconds': "0x10", 'case_review_oldest_seconds': "10900x10" }
+          silent: { 'case_alert_oldest_unopened_seconds': "890x10", 'case_review_oldest_seconds': "10700x10" }
+          also:
+            - { name: "alerts without a case", expect: fires, at: 10, series: { 'case_alert_oldest_unopened_seconds': "1000x10", 'case_review_oldest_seconds': "0x10" } }
+      - name: NotificationDelayed
+        severity: P2
+        basis: FALLBACKS
+        expr: 'histogram_quantile(0.95, sum by (le) (rate(notification_delay_seconds_bucket{template="decline"}[5m]))) > 60'
+        for: 5m
+        summary: "Customers learn after {{ $value | humanizeDuration }} that their payment was declined"
+        test:
+          at: 15
+          fires: { 'notification_delay_seconds_bucket{template="decline",le="60"}': "0+94x15", 'notification_delay_seconds_bucket{template="decline",le="120"}': "0+100x15", 'notification_delay_seconds_bucket{template="decline",le="+Inf"}': "0+100x15" }
+          silent: { 'notification_delay_seconds_bucket{template="decline",le="60"}': "0+96x15", 'notification_delay_seconds_bucket{template="decline",le="120"}': "0+100x15", 'notification_delay_seconds_bucket{template="decline",le="+Inf"}': "0+100x15" }
+      - name: ReferenceDataStale
+        severity: P2
+        basis: FALLBACKS
+        expr: 'max by (job, list) (reference_copy_age_seconds{list="watchlist"}) > 300 or max by (job, list) (reference_copy_age_seconds) > 3600'
+        summary: "The copy of {{ $labels.list }} in {{ $labels.job }} is {{ $value | humanizeDuration }} old"
+        test:
+          at: 10
+          fires: { 'reference_copy_age_seconds{job="rule-engine",list="watchlist"}': "310x10" }
+          silent: { 'reference_copy_age_seconds{job="rule-engine",list="watchlist"}': "290x10", 'reference_copy_age_seconds{job="rule-engine",list="rates"}': "3500x10" }
+          also:
+            - { name: "old exchange rates", expect: fires, at: 10, series: { 'reference_copy_age_seconds{job="rule-engine",list="rates"}': "3700x10" } }
+      - name: AnalyticsStale
+        severity: P3
+        basis: FALLBACKS
+        expr: 'read_model_age_seconds > 3 * read_model_refresh_period_seconds'
+        for: 5m
+        summary: "The view {{ $labels.view }} is {{ $value | humanizeDuration }} old"
+        test: { at: 10, fires: { 'read_model_age_seconds{view="geo"}': "190x10", 'read_model_refresh_period_seconds{view="geo"}': "60x10" }, silent: { 'read_model_age_seconds{view="geo"}': "170x10", 'read_model_refresh_period_seconds{view="geo"}': "60x10" } }
+
+  # ================================================================ platform
+  - area: platform
+    alerts:
+      - name: MonitoringBroken
+        severity: P2
+        basis: ASSUMED
+        expr: 'min(prometheus_config_last_reload_successful) == 0 or sum(increase(prometheus_rule_evaluation_failures_total[10m])) > 0 or sum(rate(alertmanager_notifications_failed_total[5m])) / (sum(rate(alertmanager_notifications_total[5m])) > 0) > 0.1'
+        for: 10m
+        summary: "Rules, configuration or messages of the monitoring fail. Alerts may be missing"
+        test: { at: 30, fires: { 'prometheus_config_last_reload_successful': "1x10 0x20" }, silent: { 'prometheus_config_last_reload_successful': "1x30", 'alertmanager_notifications_failed_total{integration="slack",reason="other"}': "0+1x30", 'alertmanager_notifications_total{integration="slack"}': "0+20x30" } }
+      - name: MetricMissing
+        severity: P2
+        basis: ASSUMED
+        expr: generated # absent() of every metric with "always: true"
+        for: 10m
+        summary: "A metric that always exists is gone. The alerts that use it cannot fire"
+        test: generated
+      - name: RateLimiterCountsLocally
+        severity: P2
+        basis: "docs/05-apis/rate-limiting.md"
+        expr: 'sum(rate(gateway_counted_locally_total[5m])) / (sum(rate(gateway_check_seconds_count[5m])) > 0) > 0.01'
+        for: 5m
+        summary: "{{ $value | humanizePercentage }} of the requests are counted without Redis. The adaptive limit does not work, the other limits are looser"
+        test: { at: 15, fires: { 'gateway_counted_locally_total': "0+3x15", 'gateway_check_seconds_count{route="submit-transaction",outcome="ALLOWED"}': "0+250x15" }, silent: { 'gateway_counted_locally_total': "0+1x15", 'gateway_check_seconds_count{route="submit-transaction",outcome="ALLOWED"}': "0+120x15" } }
+      - name: DiskFillsUp
+        severity: P2
+        basis: ASSUMED
+        expr: 'predict_linear(kubelet_volume_stats_available_bytes[6h], 24 * 3600) < 0 and kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes < 0.4'
+        for: 30m
+        summary: "{{ $labels.persistentvolumeclaim }} will be full within a day"
+        test: { at: 400, fires: { 'kubelet_volume_stats_available_bytes{persistentvolumeclaim="kafka-0"}': "900-1x400", 'kubelet_volume_stats_capacity_bytes{persistentvolumeclaim="kafka-0"}': "1500x400" }, silent: { 'kubelet_volume_stats_available_bytes{persistentvolumeclaim="kafka-0"}': "2500-1x400", 'kubelet_volume_stats_capacity_bytes{persistentvolumeclaim="kafka-0"}': "9000x400" } }
+      - name: TargetDown
+        severity: P3
+        basis: ASSUMED
+        expr: 'up == 0'
+        for: 10m
+        summary: "{{ $labels.instance }} of {{ $labels.job }} does not answer"
+        test: { at: 20, fires: { 'up{job="rule-engine",instance="a"}': "1x5 0x15" }, silent: { 'up{job="rule-engine",instance="a"}': "1x5 0x5 1x10" } }
+      - name: PodRestarts
+        severity: P3
+        basis: ASSUMED
+        expr: 'sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total[1h])) > 3'
+        summary: "{{ $labels.pod }} restarted {{ $value | humanize }} times in an hour"
+        test: { at: 60, fires: { 'kube_pod_container_status_restarts_total{namespace="fraud-decision",pod="rule-engine-1",container="app"}': "0x20 1x10 2x10 3x10 4x10" }, silent: { 'kube_pod_container_status_restarts_total{namespace="fraud-decision",pod="rule-engine-1",container="app"}': "0x20 1x10 2x30" } }
+      - name: DatabasePoolExhausted
+        severity: P3
+        basis: ASSUMED
+        expr: 'min_over_time(hikaricp_connections_pending[2m]) > 0'
+        for: 5m
+        summary: "Requests of {{ $labels.job }} wait for a database connection"
+        test: { at: 15, fires: { 'hikaricp_connections_pending{job="transaction-ingestion",pool="p"}': "0x5 3x10" }, silent: { 'hikaricp_connections_pending{job="transaction-ingestion",pool="p"}': "0x5 3x3 0 3x6" } }
+      - name: CostOverBudget
+        severity: P4
+        basis: PDF p.15
+        expr: 'platform_cost_month_to_date > platform_cost_budget * scalar(day_of_month() / days_in_month())'
+        for: 1d
+        summary: "The cost of this month is above its share of the budget"
+        test: { interval: 60m, at: 14400, fires: { 'platform_cost_month_to_date': "900x240", 'platform_cost_budget': "1000x240" }, silent: { 'platform_cost_month_to_date': "200x240", 'platform_cost_budget': "1000x240" } }
+      - name: CpuReservedAndUnused
+        severity: P4
+        basis: "PDF p.15 (optimisation), limit ASSUMED"
+        expr: 'sum by (namespace) (rate(container_cpu_usage_seconds_total{container!=""}[1d])) / sum by (namespace) (kube_pod_container_resource_requests{resource="cpu"}) < 0.2'
+        for: 1d
+        summary: "{{ $labels.namespace }} uses {{ $value | humanizePercentage }} of the CPU that is reserved for it"
+        test: { interval: 60m, at: 4320, fires: { 'container_cpu_usage_seconds_total{namespace="n",pod="p",container="c"}': "0+360x80", 'kube_pod_container_resource_requests{namespace="n",pod="p",container="c",resource="cpu"}': "1x80" }, silent: { 'container_cpu_usage_seconds_total{namespace="n",pod="p",container="c"}': "0+1000x80", 'kube_pod_container_resource_requests{namespace="n",pod="p",container="c",resource="cpu"}': "1x80" } }
+      - name: Watchdog
+        severity: none
+        basis: ASSUMED
+        expr: 'vector(1)'
+        notify: heartbeat
+        summary: "Always fires. If it stops arriving, a service outside of the platform pages: then Prometheus or Alertmanager is gone"
+        test: { at: 1, fires: { up: "1x1" }, silent: none }

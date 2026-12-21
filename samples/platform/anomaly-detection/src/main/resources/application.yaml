@@ -11,6 +11,6 @@ anomaly-detection:
     schedule: "0 0 * * * *" # every hour [PDF p.33]
     window: 24h
     minimum: 5000
-management.metrics.distribution.slo.model_inference: 250us,500us,1ms,2ms,5ms,10ms
+management.metrics.distribution.slo.model_inference: 250us,500us,1ms,2ms,5ms,8ms,10ms # 8 ms: alert ModelSlow, 10 ms: the limit of the brief
 management.endpoints.web.exposure.include: health,prometheus
 management.endpoint.health.probes.enabled: true

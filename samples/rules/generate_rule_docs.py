@@ -71,6 +71,6 @@ M = ["# Rule monitoring (generated)", "", "Generated from configs/rules/monitori
 M += [f"| {x['name']} | {'yes' if x['live'] else 'daily'} | {x['meaning']} | {('`' + x['expr'] + '`') if 'expr' in x else 'analytics read model'} |" for x in m["metrics"]]
 M += ["", "## Alerts", "", f"Thresholds: {m['thresholds_basis']}.", "", "| Alert | Severity | Condition | Likely cause | First action |", "|---|---|---|---|---|"]
 M += [f"| {a['name']} | {a['severity']} | {a['metric']} {a['condition']} | {a['likely']} | {a['action']} |" for a in m["alerts"]]
-M += ["", "## Dashboard", "", "One row per rule: trigger rate with its 7 day average, undecided rate, p99 latency, precision and false positive rate by cohort, simulated precision for comparison, version and mode. Sorted by the number of false positives. The Grafana JSON follows on Day 12."]
+M += ["", "## Dashboard", "", "One row per rule: trigger rate with its 7 day average, undecided rate, p99 latency, precision and false positive rate by cohort, simulated precision for comparison, version and mode. Grafana: row Rules of [Fraud Detection](../../configs/grafana/fraud-detection.json)."]
 pathlib.Path("docs/06-rules/monitoring.md").write_text("\n".join(M) + "\n", encoding="utf-8")
 print(f"wrote docs/06-rules/rule-catalogue.md ({len(rules)} rules) and diagrams/rules/lifecycle.md")

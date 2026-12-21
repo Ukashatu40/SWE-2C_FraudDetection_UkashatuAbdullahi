@@ -35,13 +35,13 @@ def comm_matrix(m):
             "## Calls", ""]
     out += table(["Callee", "Method", "Caller", "Deadline", "Kind", "Scope of the user"],
                  [[c["callee"], f"`{short(c['path'])}`", c["caller"], f"{c['deadline_ms']} ms", c["class"], f"`{c['scope']}`" if c["scope"] else "-"] for c in sorted(m.calls, key=lambda c: (c["callee"], c["path"], c["caller"]))])
-    out += ["## Kafka", "", "The name in the client certificate is the name of the service. Permissions: [acls.yaml](../../configs/kafka/acls.yaml).", ""]
+    out += ["## Kafka", "", "The name in the client certificate is the name of the service. The exporter that measures the lag may describe topics and groups and read no message. Permissions: [acls.yaml](../../configs/kafka/acls.yaml).", ""]
     out += table(["Service", "Writes", "Reads"], [[s, "<br>".join(m.produces(s)) or "-", "<br>".join(sorted({t for t, _ in m.consumes(s)})) or "-"] for s in services])
     out += ["## Databases and the outside", "", "Databases are not part of the mesh. They use their own TLS and a login per service. External names can only be reached through the exit gateway.", ""]
     out += table(["Service", "Zone", "Database", "Outside", "Personal data that leaves"],
                  [[s, v["zone"], "<br>".join(n for n, _ in m.store_names(s)) or "-", "<br>".join(v.get("external", [])) or "-",
                    "<br>".join(f"{e}: {m.mesh['external'][e]['personal_data']}" for e in v.get("external", [])) or "-"] for s, v in m.services.items()])
-    out += ["Every service also reaches DNS, istiod, Vault and the telemetry collector. Prometheus may read `/actuator/prometheus` of every service.", "",
+    out += ["Every service also reaches DNS, istiod, Vault and the telemetry collector. Prometheus may read `/actuator/prometheus` of every service. The detection probe may call `ComputeScore` of risk-scoring and nothing else ([ADR-024](../adr/ADR-024-detection-rate-alert.md)).", "",
             "## Limits", "",
             "Open calls = calls per second x deadline / pods of the caller x 2. No call lives longer than its deadline, so more open calls than this mean an overload, and the caller gets an error at once. "
             "Limit per pod = share of the peak x 3. ASSUMED until the load test of Day 14.", ""]
@@ -78,7 +78,7 @@ def compliance(m):
            "so the rule holds even if the routing in front is wrong ([ADR-019](../adr/ADR-019-one-cell-per-jurisdiction.md)).", ""]
     cells = d["jurisdictions"]
     labels = [("markets", "Markets"), ("home", "Home"), ("second_site", "Second site"), ("data_leaves", "May data leave"), ("retention_years", "Retention in years"), ("erasure", "Erasure"), ("lawful_basis", "Lawful basis"),
-              ("step_up", "Second factor"), ("reports", "Reports")]
+              ("step_up", "Second factor"), ("reports", "Reports"), ("notices", "Notice after a data breach")]
     out += table(["", *[c["name"] for c in cells.values()]], [[f"**{label}**", *[link(", ".join(c[key]) if isinstance(c[key], list) else c[key]) for c in cells.values()]] for key, label in labels])
     out += ["## Where the rules disagree", ""] + table(["Conflict", "Answer"], [[c["topic"], link(c["answer"])] for c in d["conflicts"]])
     out += ["## Retention", "", "Basis: LAW with its source, the page of the brief, or ASSUMED. The deletion jobs are designed, not built, except for the graph (job GM-01).", ""]

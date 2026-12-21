@@ -16,6 +16,9 @@ request: # ASSUMED
   idle_timeout_s: 60
   streams_per_connection: 100
 
+# Histogram of the payments as the gateway sees them. 40, 140 and 190 are the SLA of 50, 150 and 200 ms [PDF p.15] less the
+# 10 ms that the gateway needs itself (MEASURED p99 8.3 ms, docs/05-apis/gateway-test-report.md).
+latency_limits_ms: [5, 10, 25, 40, 50, 75, 100, 140, 150, 190, 200, 250, 500, 1000, 2500, 10000]
 guard: { timeout_ms: 50 } # no answer means 503. A request is never let through unchecked
 cache: { route: get-risk-score, timeout_ms: 20 } # without the cache the request goes on to the service
 

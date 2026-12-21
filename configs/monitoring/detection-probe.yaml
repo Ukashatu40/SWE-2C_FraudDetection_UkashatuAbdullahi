@@ -1,0 +1,71 @@
+# Known attacks that the detection probe replays (Day 12). ADR-024 explains why.
+#
+# The real detection rate is known only after 30 to 90 days [PDF pp.15, 17]. The probe answers a smaller question within
+# minutes: does the platform still catch the attacks it is known to catch? It sends invented payments straight to
+# risk-scoring, which stores and publishes nothing. Their ids are new in every round, so they touch no real card. What
+# is left behind are counters in feature-store, which end by themselves.
+#
+# Values are the JSON form of fraud.common.v1.EnrichedTransaction. {round} becomes the id of the round, {step} the number
+# of the payment. A step repeats the payment of the one before it with its own changes.
+version: 1
+every_s: 300 # 17 payments per round are about 0.2% of the average load of 28 per second, so they do not distort the statistics
+alert_below: 0.8 # [PDF p.15]; with 6 attacks: one may be missed, two may not
+
+defaults:
+  core:
+    transaction_id: "probe-{round}-{scenario}-{step}"
+    card_number_hash: "probe-{round}-{scenario}"
+    device_fingerprint_hash: "probe-device-{round}-{scenario}"
+    market: IN
+    channel: CHANNEL_ECOMMERCE
+    merchant: { merchant_id: "probe-merchant", mcc: "5411", country: IN }
+  base_amount: { amount_minor: "90000", currency: INR }
+  profile: { customer_hash: "probe-customer-{round}-{scenario}", account_hash: "probe-account-{round}-{scenario}", home_country: IN, card_age_days: 900, avg_amount_90d_minor: "100000", stddev_amount_90d_minor: "60000", usual_hours: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23] }
+  device: { is_new_device: false, fingerprint_match_score: 0.97 }
+  ip: { ip_hash: "probe-ip-{round}-{scenario}", country: IN }
+
+scenarios:
+  # If everything is declined, every attack is "caught". This payment must pass, or the round proves nothing.
+  - id: honest-payment
+    fraud: false
+    shows: "ordinary payment of a known customer"
+    steps:
+      - {}
+
+  - id: account-takeover
+    fraud: true
+    shows: "large payment for electronics from a new device behind a VPN; needs the model and the rules DEV-001, DEV-002"
+    steps:
+      - { base_amount: { amount_minor: "9000000" }, core: { merchant: { mcc: "5732" } }, device: { is_new_device: true, fingerprint_match_score: 0.3 }, ip: { is_vpn: true } }
+
+  - id: cloned-card
+    fraud: true
+    shows: "cash withdrawals in three countries within an hour, the Cosmos pattern [PDF p.24]; needs the windows of feature-store and GEO-002"
+    steps:
+      - { core: { channel: CHANNEL_ATM, merchant: { mcc: "6011", country: IN } } }
+      - { core: { channel: CHANNEL_ATM, merchant: { mcc: "6011", country: TH } } }
+      - { core: { channel: CHANNEL_ATM, merchant: { mcc: "6011", country: GB } } }
+
+  - id: listed-card
+    fraud: true
+    shows: "card on the list of confirmed compromised cards; needs the watchlist and WL-001"
+    steps:
+      - { core: { card_number_hash: sample-card-confirmed } }
+
+  - id: rapid-spending
+    fraud: true
+    shows: "seven payments of one card within ten minutes; needs the windows and VEL-001"
+    steps: [{}, {}, {}, {}, {}, {}, {}]
+
+  - id: test-then-buy
+    fraud: true
+    shows: "a payment of 50 INR, then electronics for 60,000 INR [PDF p.18]; needs the windows and MCC-003"
+    steps:
+      - { base_amount: { amount_minor: "5000" } }
+      - { base_amount: { amount_minor: "6000000" }, core: { merchant: { mcc: "5732" } } }
+
+  - id: large-foreign-payment
+    fraud: true
+    shows: "large payment at a merchant abroad; needs AMT-002"
+    steps:
+      - { base_amount: { amount_minor: "20000000" }, core: { merchant: { mcc: "5732", country: GB } }, card: { is_international: true, issuing_country: IN } }

@@ -47,6 +47,7 @@ class AdmitRequestTest {
              "merchant":{"merchantId":"m-1","mcc":"5411","country":"IN"},"transactionTime":"2026-12-20T10:00:00Z","market":"IN"}""";
 
     private final List<String> events = new ArrayList<>();
+    private final List<String> answered = new ArrayList<>();
     private final Clients clients = new Clients(List.of(new Client("large", "large-acquirer", Set.of(), Optional.empty()), new Client("issuer", "issuer-core", Set.of(), Optional.empty()),
             new Client("old", "legacy", Set.of("IN"), Optional.of(new ApiKey(Clients.sha256(KEY), List.of("198.51.100.0/24"), LocalDate.parse("2026-12-31"))))));
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
@@ -56,6 +57,11 @@ class AdmitRequestTest {
         return new AdmitRequest(CONFIG.routes(), new Authenticator(clients, clock), clients, CONFIG.contracts(), new LocalLimiter(1, clock), SCHEMAS, id -> Optional.of("token-of-" + id), new Observer() {
             @Override
             public void finished(String route, String outcome, long nanos) {}
+
+            @Override
+            public void answered(Caller caller, String route, String outcome) {
+                answered.add(caller.account() + " " + route + " " + outcome);
+            }
 
             @Override
             public void refused(String route, Refusal reason, Optional<Caller> caller, Optional<Tier> tier, String address, String correlationId) {
@@ -140,6 +146,7 @@ class AdmitRequestTest {
         assertThat(reason(admit.admit(get(path, query, machine("issuer", "risk:read"))))).isEqualTo(Refusal.NOT_ALLOWED);
         assertThat(admit.admit(get(path, query, machine("issuer", "risk:read risk:explain")))).isInstanceOf(Allowed.class);
         assertThat(admit.admit(get(path, "includeExplanation=false", machine("issuer", "risk:read")))).isInstanceOf(Allowed.class);
+        assertThat(answered).as("who reads what").endsWith("issuer get-risk-score ALLOWED").contains("issuer get-risk-score NOT_ALLOWED");
     }
 
     @Test

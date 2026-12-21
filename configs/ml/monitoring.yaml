@@ -1,4 +1,4 @@
-# Monitoring of the models [PDF pp.11, 15, 33]. Days 12 and 13 derive Prometheus rules and dashboards from this file.
+# Monitoring of the models [PDF pp.11, 15, 33]. The alerts are in configs/monitoring/alerts.yaml with the same names; samples/monitoring/check_monitoring.py compares them.
 # source prometheus: live, from the anomaly-detection pods. source analytics: daily, from scores and labels.
 version: 1
 drift:
@@ -13,7 +13,7 @@ metrics:
   - {name: score_drift, source: prometheus, meter: model_score_ks, expr: 'quantile by (version) (0.5, model_score_ks)', meaning: "KS distance between the score distribution now and in validation"}
   - {name: inference_p99, source: prometheus, meter: model_inference, expr: 'histogram_quantile(0.99, sum by (version, mode, le) (rate(model_inference_seconds_bucket[5m])))', meaning: "models and SHAP values, without reading features"}
   - {name: defaulted_share, source: prometheus, meter: model_inputs_defaulted_total, expr: 'sum(rate(model_inputs_defaulted_total[5m])) / sum(rate(model_inference_seconds_count{mode="active"}[5m]))', meaning: "scores that used a default for an input"}
-  - {name: alert_share, source: prometheus, meter: model_score, expr: '1 - sum by (version, mode) (rate(model_score_bucket{le="0.2"}[1h])) / sum by (version, mode) (rate(model_score_count[1h]))', meaning: "share of transactions with a score of 200 or more"}
+  - {name: alert_share, source: prometheus, meter: model_score_points, expr: '1 - sum by (version, mode) (rate(model_score_points_bucket{le=~"200([.]0)?"}[1h])) / sum by (version, mode) (rate(model_score_points_count[1h]))', meaning: "share of transactions with a score of 200 or more"}
   - {name: shadow_dropped_rate, source: prometheus, meter: model_shadow_dropped_total, expr: 'sum(rate(model_shadow_dropped_total[5m]))', meaning: "challenger scores skipped under load"}
   - {name: case_precision, source: analytics, meaning: "share of reviewed cases that analysts confirm as fraud; available within hours"}
   - {name: weekly_detection_rate, source: analytics, meaning: "share of confirmed fraud that was not approved, for the newest week whose labels are at least 30 days old"}

@@ -1,0 +1,262 @@
+# The four dashboards [PDF p.35] (Day 12). samples/monitoring/generate_monitoring.py writes them to configs/grafana.
+# Each one answers one question, and its first row is enough to answer it. One axis per panel; a limit is drawn as a line.
+# "series" fixes the colour of a name, so that it never changes when another series disappears.
+version: 1
+dashboards:
+  - uid: fraud-transactions
+    title: Transaction Processing
+    question: "Are payments screened in time and without errors?"
+    audience: "person on duty, service teams"
+    areas: [decision-path, events]
+    refresh: 10s
+    range: now-1h
+    rows:
+      - title: "Now"
+        panels:
+          - { title: Payments per second, type: stat, unit: reqps, why: "payments that reach the gateway", queries: [{ expr: 'payments:requests:rate1m' }] }
+          - { title: Payments without an answer, type: stat, unit: percentunit, decimals: 2, why: "share in the last 5 minutes", limit: { warn: 0.001, at: 0.01, basis: "0.1% target, 1% alert [PDF p.15]" }, queries: [{ expr: 'payments:errors:ratio_rate5m' }] }
+          - { title: Slower than 200 ms, type: stat, unit: percentunit, decimals: 2, why: "share in the last 5 minutes. p99 is kept while this is below 1%", limit: { at: 0.01, basis: "p99 below 200 ms [PDF p.15]" }, queries: [{ expr: 'payments:slower_than:ratio_rate5m{le=~"190([.]0)?"}' }] }
+          - { title: Error budget left, type: stat, unit: percentunit, decimals: 0, why: "of the 4.3 minutes per 30 days. Below 0 no releases except repairs", limit: { at: 0, warn: 0.5, good_below: false, basis: "99.99% [PDF p.15]" }, trend: false, queries: [{ expr: '1 - avg_over_time(payments:errors:ratio_rate1h[30d]) / 0.0001' }] }
+          - { title: Oldest event not in Kafka, type: stat, unit: s, why: "decisions go on, but cases, graph and audit wait", limit: { at: 60, basis: "alert OutboxGrowing" }, queries: [{ expr: 'max(outbox_oldest_seconds)' }] }
+      - title: "Speed"
+        panels:
+          - title: Payment at the gateway
+            type: timeseries
+            unit: ms
+            why: "time until ingestion has answered. The gateway adds up to 10 ms"
+            series: [p50, p95, p99]
+            queries:
+              - { expr: 'histogram_quantile(0.5, sum by (le) (rate(envoy_cluster_upstream_rq_time_bucket{envoy_cluster_name="transaction-ingestion"}[5m])))', legend: p50 }
+              - { expr: 'histogram_quantile(0.95, sum by (le) (rate(envoy_cluster_upstream_rq_time_bucket{envoy_cluster_name="transaction-ingestion"}[5m])))', legend: p95 }
+              - { expr: 'histogram_quantile(0.99, sum by (le) (rate(envoy_cluster_upstream_rq_time_bucket{envoy_cluster_name="transaction-ingestion"}[5m])))', legend: p99 }
+          - title: p99 per service
+            type: timeseries
+            unit: s
+            why: "which step costs the time. Every service waits for those it calls"
+            series: [transaction-ingestion, risk-scoring, rule-engine, anomaly-detection, graph-analysis, feature-store, customer-profile]
+            queries: [{ expr: 'max by (job) (service:grpc_latency:p99_5m{job!="gateway-guard"})', legend: "{{job}}" }]
+      - title: "Results"
+        panels:
+          - title: Payments by result
+            type: timeseries
+            unit: reqps
+            stack: true
+            why: "what ingestion answered"
+            series: [AUTO_APPROVE, STEP_UP_AUTH, MANUAL_REVIEW, AUTO_DECLINE, REPLAY, INVALID, NOT_ALLOWED, UNAVAILABLE]
+            queries: [{ expr: 'sum by (result) (rate(submission_seconds_count{result=~"AUTO_APPROVE|STEP_UP_AUTH|MANUAL_REVIEW|AUTO_DECLINE|REPLAY|INVALID|NOT_ALLOWED|UNAVAILABLE"}[5m]))', legend: "{{result}}" }]
+          - title: Failed calls between services
+            quiet: true # empty while nothing is wrong or nothing was found
+            type: timeseries
+            unit: reqps
+            why: "seen by the caller. A fallback takes over, except for ComputeScore"
+            series: [ComputeScore, Evaluate, Score, AnalyseRelationships, GetFeatures, GetProfile]
+            queries: [{ expr: 'sum by (call) (rate(service_calls_failed_total[5m]))', legend: "{{call}}" }]
+      - title: "Clients and limits"
+        panels:
+          - title: Clients, last 5 minutes
+            type: table
+            why: "payments per second and the share that was declined. Above 5% the limit of the client is halved"
+            sort: Payments per second
+            queries: [{ expr: 'sum by (client_id) (rate(client_decisions_total[5m]))', legend: Payments per second, unit: reqps }, { expr: 'client:declined:ratio_rate5m', legend: Declined, unit: percentunit }]
+          - title: Requests over a limit
+            type: timeseries
+            unit: reqps
+            why: "by tier: the client, the address, the endpoint or everything together"
+            series: [CLIENT, ADDRESS, ENDPOINT, GLOBAL]
+            queries: [{ expr: 'sum by (tier) (rate(gateway_rate_limited_total[5m]))', legend: "{{tier}}" }]
+
+  - uid: fraud-detection
+    title: Fraud Detection
+    question: "Do we still catch fraud, and do we leave honest customers alone?"
+    audience: "fraud analysts, model and rule owners, person on duty"
+    areas: [detection]
+    refresh: 30s
+    range: now-6h
+    rows:
+      - title: "Now"
+        panels:
+          - { title: Known attacks caught, type: stat, unit: percentunit, decimals: 0, why: "replay of known attacks, newest round (ADR-024)", limit: { at: 0.8, good_below: false, basis: "80% [PDF p.15]" }, queries: [{ expr: 'detection:probe:ratio' }] }
+          - { title: Honest payment, type: stat, why: "control of the replay: it has to be approved", limit: { at: 1, good_below: false, basis: "ADR-024" }, trend: false, mapping: { 0: stopped, 1: approved }, queries: [{ expr: 'min(detection_probe_correct{fraud="false"})' }] }
+          - { title: Confirmed fraud caught, type: stat, unit: percentunit, decimals: 1, why: "newest week whose labels are at least 30 days old", limit: { at: 0.95, warn: 0.8, good_below: false, basis: "95% target, 80% alert [PDF p.15]" }, queries: [{ expr: 'detection_rate{cohort="week_30d"}' }] }
+          - { title: Genuine payments stopped, type: stat, unit: percentunit, decimals: 2, why: "false positives, by the outcome of analysts", limit: { at: 0.005, basis: "0.5% [PDF p.15]" }, queries: [{ expr: 'false_positive_rate' }] }
+          - { title: Decisions with all signals, type: stat, unit: percentunit, decimals: 2, why: "rules, model and graph all answered, last hour", limit: { at: 0.995, good_below: false, basis: "99.5%, TARGET" }, queries: [{ expr: 'decisions:full_signal:ratio_rate1h' }] }
+      - title: "Decisions"
+        panels:
+          - title: Share of each action
+            type: timeseries
+            unit: percentunit
+            stack: true
+            why: "how payments are decided"
+            series: [approve, step-up, review, decline]
+            queries:
+              - { expr: 'sum(rate(decision_seconds_count{action="DECISION_ACTION_AUTO_APPROVE"}[5m])) / scalar(sum(rate(decision_seconds_count[5m])))', legend: approve }
+              - { expr: 'sum(rate(decision_seconds_count{action="DECISION_ACTION_STEP_UP_AUTH"}[5m])) / scalar(sum(rate(decision_seconds_count[5m])))', legend: step-up }
+              - { expr: 'sum(rate(decision_seconds_count{action="DECISION_ACTION_MANUAL_REVIEW"}[5m])) / scalar(sum(rate(decision_seconds_count[5m])))', legend: review }
+              - { expr: 'sum(rate(decision_seconds_count{action="DECISION_ACTION_AUTO_DECLINE"}[5m])) / scalar(sum(rate(decision_seconds_count[5m])))', legend: decline }
+          - title: Payments that were stopped
+            type: timeseries
+            unit: percentunit
+            why: "today and a week ago. A sudden change in either direction is a reason to look"
+            series: [now, a week ago]
+            queries: [{ expr: 'decisions:stopped:ratio_rate15m', legend: now }, { expr: 'decisions:stopped:ratio_rate15m offset 1w', legend: a week ago }]
+          - title: Decisions without an engine
+            type: timeseries
+            unit: percentunit
+            why: "partial means that the engine answered without some inputs"
+            series: [rules, ml, graph, "rules:partial", "ml:partial", "graph:partial"]
+            limit: { at: 0.01, basis: "1%, alerts of the fallbacks" }
+            queries: [{ expr: 'decisions:missing:ratio_rate2m', legend: "{{reason}}" }]
+      - title: "Known attacks"
+        panels:
+          - title: Newest round of the replay
+            type: table
+            why: "1 is right, 0 is wrong, empty is no answer"
+            queries: [{ expr: 'min by (scenario, fraud) (detection_probe_correct)', legend: Correct }]
+          - title: Fraud patterns found in the graph
+            quiet: true # empty while nothing is wrong or nothing was found
+            type: timeseries
+            unit: cpm
+            why: "templates of Day 9, per minute"
+            queries: [{ expr: 'sum by (template) (rate(graph_template_matches_total[15m])) * 60', legend: "{{template}}" }]
+      - title: "Rules"
+        height: 12
+        panels:
+          - title: Rules
+            type: table
+            why: "one row per active rule. Precision needs labels and arrives 30 to 90 days later"
+            sort: Triggers now
+            queries:
+              - { expr: 'rule:triggered:ratio_rate15m', legend: Triggers now, unit: percentunit }
+              - { expr: 'avg_over_time(rule:triggered:ratio_rate15m[7d])', legend: Average of 7 days, unit: percentunit }
+              - { expr: 'rule:undecided:ratio_rate15m', legend: Undecided, unit: percentunit }
+              - { expr: 'histogram_quantile(0.99, sum by (rule, le) (rate(rule_evaluation_seconds_bucket{mode="active"}[5m])))', legend: p99, unit: s }
+      - title: "Rules with labels"
+        panels:
+          - title: Precision per rule
+            type: table
+            why: "confirmed fraud among the flagged payments, next to the simulation"
+            queries: [{ expr: 'min by (rule) (rule_precision)', legend: Precision, unit: percentunit }, { expr: 'rule_precision_simulated', legend: Simulated, unit: percentunit }]
+      - title: "Model"
+        panels:
+          - title: Time of the model, p99
+            type: timeseries
+            unit: s
+            why: "models and SHAP values, per version. shadow is the challenger"
+            limit: { at: 0.01, basis: "10 ms [PDF p.15]" }
+            queries: [{ expr: 'model:inference:p99_5m', legend: "{{version}} {{mode}}" }]
+          - title: Inputs that moved most (PSI)
+            quiet: true # empty while nothing is wrong or nothing was found
+            type: bargauge
+            why: "ten largest, against the training data. Appears after 5,000 payments"
+            limit: { warn: 0.1, at: 0.25, basis: "0.25 [PDF p.33]" }
+            queries: [{ expr: 'topk(10, max by (feature) (quantile by (version, feature) (0.5, model_input_psi)))', legend: "{{feature}}" }]
+          - title: Scores of 200 and more
+            type: timeseries
+            unit: percentunit
+            why: "share per version. Champion and challenger side by side"
+            queries: [{ expr: '1 - sum by (version, mode) (rate(model_score_points_bucket{le=~"200([.]0)?"}[1h])) / sum by (version, mode) (rate(model_score_points_count[1h]))', legend: "{{version}} {{mode}}" }]
+
+  - uid: fraud-cases
+    title: Case Management
+    question: "Are suspicious payments decided in time and well?"
+    audience: "lead of the fraud analysts"
+    areas: [cases]
+    refresh: 1m
+    range: now-24h
+    rows:
+      - title: "Now"
+        panels:
+          - { title: Payments sent to review, type: stat, unit: cpm, quiet: true, why: "new work per minute, from risk-scoring", queries: [{ expr: 'sum(rate(decision_seconds_count{action="DECISION_ACTION_MANUAL_REVIEW"}[15m])) * 60' }] }
+          - { title: Open cases, type: stat, why: "all priorities", queries: [{ expr: 'sum(case_open)' }] }
+          - { title: Oldest payment on hold, type: stat, unit: s, why: "a customer waits for this decision", limit: { warn: 7200, at: 10800, basis: "4 hours [PDF p.12], alert after 3" }, queries: [{ expr: 'max(case_review_oldest_seconds)' }] }
+          - { title: Oldest alert without a case, type: stat, unit: s, why: "time from alert to case", limit: { at: 900, basis: "alert CaseBacklog" }, queries: [{ expr: 'max(case_alert_oldest_unopened_seconds)' }] }
+          - { title: Workflows that need a person, type: stat, why: "freeze, block or chargeback that ran out of retries", limit: { at: 1, basis: "alerts of the sagas" }, queries: [{ expr: 'sum(saga_attention_required)' }] }
+      - title: "Flow"
+        panels:
+          - title: Open cases by priority
+            type: timeseries
+            stack: true
+            why: "is the work growing?"
+            series: [critical, high, medium, low]
+            queries: [{ expr: 'sum by (priority) (case_open)', legend: "{{priority}}" }]
+          - title: Closed cases by outcome
+            type: timeseries
+            unit: cpm
+            stack: true
+            why: "per minute"
+            series: [confirmed_fraud, false_positive, inconclusive]
+            queries: [{ expr: 'sum by (disposition) (rate(case_resolved_total[1h])) * 60', legend: "{{disposition}}" }]
+          - title: Time until the decision
+            type: timeseries
+            unit: s
+            why: "from the alert to the decision of the analyst"
+            series: [p50, p95]
+            limit: { at: 14400, basis: "4 hours [PDF p.12]" }
+            queries: [{ expr: 'histogram_quantile(0.5, sum by (le) (rate(case_resolution_seconds_bucket[1h])))', legend: p50 }, { expr: 'histogram_quantile(0.95, sum by (le) (rate(case_resolution_seconds_bucket[1h])))', legend: p95 }]
+      - title: "Quality and people"
+        panels:
+          - { title: Cases confirmed as fraud, type: timeseries, unit: percentunit, why: "precision. Falls when rules or model get worse, weeks before the chargebacks arrive", queries: [{ expr: 'case_precision' }] }
+          - { title: Open cases per analyst, type: bargauge, why: "per team", queries: [{ expr: 'case_analyst_open', legend: "{{team}}" }] }
+          - { title: Message about a declined payment, type: timeseries, unit: s, why: "95% of the customers know after this time", limit: { at: 60, basis: "alert NotificationDelayed" }, queries: [{ expr: 'histogram_quantile(0.95, sum by (le) (rate(notification_delay_seconds_bucket{template="decline"}[5m])))' }] }
+      - title: "Back into detection"
+        panels:
+          - { title: Decisions of analysts that reached the graph, type: timeseries, unit: cpm, why: "confirmed fraud marks the device and the account for the next payment", queries: [{ expr: 'sum(rate(graph_update_lag_seconds_count{topic="fraud.cases.events"}[15m])) * 60' }] }
+          - { title: Unread messages of case management, type: timeseries, why: "alerts that wait in Kafka", limit: { at: 10000, basis: "10,000 [PDF p.15]" }, queries: [{ expr: 'sum(kafka_consumergroup_lag{consumergroup=~"case-management.*"})' }] }
+
+  - uid: fraud-infrastructure
+    title: Infrastructure
+    question: "Is something below the services about to fail?"
+    audience: "platform engineers; last row: weekly review"
+    areas: [platform, security, events]
+    refresh: 30s
+    range: now-6h
+    rows:
+      - title: "Now"
+        panels:
+          - { title: Sources that do not answer, type: stat, why: "pods and exporters that Prometheus cannot read", limit: { at: 1, basis: "alert TargetDown" }, queries: [{ expr: 'count(up == 0) or vector(0)' }] }
+          - { title: Open circuits, type: stat, why: "callers that have stopped calling", limit: { at: 1, basis: "alert CircuitOpen" }, queries: [{ expr: 'sum(circuit_breaker_open)' }] }
+          - { title: Largest backlog in Kafka, type: stat, why: "unread messages of the slowest consumer group", limit: { warn: 1000, at: 10000, basis: "1,000 per partition, alert at 10,000 [PDF p.15]" }, queries: [{ expr: 'max(sum by (consumergroup, topic) (kafka_consumergroup_lag))' }] }
+          - { title: Vault, type: stat, why: "without Vault no new pod starts", limit: { at: 1, good_below: false, basis: "alert VaultUnavailable" }, trend: false, mapping: { 0: sealed, 1: open }, queries: [{ expr: 'max(vault_core_unsealed)' }] }
+          - { title: Days until a certificate ends, type: stat, unit: d, why: "gateway and partner certificates", limit: { at: 14, good_below: false, basis: "alert CertificateExpiresSoon" }, trend: false, queries: [{ expr: 'min(envoy_server_days_until_first_cert_expiring)' }] }
+      - title: "Pods"
+        panels:
+          - title: Pods ready and wanted
+            type: table
+            why: "per deployment"
+            queries: [{ expr: 'sum by (namespace, deployment) (kube_deployment_status_replicas_available{namespace=~"fraud-.*"})', legend: Ready }, { expr: 'sum by (namespace, deployment) (kube_deployment_spec_replicas{namespace=~"fraud-.*"})', legend: Wanted }]
+          - { title: Memory of the limit, type: bargauge, unit: percentunit, why: "ten highest. At 100% the pod is killed", limit: { warn: 0.8, at: 0.95, basis: ASSUMED }, queries: [{ expr: 'topk(10, sum by (pod) (container_memory_working_set_bytes{namespace=~"fraud-.*",container!=""}) / sum by (pod) (kube_pod_container_resource_limits{namespace=~"fraud-.*",resource="memory"}))', legend: "{{pod}}" }] }
+          - { title: Restarts in the last hour, type: bargauge, why: "ten highest", limit: { at: 3, basis: "alert PodRestarts" }, queries: [{ expr: 'topk(10, sum by (pod) (increase(kube_pod_container_status_restarts_total{namespace=~"fraud-.*"}[1h])) > 0)', legend: "{{pod}}" }] }
+      - title: "Java"
+        panels:
+          - title: Heap in use
+            type: timeseries
+            unit: bytes
+            why: "largest pod of every service"
+            series: [transaction-ingestion, risk-scoring, rule-engine, anomaly-detection, graph-analysis, feature-store, gateway-guard, detection-probe]
+            queries: [{ expr: 'max by (job) (sum by (job, instance) (jvm_memory_used_bytes{area="heap"}))', legend: "{{job}}" }]
+          - title: Time spent on garbage collection
+            type: timeseries
+            unit: percentunit
+            why: "share of the time, worst pod"
+            series: [transaction-ingestion, risk-scoring, rule-engine, anomaly-detection, graph-analysis, feature-store, gateway-guard, detection-probe]
+            queries: [{ expr: 'max by (job) (sum by (job, instance) (rate(jvm_gc_pause_seconds_sum[5m])))', legend: "{{job}}" }]
+          - title: Database connections of ingestion
+            type: timeseries
+            why: "in use and waiting"
+            series: [in use, waiting]
+            queries: [{ expr: 'sum(hikaricp_connections_active)', legend: in use }, { expr: 'sum(hikaricp_connections_pending)', legend: waiting }]
+      - title: "Kafka and disks"
+        panels:
+          - { title: Unread messages per consumer group, type: timeseries, why: "all partitions together", limit: { at: 10000, basis: "10,000 [PDF p.15]" }, queries: [{ expr: 'topk(8, sum by (consumergroup) (kafka_consumergroup_lag))', legend: "{{consumergroup}}" }] }
+          - { title: Messages in dead letter topics, type: timeseries, why: "new ones per 5 minutes", queries: [{ expr: 'sum by (topic) (increase(kafka_topic_partition_current_offset{topic=~"fraud[.]dlq[.].+"}[5m]))', legend: "{{topic}}" }] }
+          - { title: Free disk, type: bargauge, unit: percentunit, why: "ten smallest", limit: { at: 0.15, good_below: false, basis: ASSUMED }, queries: [{ expr: '-1 * topk(10, -1 * kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes)', legend: "{{persistentvolumeclaim}}" }] }
+      - title: "Monitoring itself, and the weekly review (P4)"
+        panels:
+          - { title: Open alerts, type: timeseries, why: "by severity. Many alerts every day mean that people stop reading them", series: [P1, P2, P3, P4], queries: [{ expr: 'count by (severity) (ALERTS{alertstate="firing",severity=~"P[1-4]"})', legend: "{{severity}}" }] }
+          - { title: CPU in use of the reserved, type: bargauge, unit: percentunit, why: "per namespace. Below 20% is paid for and not used", limit: { at: 0.2, good_below: false, basis: "alert CpuReservedAndUnused" }, queries: [{ expr: 'sum by (namespace) (rate(container_cpu_usage_seconds_total{namespace=~"fraud-.*",container!=""}[1d])) / sum by (namespace) (kube_pod_container_resource_requests{namespace=~"fraud-.*",resource="cpu"})', legend: "{{namespace}}" }] }
+          - title: Cost of this month
+            type: timeseries
+            unit: currencyINR
+            why: "so far, and the budget of the whole month"
+            series: [cost, budget]
+            queries: [{ expr: 'platform_cost_month_to_date', legend: cost }, { expr: 'platform_cost_budget', legend: budget }]

@@ -38,6 +38,8 @@ platform:
   telemetry: { namespace: monitoring, app: otel-collector, ports: [4317] }
   prometheus: { namespace: monitoring, app: prometheus, service_account: prometheus }
   alertmanager: { namespace: monitoring, app: alertmanager, service_account: alertmanager } # may only tell the gateway about an attack (Day 11)
+  detection_probe: { namespace: monitoring, app: detection-probe, service_account: detection-probe, calls: /fraud.services.v1.RiskScoringService/ComputeScore } # replays known attacks (Day 12, ADR-024)
+  kafka_exporter: { namespace: monitoring, app: kafka-exporter } # measures the lag (Day 12). Sees names and numbers of messages, never a message
   egress_gateway: { namespace: istio-egress, app: egress-gateway, ports: [8443] }
 
 # replicas: smallest number of pods in production (ASSUMED until the load test of Day 14). It sizes the pools.

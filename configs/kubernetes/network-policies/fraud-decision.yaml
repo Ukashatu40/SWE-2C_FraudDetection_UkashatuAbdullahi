@@ -51,6 +51,16 @@ spec:
     ports:
     - protocol: TCP
       port: 8080
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      podSelector:
+        matchLabels:
+          app: detection-probe
+    ports:
+    - protocol: TCP
+      port: 9090
   egress:
   - to:
     - namespaceSelector:

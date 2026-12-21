@@ -5,7 +5,7 @@
 # Needs: pip install grpcio-tools protobuf pyyaml googleapis-common-protos jsonschema openapi-spec-validator
 #        npm ci --prefix samples/event-model          (Mermaid check)
 #        brew install bufbuild/buf/buf                (schema lint)
-#        Docker                                       (Istio, Vault and Envoy checks)
+#        Docker                                       (Istio, Vault, Envoy, Prometheus and Alertmanager checks)
 # A missing optional tool is reported as SKIPPED. With CI=true it is a failure.
 #
 # The schemas are compiled first because most checks read the descriptor. The remaining checks only
@@ -57,6 +57,11 @@ istio_files() {
   "${tool[@]}" analyze --use-kube=false /c/istio /c/kubernetes && "${tool[@]}" validate -f /c/istio && echo "istioctl: no findings"
 }
 
+alert_rules() {
+  docker_runs || { skip "Docker does not run"; return; }
+  python samples/monitoring/rules_test.py
+}
+
 vault_policies() {
   docker_runs || { skip "Docker does not run"; return; }
   python samples/security/vault_test.py
@@ -78,7 +83,7 @@ generated_docs() {
   local copy="$WORK/copy" rc=0 dir gen
   mkdir -p "$copy"
   tar --exclude=node_modules --exclude=target --exclude=samples/platform/data/out -cf - configs docs diagrams api-specs samples | tar -xf - -C "$copy" || return 1
-  for gen in samples/event-model/generate_*.py samples/audit/generate_*.py samples/rules/generate_*.py samples/ml/generate_*.py samples/graph/generate_*.py samples/security/generate_*.py samples/gateway/generate_*.py samples/api-contracts/build_openapi.py; do
+  for gen in samples/event-model/generate_*.py samples/audit/generate_*.py samples/rules/generate_*.py samples/ml/generate_*.py samples/graph/generate_*.py samples/security/generate_*.py samples/gateway/generate_*.py samples/monitoring/generate_*.py samples/api-contracts/build_openapi.py; do
     (cd "$copy" && python "$gen") || { echo "generator failed: $gen"; rc=1; }
   done
   for dir in configs docs diagrams api-specs; do
@@ -107,6 +112,7 @@ start "read models" python samples/event-model/check_read_models.py $MODEL $TOPI
 start "audit design" python samples/audit/check_audit_design.py $MODEL configs/audit/audit-design.yaml "$DESC"
 start "audit hash chain" python samples/audit/hash_chain_demo.py
 start "Cosmos case demo" python samples/cases/cosmos_demo.py
+start "Target case demo" python samples/cases/target_demo.py
 start "rule catalogue" python samples/rules/check_rules.py "$DESC"
 start "ML and fallbacks" python samples/ml/check_ml.py
 start "graph design" python samples/graph/check_graph.py
@@ -114,6 +120,8 @@ start "security design" python samples/security/check_security.py
 start "Istio files" istio_files
 start "gateway design" python samples/gateway/check_gateway.py
 start "Envoy configuration" envoy_config
+start "monitoring design" python samples/monitoring/check_monitoring.py
+start "alert rules" alert_rules
 start "Vault policies" vault_policies
 start "gRPC contracts" python samples/api-contracts/check_grpc_contracts.py "$DESC" $POLICIES $ROUTES
 start "OpenAPI" python -W ignore samples/api-contracts/check_openapi.py "$DESC" api-specs/openapi/fraud-api.v1.yaml $ROUTES $POLICIES

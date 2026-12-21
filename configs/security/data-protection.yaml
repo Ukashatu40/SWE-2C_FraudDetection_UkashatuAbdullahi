@@ -15,6 +15,9 @@ sources:
   rbi-storage: { name: "RBI FAQ on Storage of Payment System Data (circular of 6 April 2018)", url: "https://www.rbi.org.in/Scripts/FAQDisplay.aspx?Id=130", read: 2026-12-20 }
   fiu: { name: "FIU-IND FAQ on the PMLA and the Maintenance of Records Rules 2005", url: "https://fiuindia.gov.in/files/FAQs/FAQs.html", read: 2026-12-20 }
   gdpr-17: { name: "GDPR Article 17(3)(b)", url: "https://eur-lex.europa.eu/eli/reg/2016/679/oj", read: 2026-12-20 }
+  gdpr-33: { name: "GDPR Article 33 (known text, page not opened again)", url: "https://eur-lex.europa.eu/eli/reg/2016/679/oj", read: 2026-12-20 }
+  cert-in: { name: "Report on the CERT-In directions of 28 April 2022 (secondary source)", url: "https://www.hunton.com/privacy-and-cybersecurity-law-blog/2022/05/02/india-to-require-cybersecurity-incident-reporting-within-six-hours/", read: 2026-12-20 }
+  dpdp-7: { name: "DPDP Rules 2025, rule 7, with its start date (secondary source)", url: "https://www.dpdpa.com/dpdparules/rule7.html", read: 2026-12-20 }
   edpb-li: { name: "EDPB Guidelines 1/2024 on legitimate interest, version 2, November 2026, sections 4.3 and 4.7", url: "https://www.edpb.europa.eu/system/files/2026-11/edpb_guidelines_202401_legitimateinterest_v2_en.pdf", read: 2026-12-20 }
   dpdp: { name: "PIB on the Digital Personal Data Protection Rules, 14 November 2025", url: "https://pib.gov.in/PressReleasePage.aspx?PRID=2190655", read: 2026-12-20 }
 
@@ -133,6 +136,7 @@ jurisdictions:
     lawful_basis: "Duties under RBI directions and PMLA; DPDP Act for the rest (Rules of 14 November 2025, in phases over 18 months)"
     step_up: "Two factors for every domestic digital payment, one of them dynamic, unless exempt [rbi-auth]"
     reports: "Fraud return (FMR) for every case classified as fraud, any amount, within 14 days [rbi-fraud 49]. Disputed and attempted payment fraud to CPFIR [rbi-fraud 48]. STR to FIU-IND within 7 working days after the suspicion is confirmed [fiu]"
+    notices: "CERT-In within 6 hours after the incident was noticed [cert-in]. From May 2027 also the Data Protection Board: at once, and in detail within 72 hours [dpdp-7]. Duties of RBI and the card networks: not checked"
     review: true
   EU:
     name: "European Union"
@@ -145,6 +149,7 @@ jurisdictions:
     lawful_basis: "Legitimate interest with a written balancing test. It must name the kind of fraud; 'combating fraud' is not enough [edpb-li, 103 and 105]. Article 22 applies to automatic declines"
     step_up: "Strong customer authentication under PSD2 (not checked in detail)"
     reports: "To the national authority (not checked in detail)"
+    notices: "Supervisory authority within 72 hours where feasible, GDPR Article 33 [gdpr-33]. PSD2, DORA and the card networks: not checked"
     review: true
   SG:
     name: "Singapore and Southeast Asia"
@@ -157,6 +162,7 @@ jurisdictions:
     lawful_basis: "Not checked"
     step_up: "Policy of the issuer"
     reports: "Not checked"
+    notices: "Not checked"
     review: true
 
 conflicts: # where the three frameworks of the brief disagree, and what the platform does

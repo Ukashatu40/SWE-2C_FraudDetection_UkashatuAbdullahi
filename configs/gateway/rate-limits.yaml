@@ -35,7 +35,7 @@ global: 50000/s # [PDF p.15]
 adaptive:
   applies_to: submit
   factor: 0.5 # [PDF p.15]
-  alert: ClientFraudRateHigh # sent by Alertmanager to gateway-guard. The alert rule follows on Day 12
+  alert: ClientFraudRateHigh # sent by Alertmanager to gateway-guard. Rule: configs/monitoring/alerts.yaml
   fraud_rate_above: 0.05 # [PDF p.15]; measured as the share of declined payments, because real labels take 30 to 90 days
   released_below: 0.03 # ASSUMED; lower than the trigger, so the limit does not jump up and down
   window_min: 5 # ASSUMED

@@ -1,6 +1,6 @@
 # What happens when a service fails [PDF p.25]: one entry for each of the 12 services.
 # study: row of docs/09-risk-scoring/decision-study.md with the measured effect on detection (SIMULATED).
-# alert: Day 12 turns these into Prometheus rules. built: the fallback is built and tested in samples/platform.
+# alert: the Prometheus rule with the same name is in configs/monitoring/alerts.yaml. built: the fallback is built and tested in samples/platform.
 version: 1
 services:
   - service: transaction-ingestion

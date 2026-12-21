@@ -42,7 +42,7 @@ public final class GuardedCall<Q, R> {
         this.metrics = metrics;
         this.breaker = CircuitBreaker.of(method.getFullMethodName(), CircuitBreakerConfig.custom().slidingWindow(b.windowSeconds(), b.minimumCalls(), SlidingWindowType.TIME_BASED)
                 .failureRateThreshold(b.failureRatePercent()).waitDurationInOpenState(b.open()).permittedNumberOfCallsInHalfOpenState(b.trialCalls()).build());
-        Gauge.builder("circuit_breaker_open", breaker, c -> c.getState() == CircuitBreaker.State.OPEN ? 1 : 0).tag("call", method.getBareMethodName()).register(metrics);
+        Gauge.builder("circuit_breaker_open", breaker, c -> c.getState() == CircuitBreaker.State.OPEN ? 1 : 0).tag("call", method.getBareMethodName()).strongReference(true).register(metrics);
     }
 
     /** Plain text here. In the cluster the Istio sidecar adds mutual TLS. */

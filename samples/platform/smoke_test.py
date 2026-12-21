@@ -1,5 +1,6 @@
 """Smoke test of the services as separate processes with real Redis, Kafka, Neo4j and PostgreSQL. Started by smoke.sh."""
 import base64
+import contextlib
 import json
 import os
 import pathlib
@@ -10,12 +11,14 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
 
-import grpc
-from kafka import KafkaConsumer, KafkaProducer
+os.environ["GRPC_ENABLE_FORK_SUPPORT"] = "0"  # programs are started while calls are running; on macOS the child would crash
+import grpc  # noqa: E402
+from kafka import KafkaConsumer, KafkaProducer  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -24,6 +27,8 @@ subprocess.run([sys.executable, "-m", "grpc_tools.protoc", f"-I{ROOT / 'api-spec
                 *map(str, (ROOT / "api-specs/protobuf/fraud").rglob("*.proto"))], check=True)
 sys.path.insert(0, stubs)
 sys.path.insert(0, str(ROOT / "samples/gateway"))
+sys.path.insert(0, str(ROOT / "samples/monitoring"))
+import live  # noqa: E402
 from edge_stack import Certificates, Client, Edge, Gateway, IdentityProvider  # noqa: E402
 from edge_stack import order as json_order  # noqa: E402
 from fraud.common.v1 import common_pb2 as pb  # noqa: E402
@@ -31,6 +36,8 @@ from fraud.events.v1 import case_events_pb2 as ce, transaction_events_pb2 as te 
 from fraud.services.v1 import detection_services_pb2 as ds, detection_services_pb2_grpc as dsg, transaction_api_pb2 as ta, transaction_api_pb2_grpc as tag  # noqa: E402
 
 processes, logs, containers, edges = {}, {}, [], []
+PICTURES = "--dashboards" in sys.argv  # shows the platform in Grafana and measures nothing
+CALLS = 500 if PICTURES else 5000
 
 
 ports = iter(random.sample(range(20000, 30000), 500))  # below the range that systems use for outgoing connections
@@ -71,6 +78,41 @@ def wait_ready(name, port):
 
 
 run_id = int(time.time())
+
+
+@contextlib.contextmanager
+def traffic(connect, new_token, card_number):
+    """About 40 payments per second through the gateway, as a background for the dashboards: mostly ordinary ones, some attacks and some callers without a token."""
+    stop = threading.Event()
+
+    def client(worker):
+        rng, connection, token = random.Random(worker), connect(), new_token()
+        for n in range(10**9):
+            if stop.wait(rng.expovariate(10)):
+                return
+            if n % 1000 == 999:
+                token = new_token()
+            kind, card = rng.random(), card_number(700000 + rng.randrange(20000))
+            wanted = {"amount": {"amountMinor": str(int(rng.lognormvariate(11, 0.8))), "currency": "INR"}, "deviceFingerprintId": f"device-{card}"}
+            if kind < 0.02:  # many payments of one card from a new device
+                card = card_number(790000 + worker)
+                wanted = {"amount": {"amountMinor": "9500000", "currency": "INR"}, "merchant": {"merchantId": "m-9", "mcc": "5732", "country": "IN"}, "deviceFingerprintId": f"new-{n}"}
+            try:
+                connection.send("POST", "/api/v1/transactions", None if kind > 0.97 else token, json_order(f"{run_id}-bg-{worker}-{n}", pan=card, **wanted))
+            except OSError as e:  # a new connection is opened with the next payment
+                print(f"info  background client {worker}: {e}", flush=True)
+                connection.http.close()
+                connection.http.sock = None
+
+    threads = [threading.Thread(target=client, args=(i,), daemon=True) for i in range(4)]
+    for t in threads:
+        t.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        for t in threads:
+            t.join(15)
 
 
 def tx(n, card, country="IN", channel=pb.CHANNEL_POS, rupees=500):
@@ -239,7 +281,7 @@ try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/actuator/prometheus") as r:
             return r.read().decode()
 
-    def measure(name, call, n=5000):
+    def measure(name, call, n=CALLS):
         took, unanswered = [], 0
         for i in range(n):
             t = enriched(i % 60, f"load-{i % 800}")
@@ -252,7 +294,7 @@ try:
                 unanswered += 1  # the caller would use its fallback; the time counts
             took.append((time.perf_counter() - begin) * 1000)
         q = statistics.quantiles(took, n=1000)
-        print(f"info  MEASURED, one caller, {n} calls, laptop: {name} p50 {q[499]:.2f} ms, p99 {q[989]:.2f} ms, p99.9 {q[998]:.2f} ms; unanswered {unanswered}")
+        print(f"info  {'not a measurement' if PICTURES else 'MEASURED'}, one caller, {n} calls, laptop: {name} p50 {q[499]:.2f} ms, p99 {q[989]:.2f} ms, p99.9 {q[998]:.2f} ms; unanswered {unanswered}")
         limit = 10 if os.environ.get("CI") else 1  # percent; the shared machines of GitHub are slower and have neighbours
         check(f"{name}: at most {limit}% of the calls are unanswered", unanswered <= n * limit / 100, f"{unanswered} of {n}")
 
@@ -299,10 +341,20 @@ try:
 
     measure("risk-scoring ComputeScore", decide_and_note)
     limit = 10 if os.environ.get("CI") else 2  # percent
-    check(f"at most {limit}% of the decisions are degraded", len(degraded) <= 50 * limit, f"{len(degraded)} of 5000 {missing}, between second {degraded[0] if degraded else 0} and {degraded[-1] if degraded else 0}")
+    check(f"at most {limit}% of the decisions are degraded", PICTURES or len(degraded) <= CALLS * limit / 100, f"{len(degraded)} of {CALLS} {missing}, between second {degraded[0] if degraded else 0} and {degraded[-1] if degraded else 0}")
 
     numbers = iter(range(10**6))
     measure("transaction-ingestion SubmitTransaction, the whole decision path", lambda t: submit(order(f"load-{next(numbers)}", hash(t.core.card_number_hash) % 100000, t.core.device_fingerprint_hash)))
+
+    probe_http, _ = start("detection-probe", RISK_SCORING_TARGET=f"localhost:{rs_rpc}")
+    wait_ready("detection-probe", probe_http)
+    begin = time.monotonic()
+    while "detection_probe_finished_timestamp_seconds NaN" in (state := metrics_of(probe_http)) and time.monotonic() - begin < 30:
+        time.sleep(0.2)
+    caught = [line for line in state.splitlines() if line.startswith("detection_probe_correct{")]
+    attacks = [line.endswith(" 1.0") for line in caught if 'fraud="true"' in line]
+    # One may be missed, as in the alert: a feature read beyond its deadline leaves a rule undecided.
+    check("the detection probe finds that known attacks are caught and the honest payment passes", len(attacks) == 6 and sum(attacks) >= 5 and any('fraud="false"' in line and line.endswith(" 1.0") for line in caught), caught)
 
     good, bad = complete(enriched(1, "good")), complete(enriched(1, "victim", takeover=True))
     check("an ordinary payment is approved", good.action == pb.DECISION_ACTION_AUTO_APPROVE, f"score {good.risk_score}")
@@ -383,9 +435,9 @@ try:
     partner, stranger = Client(edges[0], tls, "acquirer"), Client(edges[0], tls)
     token = idp.token("acquirer-large-1", "transactions:submit cards:pan risk:read", certificate=tls.thumbprint("acquirer"))
     wanted = json_order(f"{run_id}-edge", pan=card_number(900010))
-    for _ in range(50):  # the first calls of a new process miss their deadlines
+    for _ in range(50):  # the first calls of a new process miss their deadlines, of the guard (503) or of the route (504)
         status, headers, body = partner.send("POST", "/api/v1/transactions", token, wanted)
-        if status != 503:
+        if status not in (503, 504):
             break
         time.sleep(0.2)
     check("a payment with a card number goes through the gateway", status == 200 and body["action"].startswith("DECISION_ACTION_") and headers["x-ratelimit-limit"] == "1000", body)
@@ -395,6 +447,15 @@ try:
 
     metrics = metrics_of(re_http)
     check("every rule has its own metric", 'rule_evaluation_seconds_bucket{' in metrics and 'rule="VEL-001"' in metrics and 'mode="shadow"' in metrics)
+
+    http_ports = {"feature-store": fs_http, "rule-engine": re_http, "anomaly-detection": ad_http, "graph-analysis": ga_http, "risk-scoring": rs_http, "transaction-ingestion": ti_http, "detection-probe": probe_http, "gateway-guard": edges[0].http}
+    with urllib.request.urlopen(f"http://127.0.0.1:{edges[0].stats}/stats/prometheus") as r:
+        envoy = r.read().decode()
+    found, wrong = live.compare({"api-gateway": envoy, **{name: metrics_of(port) for name, port in http_ports.items()}})
+    check("the services expose the metrics that alerts and dashboards use", not wrong, wrong or f"{found} metrics")
+    if PICTURES:
+        with traffic(lambda: Client(edges[0], tls, "acquirer"), lambda: idp.token("acquirer-large-1", "transactions:submit cards:pan risk:read", certificate=tls.thumbprint("acquirer")), card_number):
+            live.dashboards({"api-gateway": edges[0].stats, **http_ports}, free_port, check)
 
     processes["graph-analysis"].terminate()
     processes["graph-analysis"].wait(30)

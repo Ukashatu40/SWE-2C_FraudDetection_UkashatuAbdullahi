@@ -39,7 +39,7 @@ def accuracy(s):
 
 
 M = ["# Fallback of every service (generated)", "", "Generated from configs/resilience/fallbacks.yaml by samples/ml/generate_ml_docs.py. Do not edit by hand. Source: p.25. The patterns behind it are in [netflix.md](netflix.md).", "",
-     "Percentages are SIMULATED, from the [decision study](../09-risk-scoring/decision-study.md). They compare situations and do not predict real detection rates. Alerts are specified here and become Prometheus rules on Day 12.", ""]
+     "Percentages are SIMULATED, from the [decision study](../09-risk-scoring/decision-study.md). They compare situations and do not predict real detection rates. The alerts are in [the catalogue](../12-observability/alerts.md).", ""]
 for path, title in (("decision", "On the decision path"), ("background", "In the background")):
     M += [f"## {title}", "", "| Service | Fallback | Effect on detection | Alert | Tested in the sample |", "|---|---|---|---|---|"]
     M += [f"| {s['service']} | {s['behaviour']} | {accuracy(s)} | {s['alert']['name']} ({s['alert']['severity']}): {s['alert']['condition']} | {'yes' if s['built'] else 'no'} |" for s in fallbacks["services"] if s["path"] == path]

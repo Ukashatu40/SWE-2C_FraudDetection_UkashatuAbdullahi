@@ -419,6 +419,12 @@ spec:
       podSelector:
         matchLabels:
           app: audit-compliance
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      podSelector:
+        matchLabels:
+          app: kafka-exporter
     ports:
     - protocol: TCP
       port: 9093

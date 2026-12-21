@@ -77,6 +77,18 @@ spec:
         - /actuator/prometheus
         ports:
         - '8080'
+  - from:
+    - source:
+        principals:
+        - shieldpay.internal/ns/monitoring/sa/detection-probe
+    to:
+    - operation:
+        methods:
+        - POST
+        paths:
+        - /fraud.services.v1.RiskScoringService/ComputeScore
+        ports:
+        - '9090'
 ---
 apiVersion: networking.istio.io/v1
 kind: DestinationRule

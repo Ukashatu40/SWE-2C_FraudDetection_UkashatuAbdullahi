@@ -45,7 +45,7 @@ public final class AdmitRequest {
             Optional<Route> found = routes.stream().filter(x -> x.matches(r)).findFirst();
             route = found.map(Route::id).orElse("none");
             Verdict verdict = found.isPresent() ? decide(found.get(), r) : anonymous(r, route, Refusal.NOT_FOUND, "no such operation");
-            outcome = verdict instanceof Refused refused ? refused.reason().name() : "ALLOWED";
+            outcome = outcome(verdict);
             return verdict;
         } finally {
             observer.finished(route, outcome, System.nanoTime() - start);
@@ -57,7 +57,16 @@ public final class AdmitRequest {
         if (known.isEmpty()) {
             return anonymous(r, route.id(), Refusal.UNAUTHENTICATED, "valid credentials are required");
         }
-        Caller caller = known.get();
+        Verdict verdict = decide(route, r, known.get());
+        observer.answered(known.get(), route.id(), outcome(verdict));
+        return verdict;
+    }
+
+    private static String outcome(Verdict verdict) {
+        return verdict instanceof Refused refused ? refused.reason().name() : "ALLOWED";
+    }
+
+    private Verdict decide(Route route, Inbound r, Caller caller) {
         String contract = clients.find(caller.clientId()).map(Clients.Client::contract).orElse(contracts.defaultContract());
         List<Limit> limits = contracts.of(caller, contract, route.id());
         if (limits.isEmpty()) {
@@ -69,7 +78,7 @@ public final class AdmitRequest {
             // Over its own limit: the client has to slow down. Over the limit of all: the client did nothing wrong.
             Tier tier = count.refusedBy().get();
             Refusal reason = tier == Tier.CLIENT ? Refusal.TOO_MANY : Refusal.OVERLOADED;
-            observer.refused(route.id(), reason, known, count.refusedBy(), r.address(), r.correlationId());
+            observer.refused(route.id(), reason, Optional.of(caller), count.refusedBy(), r.address(), r.correlationId());
             return new Refused(reason, tier == Tier.CLIENT ? "rate limit exceeded for client" : "too many requests from all clients, repeat later", quota, count.retryAfterSeconds());
         }
         if (!route.schemes().contains(caller.kind().scheme())) {

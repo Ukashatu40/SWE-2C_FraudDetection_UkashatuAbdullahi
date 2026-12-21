@@ -84,6 +84,10 @@ class Model:
     def external_hosts(self, service):
         return [h for e in self.services[service].get("external", []) for h in self.mesh["external"][e]["hosts"]]
 
+    def probed(self, service):
+        """The detection probe asks this service (one method)."""
+        return self.OWNERS[self.mesh["platform"]["detection_probe"]["calls"].split("/")[1].rsplit(".", 1)[1]] == service
+
     def uses_kafka(self, service):
         return bool(self.produces(service) or self.consumes(service))
 
@@ -180,6 +184,9 @@ def service_file(m, name):
         rules.append(rule)
     rules.append({"from": [{"source": {"principals": [platform_principal(m, "prometheus")]}}],
                   "to": [{"operation": {"methods": ["GET"], "paths": ["/actuator/prometheus"], "ports": [str(m.port("http"))]}}]})
+    if m.probed(name):
+        rules.append({"from": [{"source": {"principals": [platform_principal(m, "detection_probe")]}}],
+                      "to": [{"operation": {"methods": ["POST"], "paths": [m.mesh["platform"]["detection_probe"]["calls"]], "ports": [str(m.port("grpc"))]}}]})
     docs.append(obj(SEC, "AuthorizationPolicy", meta(name, ns), {"selector": selector(name), "action": "ALLOW", "rules": rules}))
     # how to connect
     pool, o = m.pool(name), t["outlier"]
@@ -322,7 +329,8 @@ def network_policies(m, zone):
         kafka = m.mesh["kafka"]
         users[(kafka["app"], kafka["port"])] = [s for s in m.services if m.uses_kafka(s)]
         for (store, port), who in users.items():
-            docs.append(obj(api, "NetworkPolicy", meta(store, ns), {"podSelector": selector(store), "policyTypes": ["Ingress"], "ingress": [{"from": [peer(m.namespace(s), s) for s in who], "ports": tcp(port)}]}))
+            sources = [peer(m.namespace(s), s) for s in who] + ([peer(plat["kafka_exporter"]["namespace"], plat["kafka_exporter"]["app"])] if store == kafka["app"] else [])
+            docs.append(obj(api, "NetworkPolicy", meta(store, ns), {"podSelector": selector(store), "policyTypes": ["Ingress"], "ingress": [{"from": sources, "ports": tcp(port)}]}))
         return dump(docs, "A database accepts only its own service.")
     for s in [s for s, v in m.services.items() if v["zone"] == zone]:
         ingress = []
@@ -336,6 +344,8 @@ def network_policies(m, zone):
                         {"from": [peer(plat["alertmanager"]["namespace"], plat["alertmanager"]["app"])], "ports": tcp(ports["guard_http"])}]
         else:
             ingress.append({"from": [peer(plat["prometheus"]["namespace"], plat["prometheus"]["app"])], "ports": tcp(m.port("http"))})
+        if m.probed(s):
+            ingress.append({"from": [peer(plat["detection_probe"]["namespace"], plat["detection_probe"]["app"])], "ports": tcp(m.port("grpc"))})
         egress = [{"to": [peer(plat["dns"]["namespace"], plat["dns"]["app"], plat["dns"]["label"])], "ports": [{"protocol": "UDP", "port": 53}, {"protocol": "TCP", "port": 53}]}]
         for p in ("istio", "telemetry", "vault"):
             egress.append({"to": [peer(plat[p]["namespace"], plat[p]["app"])], "ports": tcp(*plat[p]["ports"])})
@@ -366,6 +376,7 @@ def kafka_acls(m):
             rules.append({"topic": dlq, "operations": ["Write", "Describe"]})
         if rules:
             users.append({"principal": f"User:CN={s}", "allow": rules})
+    users.append({"principal": f"User:CN={m.mesh['platform']['kafka_exporter']['app']}", "allow": [{"topic": "*", "operations": ["Describe"]}, {"group": "*", "operations": ["Describe"]}]})
     doc = {"defaults": {"allow.everyone.if.no.acl.found": False, "auto.create.topics.enable": False, "security.protocol": "SSL with client certificate, TLS 1.3"}, "users": users}
     return HEADER + "# Permissions on topics and consumer groups. The principal is the name in the client certificate from Vault.\n" + yaml.safe_dump(doc, sort_keys=False, width=160)
 

@@ -78,6 +78,9 @@ def source_findings(g, clients):
     if not g.edge["guard"]["timeout_ms"] > lim["store"]["timeout_ms"] + g.edge["cache"]["timeout_ms"] - 1:
         errors.append("guard: no time is left for the local counters when the store does not answer")
 
+    if not {40, 140, 190} <= set(g.edge["latency_limits_ms"]):
+        errors.append("edge: the histogram cannot show the SLA of 50, 150 and 200 ms [PDF p.15] less the 10 ms of the gateway")
+
     # clients
     seen = set()
     for c in clients["clients"]:
@@ -86,6 +89,11 @@ def source_findings(g, clients):
         seen.add(c["id"])
         if c["contract"] not in lim["contracts"]:
             errors.append(f"clients: {c['id']} has an unknown contract")
+        hours = c.get("access_hours")
+        if hours and not (set(hours["days"]) <= set(range(7)) and all(re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", hours[k]) for k in ("from", "to")) and hours["from"] < hours["to"]):
+            errors.append(f"clients: {c['id']} has access hours that do not make sense")
+        if "read" in lim["contracts"].get(c["contract"], {}) and "submit" not in lim["contracts"][c["contract"]] and not hours:
+            errors.append(f"clients: {c['id']} only reads data and has no access hours")
         key = c.get("api_key")
         if (c["contract"] == "legacy") != bool(key):
             errors.append(f"clients: {c['id']}: API key and the contract legacy belong together")
@@ -176,6 +184,8 @@ SOURCE_MISTAKES = [
     ("an API key opens the cases", ("routes", "routes", 2, "auth", "schemes"), ["oidc_jwt", "api_key_legacy"]),
     ("a list of cases is cached", ("routes", "routes", 2, "cache_ttl_s"), 5),
     ("the circuit for payments can open", ("edge", "breaker", "never_opens"), []),
+    ("a partner that reads data has no access hours", ("clients", "clients", 2, "access_hours"), None),
+    ("the histogram jumps over the SLA", ("edge", "latency_limits_ms"), [50, 100, 250]),
     ("an API key works from everywhere", ("clients", "clients", 3, "api_key", "networks"), ["0.0.0.0/0"]),
     ("an API key is stored in clear text", ("clients", "clients", 3, "api_key", "sha256"), "my-secret-key"),
 ]
