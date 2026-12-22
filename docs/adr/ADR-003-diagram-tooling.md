@@ -1,6 +1,6 @@
 # ADR-003: Mermaid for all architecture diagrams
 
-- Status: Accepted
+- Status: Accepted (Day 2)
 - Date: 2026-11-29
 - Source: [PDF] Draw.io or Mermaid, exported as SVG or PNG (p.28); Mermaid renders in GitHub Markdown (p.39)
 

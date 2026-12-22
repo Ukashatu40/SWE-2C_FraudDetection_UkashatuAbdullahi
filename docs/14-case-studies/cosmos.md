@@ -1,6 +1,6 @@
 # Case study C2: Cosmos Bank, 2018 [PDF p.24]
 
-The figures of the attack are those of the brief. They are not verified against other sources yet (item E6 of the [inconsistency log](../02-requirements/PDF_INCONSISTENCY_LOG.md)).
+The figures of p.24 were checked against contemporary reports on 2026-12-22 ([finding 8 of ERROR_DETECTION.md](../ERROR_DETECTION.md)). The total (94.42 crore INR) and the three SWIFT transfers to Hong Kong (13.92 crore INR) agree. The 14,849 withdrawals do not all belong to "28 countries": about 12,000 were Visa withdrawals abroad (about 78 crore INR) and 2,849 were RuPay withdrawals in India (about 2.5 crore INR), and the cash-out took about two hours on 11 August, not 36 hours ([KrebsOnSecurity](https://krebsonsecurity.com/2018/08/indian-bank-hit-in-13-5m-cyberheist-after-fbi-atm-cashout-warning/), [Security Affairs](https://securityaffairs.com/75406/cyber-crime/cosmos-bank-cyberheist.html)). Reports differ on the number of countries (21 or 28).
 
 ## What failed
 
@@ -61,7 +61,7 @@ A stream join of both logs on the authorisation id, with a limit of 30 seconds:
 
 ## What it would have changed
 
-ESTIMATE from the figures on p.24, assuming an even spread: 94.42 - 13.92 = 80.50 crore INR in 14,849 withdrawals is about 54,200 INR each. Over 36 hours that is about 7 withdrawals a minute. Within the 30 seconds of check (c), 3 to 4 withdrawals or about 0.19 million INR pass before the first alert, compared with 805 million INR over the whole attack. The real figure depends on how fast the restricted mode is applied.
+ESTIMATE, assuming an even spread. With the figures of p.24 (80.50 crore INR in 14,849 withdrawals over 36 hours, about 7 a minute), 3 to 4 withdrawals or about 0.19 million INR pass within the 30 seconds of check (c), against 805 million INR over the whole attack. With the reported figures (about 12,000 withdrawals abroad worth about 78 crore INR in about two hours, about 90 a minute at 65,000 INR each), about 45 withdrawals or 2.9 million INR pass in those 30 seconds, against about 780 million INR. The faster attack makes the velocity rule fire sooner, so the share lost before the alert stays below 0.4% in both cases. The real figure depends on how fast the restricted mode is applied.
 
 ## Demonstration
 

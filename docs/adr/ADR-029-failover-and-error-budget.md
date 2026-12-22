@@ -22,7 +22,7 @@ Day 3 set 99.99% availability for the decision path: 4.32 minutes of failure in 
 ## Alternatives considered
 
 - **Exclude failovers from the budget.** It would keep 99.99% on paper while customers see 3 minutes of failures. The budget is for customers, so it counts.
-- **Pilot light** (stores only, no pods): restarting 14 services and warming caches does not fit 5 minutes.
+- **Pilot light** (stores only, no pods): restarting the 15 services and warming caches does not fit 5 minutes.
 - **Active-active across regions.** Doubles velocity limits during a split, or needs a global counter that adds a cross-region round trip to every decision (the budget allows 100 ms in total).
 - **Stretched Neo4j cluster.** 1,100 km of latency inside a consensus cluster slows every write; the graph can be rebuilt.
 - **Manual failover only.** A person paged at night does not decide within 5 minutes.

@@ -1,6 +1,6 @@
 # ADR-006: External REST through gateway transcoding to gRPC
 
-- Status: Accepted, confirmed on Day 11 ([ADR-021](ADR-021-edge-proxy.md))
+- Status: Accepted (Day 5), confirmed on Day 11 ([ADR-021](ADR-021-edge-proxy.md))
 - Date: 2026-12-01
 - Source: [PDF] REST for external APIs, gRPC internally, gateway maps REST to gRPC (pp.6, 14, 31); [ENH] the design below.
 

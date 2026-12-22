@@ -83,7 +83,7 @@ Part D assigns no day to the Part C designs, fallback matrix, chaos experiments 
 - [x] Gate: image size measured and recorded (78.8 to 98.3 MB compressed, docs/11-infrastructure/images.md, ADR-001, ADR-027)
 
 ## Day 15 - Day15_Final_Assembly
-- [ ] D15-01 master document, D15-02 rubric review, D15-03 consistency check
-- [ ] D15-04 ERROR_DETECTION.md
-- [ ] D15-05 15-minute deck with speaker notes
+- [x] D15-01 master document, D15-02 rubric review, D15-03 consistency check
+- [x] D15-04 ERROR_DETECTION.md
+- [x] D15-05 15-minute deck with speaker notes
 - [ ] SUB-07 to SUB-11 naming, consolidated PDFs, README, transfer, AI_USAGE

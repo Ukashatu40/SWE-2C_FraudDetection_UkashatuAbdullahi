@@ -1,6 +1,6 @@
 # ADR-001: Implementation language and framework for core services
 
-- Status: Accepted (provisional: exact versions are pinned when scaffolding starts)
+- Status: Accepted (Day 1). Versions pinned on Day 7: Java 25, Spring Boot 4.2.1 ([pom.xml](../../samples/platform/pom.xml))
 - Date: 2026-11-28
 - Source: [ENH] The brief does not prescribe a language (it allows polyglot programming where appropriate, p.3).
 

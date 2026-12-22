@@ -1,6 +1,6 @@
 # ADR-002: Twelve-service decomposition
 
-- Status: Accepted (provisional, revisited Day 3)
+- Status: Accepted (Day 2). Revisited on Day 3 with the final container diagram; since Day 15 a check proves that the synchronous calls have no cycle (samples/assembly/check_consistency.py)
 - Date: 2026-11-29
 - Source: [PDF] 8-12 services (p.5), [ENH] boundary choices
 

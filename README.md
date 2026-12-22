@@ -2,12 +2,16 @@
 
 Zetheta assessment 463549C. Design of a real-time fraud detection platform for the ShieldPay scenario: rules, ML anomaly detection and graph analysis feed one explainable risk score.
 
-**Status:** Days 1 to 12 of 15 are drafted. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
+**Status:** Days 1 to 15 of 15 are drafted; Day 15 assembles them. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## Where to start
 
 | If you want to know | Read |
 |---|---|
+| The whole design in one document | [Master Architecture Document](docs/MASTER_ARCHITECTURE.md); printed with every deliverable: [consolidated PDF](docs/463549C_UkashatuAbdullahi_MasterArchitectureDocument.pdf), [cost model workbook](docs/463549C_UkashatuAbdullahi_CostModel.xlsx) |
+| The 15-minute Board presentation | [Deck](presentation/463549C_UkashatuAbdullahi_BoardPresentation.pptx) ([PDF](presentation/463549C_UkashatuAbdullahi_BoardPresentation.pdf)), [speaker notes](presentation/speaker-notes.md) |
+| The errors embedded in the brief | [ERROR_DETECTION.md](docs/ERROR_DETECTION.md) |
+| How the work scores against the rubric | [Rubric self-review](docs/RUBRIC_SELF_REVIEW.md) |
 | What the system looks like | [System context](diagrams/c4/c4-l1-system-context.md), [containers](diagrams/c4/c4-l2-container.md) |
 | Why there are 12 services | [Service decomposition](docs/03-architecture/service-decomposition.md) |
 | How a decision fits in 100 ms | [Latency budget](docs/03-architecture/latency-budget.md) |
@@ -32,7 +36,7 @@ Zetheta assessment 463549C. Design of a real-time fraud detection platform for t
 | 12 | Monitoring, Target case | [Monitoring design](docs/12-observability/monitoring-design.md), [alerting](docs/12-observability/alerting.md), [alerts](docs/12-observability/alerts.md), [dashboards](docs/12-observability/dashboards.md), [runbooks](docs/12-observability/runbooks/README.md), [metrics](docs/12-observability/metrics.md), [Target case](docs/14-case-studies/target.md) | [Sources](configs/monitoring/), [Prometheus and Alertmanager](configs/prometheus/), [Grafana](configs/grafana/), [alert path](diagrams/observability/alert-path.md), [alerting test](docs/12-observability/alerting-test-report.md) |
 | 13 | Logging, tracing, SLAs | [Logging standard](docs/12-observability/logging.md), [tracing](docs/12-observability/tracing.md), [SLA specification](docs/12-observability/sla.md), [ADR-025](docs/adr/ADR-025-tail-sampling.md), [ADR-026](docs/adr/ADR-026-log-standard.md) | [Sources](configs/observability/), [Collector](configs/otel/), [Fluent Bit and Elasticsearch](configs/logging/), [trace path](diagrams/observability/trace-path.md) |
 | 14 | CI/CD, deployment, DR, cost | [CI/CD](docs/11-infrastructure/cicd.md), [deployment](docs/11-infrastructure/deployment.md), [images](docs/11-infrastructure/images.md), [cost model](docs/11-infrastructure/cost-model.md) ([workbook](docs/11-infrastructure/cost-model.xlsx)), [DR plan](docs/13-dr/dr-plan.md), [failover runbook](docs/13-dr/failover-runbook.md), [chaos experiments](docs/13-dr/chaos.md), [ADR-027](docs/adr/ADR-027-images.md), [ADR-028](docs/adr/ADR-028-environments-and-releases.md), [ADR-029](docs/adr/ADR-029-failover-and-error-budget.md) | [Sources](configs/delivery/), [Kubernetes](samples/kubernetes/), [Helm chart](samples/helm/), [pipeline](.github/workflows/delivery.yml), [deployment diagrams](diagrams/deployment/) |
-| 15 | Not started | | |
+| 15 | Assembly, review, Board | [Master Architecture Document](docs/MASTER_ARCHITECTURE.md), [error detection](docs/ERROR_DETECTION.md), [rubric self-review](docs/RUBRIC_SELF_REVIEW.md), [Board presentation](presentation/463549C_UkashatuAbdullahi_BoardPresentation.pptx) with [notes](presentation/speaker-notes.md) | [Outline of the submission](configs/assembly/master.yaml), [names checked across documents](configs/assembly/consistency.yaml), [consolidated PDF](docs/463549C_UkashatuAbdullahi_MasterArchitectureDocument.pdf) |
 
 Daily logs are in [daily-commits/](daily-commits/). Problems found in the brief are in the [inconsistency log](docs/02-requirements/PDF_INCONSISTENCY_LOG.md), with final findings in [ERROR_DETECTION.md](docs/ERROR_DETECTION.md). AI use is recorded in [AI_USAGE.md](docs/AI_USAGE.md).
 
@@ -44,7 +48,17 @@ The YAML files in `configs/` are the source of truth. Scripts check them against
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r samples/requirements.txt
 npm ci --omit=dev --prefix samples/event-model
+npm ci --omit=dev --prefix samples/assembly
 bash samples/event-contracts/run_checks.sh
+```
+
+The submission files are built from the documents (Day 15), in this order:
+
+```bash
+python samples/assembly/assemble.py                  # generated sections of the master document, the named workbook
+docker build -t swe2c/impress:local samples/assembly/libreoffice
+node samples/assembly/build_deck.cjs --pdf           # Board deck, speaker notes, deck PDF (fails above 15 minutes)
+node samples/assembly/build_pdf.mjs                  # consolidated PDF, with Chrome; writes docs/submission-manifest.json
 ```
 
 With Docker it also checks the Istio files, the Vault policies, the configuration of Envoy and of the OpenTelemetry Collector, and runs the log masks inside Fluent Bit. `python samples/security/mesh_test.py` runs the policies in a small cluster (about 3 minutes). `python samples/gateway/gateway_test.py` sends HTTPS requests through two gateways (about 1 minute, needs `mvn install` in `samples/platform` and `JAVA` set to a Java 25). `python samples/monitoring/alerting_test.py` sends alerts through real Prometheus and Alertmanager (about 5 minutes). `samples/platform/smoke.sh --dashboards` shows the running platform in Grafana and takes the pictures. `samples/platform/smoke.sh` runs every service with the OpenTelemetry agent, a Collector and Jaeger, and checks one trace from the gateway to Kafka.

@@ -12,7 +12,7 @@ Source: p.32. The states and transitions are in [lifecycle.yaml](../../configs/r
 | Activate | system | after 7 days in shadow, at the effective date |
 | Deprecate, retire | rule-manager, system | a reason; retired rules are kept |
 
-Every step is an event on fraud.rules.lifecycle and an audit entry of type RULE_CHANGE. The brief does not say what happens after a failed review. Here the rule returns to draft and loses its earlier review.
+Every step is a domain event of rule-engine (rule_drafted to rule_retired in the [event model](../../configs/events/event-model.yaml)) and an audit entry of type RULE_CHANGE on fraud.audit.events. The steps have no topic of their own: no other service acts on them (Day 15 consistency check). The brief does not say what happens after a failed review. Here the rule returns to draft and loses its earlier review.
 
 **Emergency.** During an attack 7 days of shadow are too long. An emergency rule still needs three people but skips the shadow period. It expires after 72 hours (ASSUMED) unless it passes the normal way in the meantime.
 

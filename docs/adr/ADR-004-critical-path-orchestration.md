@@ -1,6 +1,6 @@
 # ADR-004: Who orchestrates the decision path
 
-- Status: Accepted (provisional, revisited with the Day 5 protos)
+- Status: Accepted (Day 3). Confirmed on Day 5: the protos match this call graph
 - Date: 2026-11-29
 - Source: [PDF] p.6 critical path over gRPC within 100 ms p99; p.25 fallback behaviour. [ENH] the choice below.
 

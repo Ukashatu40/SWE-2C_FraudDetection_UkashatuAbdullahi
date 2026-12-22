@@ -74,6 +74,16 @@ maxSurge 25%, maxUnavailable 0: a new pod must be ready before an old one stops,
 
 transaction-ingestion: a payment is answered only after its row and its outbox row are committed; a pod that stops leaves its outbox rows to the others. No message is lost.
 
+Proof that no accepted payment is lost:
+
+1. Accepted means answered with a decision. The answer is sent only after one database transaction committed the payment row and its outbox row together (PostgresLedger: one commit covers both).
+2. A pod can stop at any moment. Before the commit nothing was answered: the client gets an error or a timeout and repeats with the same channel_reference, which the idempotency check turns into one payment. After the commit the rows are in PostgreSQL, which no pod owns.
+3. An outbox row is deleted only after Kafka confirmed every record of its batch with acks=all (OutboxRelay waits on each send, then deletes). A relay stopped between send and delete leaves the rows; the next holder of the lock sends them again. Rows are never deleted unsent.
+4. Records are sent with an idempotent producer and keep their event_id; consumers drop an event_id they have processed. A repeated send is therefore at most a duplicate that is dropped, never a loss.
+5. Consumers commit their offset after processing. A consumer pod stopped in between makes its successor read the record again: again a duplicate, not a loss.
+6. So for every accepted payment its event reaches every consumer at least once and is processed once. Only one relay works at a time (an advisory lock), so the order of a card's events stays the order of the commits.
+7. Evidence: LedgerAndOutboxTest.eventsWaitWhileKafkaIsDownAndArriveInOrder (real PostgreSQL and Kafka) stops Kafka while payments are accepted and checks that every event arrives afterwards, in order; the smoke test checks that each payment's event reaches Kafka; the cluster test (Day 14) answered all 39,178 calls through a rolling update and a blue-green release. Not shown: replacing pods of transaction-ingestion under load in the cluster, with a count of accepted against published payments.
+
 ### Schema migrations: expand and contract [p.17]
 
 A database change is split over two releases so that the old and the new version of a service always work on the same schema:

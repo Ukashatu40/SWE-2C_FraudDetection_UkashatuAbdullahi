@@ -1,0 +1,52 @@
+# Day 15: Final Assembly, Review and Board Presentation
+
+Commit tag: Day15_Final_Assembly
+Date: 2026-12-22
+Hours worked: [fill]
+
+## Work done
+
+- [Master Architecture Document](../docs/MASTER_ARCHITECTURE.md): the whole design in 15 sections with an overview diagram, the decision path, detection, security, operations, delivery, migration, the case studies, an answer for each Board member (p.19) and the risks. Its ADR index and day map are generated
+- [ERROR_DETECTION.md](../docs/ERROR_DETECTION.md): five main findings in the brief and twelve further ones, each with its pages, the evidence and the correction in this design; external claims checked against their sources on 2026-12-22
+- [Rubric self-review](../docs/RUBRIC_SELF_REVIEW.md) against the six levels of p.20 and the seven dimensions of p.43, with the badges of p.21 and the submission rules
+- Names checked across documents: `samples/assembly/check_consistency.py` with `configs/assembly/consistency.yaml` compares service names, topics, DLQs, attributes and ADR references in every document with the registries, and checks that the synchronous calls have no cycle. 6 planted mistakes
+- `check_links.py` now also checks `#anchors` against the headings of the target document
+- Consolidated PDF (p.37): `configs/assembly/master.yaml` places every Markdown document under `docs/` and `diagrams/` in exactly one of 18 parts labelled by day; `assemble.py` checks that and fills the generated sections; `build_pdf.mjs` prints it with Chrome, with diagrams drawn, links inside the PDF, bookmarks and a manifest of the sources
+- Board presentation in `presentation/` (p.36, p.40): 14 timed slides and 2 backup slides, written by `samples/assembly/build_deck.cjs` with pptxgenjs; speaker notes in the deck and in `speaker-notes.md`; the PDF printed by LibreOffice in a container; the script fails above 15 minutes of notes
+- Two new checks in the runner (38 in all): the Board presentation and the master document with its submission files
+- Rolling release: the proof that no accepted payment is lost is written out step by step in `configs/delivery/pipeline.yaml`, tied to the code and the test that shows it
+- Corrections found by the checks: ADR-001 to ADR-006 now name their day; a rule lifecycle topic that does not exist (`fraud.rules.lifecycle`) replaced by the audit entry it is; the Cosmos case uses the verified figures; ADR-029 counts 15 deployable units
+
+## Decisions
+
+- One consolidated PDF, not two: the brief allows one or two, and one PDF keeps every cross-reference a link. The deck has its own PDF in `presentation/`
+- Every document is printed whole; nothing is summarised for the PDF. The master document is the summary, at the front
+- A diagram much wider than high is turned a quarter on its page instead of shrunk; a table that would not fit the page may break long names. Chrome shrinks every page of a PDF to its widest element, so nothing may be wider than the page (checked)
+- The deck asks the Board for three decisions: phases 0 to 2 (18 weeks, the monolith keeps deciding), the Neo4j licence, and the cut-over gate
+- The speaker notes are timed at 130 words a minute, so that 13.4 minutes of notes leave time for slide changes within 15
+
+## Results
+
+- `check_consistency.py`: 383 files, 15 services, 13 topics, 10 DLQs, 37 attributes and fields, 18 synchronous calls without a cycle; 0 problems; 6 of 6 planted mistakes found
+- `assemble.py --check`: 18 parts, 247 documents, 28 machine-readable deliverables; 0 problems
+- Consolidated PDF: 524 A4 pages, 76 diagrams (30 turned), 25 wide tables, not encrypted; every one of the 247 documents found in its text
+- Deck: 16 slides, 13.4 minutes of notes; the file passes the OOXML validation; every slide looked at in the PDF
+- Every number on the slides was compared with the document it comes from. Two slides were wrong and are corrected: the PCI DSS scope includes api-gateway (ADR-018), and the shadow phase influences no outcome (migration, rule 2)
+
+## Problems
+
+- The first PDF printed the C4 container diagram at a size nobody could read; landscape pages for wide diagrams then shrank the text of every page, because Chrome lays a PDF out at one width. Fixed by turning wide diagrams and by keeping every element within the page width
+- Tables split words in the middle ("PostgreS QL"); only names inside table cells may now break anywhere, and only in tables that would not fit
+- The overview diagram of the master document failed on dots in edge labels; the builder now counts a Mermaid error picture as a failure
+- LibreOffice needed its own profile directory in the container (as on Day 14)
+
+## Open
+
+- The deck has not been rehearsed aloud; the timing is from word counts. The video of p.36 (optional) is not made
+- The scores of the rubric self-review are my estimate, not a measurement
+- The owner reviews ERROR_DETECTION.md, the RTM and the AI usage log, fills the hours, and confirms how the daily commits were timed (14 day tags on 8 calendar dates)
+- Transfer of the repository to ZethetaIntern (p.37) is the owner's step; the repository is public and the owner will make it private before the submission
+
+## Next
+
+Owner review, commit, tag Day15_Final_Assembly, push; then the transfer.

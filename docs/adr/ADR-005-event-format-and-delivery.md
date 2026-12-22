@@ -1,6 +1,6 @@
 # ADR-005: Event format, registry and delivery semantics
 
-- Status: Accepted (provisional, revisited after the schemas in Day 4 part 2)
+- Status: Accepted (Day 4). Confirmed by the Protobuf schemas of Day 4 and the outbox built on Day 10
 - Date: 2026-11-30
 - Source: [PDF] Avro or Protobuf with a Schema Registry (p.30); [ENH] the choices below.
 
