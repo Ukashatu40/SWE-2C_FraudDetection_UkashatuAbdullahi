@@ -61,6 +61,10 @@ jobs:
       id-token: write
     steps:
     - uses: actions/checkout@v7
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.13'
+    - run: pip install -r samples/requirements.txt
     - name: lint the Dockerfile
       run: docker run --rm -i hadolint/hadolint:v2.17.0 < samples/platform/${{ matrix.service }}/Dockerfile
     - name: build

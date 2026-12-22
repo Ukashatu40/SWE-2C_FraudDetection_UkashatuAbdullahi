@@ -228,15 +228,19 @@ try:
         return ingestion.SubmitTransaction(r, timeout=5, metadata=headers)
 
     def pay(r):
-        """Repeat a payment without a decision, as the answer tells the client to."""
-        for _ in range(50):
+        """Repeat a payment without a decision, as the answer tells the client to. On a cold machine a few missed deadlines
+        open a circuit for 5 s (configs/grpc/service-policies.yaml) and every call in that time fails at once, so the
+        repetition lasts longer than a circuit stays open: 20 s, 60 s on the slower shared machines of GitHub."""
+        until = time.monotonic() + (60 if os.environ.get("CI") else 20)
+        while True:
             try:
                 return submit(r)
             except grpc.RpcError as e:
                 if e.code() != grpc.StatusCode.UNAVAILABLE:
                     raise
-                time.sleep(0.05)
-        raise SystemExit("ingestion keeps missing its deadlines")
+                if time.monotonic() > until:
+                    raise SystemExit("ingestion keeps missing its deadlines")
+                time.sleep(0.2)
 
     def refusal(*args, **kw):
         try:
@@ -574,7 +578,8 @@ try:
     processes["graph-analysis"].wait(30)
     for attempt in range(1, 16):
         d = decide(enriched(2, "good"))
-        only_graph = "graph" in d.degraded_components and not {"rules", "ml"} & set(d.degraded_components)
+        # Only the graph: also not "rules:partial" or "ml:partial", which make the approval limit stricter (ADR-015).
+        only_graph = list(d.degraded_components) == ["graph"]
         if only_graph:
             break
         time.sleep(1)

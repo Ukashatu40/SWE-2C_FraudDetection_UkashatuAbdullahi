@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -140,7 +141,10 @@ public final class PostgresLedger implements Ledger {
 
     @Override
     public Decision decide(EnrichedTransaction tx, RiskDecision decision, Function<RiskDecision, Decision> summary) {
-        Decision mine = summary.apply(decision);
+        // PostgreSQL keeps microseconds and rounds the rest; a Linux clock gives nanoseconds. Cut the time to what is stored,
+        // so the first answer and every replay of the same reference carry the same decided_at.
+        Decision given = summary.apply(decision);
+        Decision mine = new Decision(given.action(), given.riskScore(), given.decidedAt().truncatedTo(ChronoUnit.MICROS));
         UUID id = UUID.fromString(tx.getCore().getTransactionId());
         return transaction(c -> {
             try (PreparedStatement update = c.prepareStatement("UPDATE payment SET action = ?, risk_score = ?, decided_at = ? WHERE transaction_id = ? AND action IS NULL")) {

@@ -47,6 +47,16 @@ Hours worked: [fill]
 - The owner reviews ERROR_DETECTION.md, the RTM and the AI usage log, fills the hours, and confirms how the daily commits were timed (14 day tags on 8 calendar dates)
 - Transfer of the repository to ZethetaIntern (p.37) is the owner's step; the repository is public and the owner will make it private before the submission
 
+## After the push
+
+The platform job of CI had failed since Day 10 and the image jobs since Day 14; nobody had looked. Fixed and checked locally:
+
+- transaction-ingestion answered a replay with another `decided_at` than the first answer: PostgreSQL keeps microseconds and rounds, a Linux clock gives nanoseconds (a Mac gives microseconds, so it passed here). The ledger now stores and returns the time cut to microseconds; the test decisions carry nanoseconds, and the replay test failed before the fix
+- The smoke test repeated an unanswered payment for 2.5 s, shorter than the 5 s a circuit stays open; it now repeats for 20 s (60 s on GitHub)
+- The graph check of the smoke test took "rules:partial" for "nothing but the graph missing"; it now waits until only the graph is missing
+- The image jobs of the delivery workflow ran the image test without its Python packages (grpc); they now install `samples/requirements.txt`
+- Smoke test after the fixes: 46 of 46 checks pass (MEASURED on the laptop, one run: whole decision path p50 18.4 ms, p99 52.2 ms, 0 of 5,000 unanswered; the Day 14 run gave p99 31.8 ms)
+
 ## Next
 
 Owner review, commit, tag Day15_Final_Assembly, push; then the transfer.

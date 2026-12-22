@@ -49,6 +49,6 @@ final class Payments {
     }
 
     static RiskDecision decision(EnrichedTransaction tx, DecisionAction action, int score) {
-        return RiskDecision.newBuilder().setTransactionId(tx.getCore().getTransactionId()).setAction(action).setRiskScore(score).setDecidedAt(Timestamp.newBuilder().setSeconds(NOW.getEpochSecond() + 1)).build();
+        return RiskDecision.newBuilder().setTransactionId(tx.getCore().getTransactionId()).setAction(action).setRiskScore(score).setDecidedAt(Timestamp.newBuilder().setSeconds(NOW.getEpochSecond() + 1).setNanos(123_456_789)).build(); // nanoseconds, as a Linux clock gives them
     }
 }

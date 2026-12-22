@@ -561,6 +561,9 @@ def workflow(d):
         "permissions": {"contents": "read", "packages": "write", "id-token": "write"},
         "steps": [
             {"uses": "actions/checkout@v7"},
+            # The image test calls each service over gRPC (grpcio, through grpcio-tools) and reads the delivery sources.
+            {"uses": "actions/setup-python@v7", "with": {"python-version": "3.13"}},
+            {"run": "pip install -r samples/requirements.txt"},
             {"name": "lint the Dockerfile", "run": f"docker run --rm -i hadolint/hadolint:v{version('dockerfile_lint')} < samples/platform/${{{{ matrix.service }}}}/Dockerfile"},
             {"name": "build", "run": "docker build -f samples/platform/${{ matrix.service }}/Dockerfile --build-arg VERSION=${{ github.sha }} --build-arg REVISION=${{ github.sha }} "
                                      "--build-arg CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ) --build-arg SOURCE=${{ github.server_url }}/${{ github.repository }} -t fraud/${{ matrix.service }}:${{ github.sha }} ."},
