@@ -66,7 +66,7 @@ Dependencies: a hard dependency that fails makes the service fail; a soft one is
 | 4xx answers caused by the client: schema, authentication, its own rate limit | no | the platform worked as designed |
 | 429 from the global limit of 50,000 TPS [PDF p.15] | yes | a capacity limit of ours, not of the client |
 | payments of the detection probe | no | synthetic; they are measured on their own (DetectionProbeFailed) |
-| planned maintenance | yes | 99.99% leaves 4.3 minutes a month: there is no maintenance window. Changes are rolling or blue-green (Day 14) |
+| planned maintenance | yes | 99.99% leaves 4.3 minutes a month: there is no maintenance window. Changes are rolling, blue-green or canary (configs/delivery/services.yaml) |
 | a market that is cut off by its acquirer or network | no | outside the platform; reported separately |
 
 ## 5. Error budget
@@ -84,12 +84,12 @@ Dependencies: a hard dependency that fails makes the service fail; a soft one is
 | above 100% | frozen, except rollbacks, security fixes and fixes of the cause | the team works on reliability until the 30-day window is back under 100% |
 
 - One incident that takes more than 20% of a monthly budget needs a written postmortem within 5 working days (blameless, with actions and owners).
-- The freeze is enforced by the pipeline: a deployment step asks Prometheus for the budget and stops above 100% (Day 14).
+- The freeze is enforced by the pipeline: a deployment step asks Prometheus for the budget and stops above 100% (samples/delivery/budget_gate.py).
 - An exception to the freeze needs the Head of Fraud Operations and the CTO, and is written to the audit trail.
 - A budget is not saved up: an unused budget is no reason for riskier releases.
 - Burn-rate alerts (Day 12): 14.4 times the allowed rate over 1 hour, or 6 times over 6 hours, is P2 (ErrorBudgetBurnsFast): the budget is gone in 2 to 5 days. The allowed rate over 3 days is P3 (ErrorBudgetBurnsSlowly). A pipeline that is down is P1 on its own (PipelineDown).
 
-Open from Day 3: one failover at the full RTO of 5 minutes [PDF p.17] would use more than the 4.3 minutes of 99.99%. Decided on Day 14.
+Open from Day 3: one failover at the full RTO of 5 minutes [PDF p.17] would use more than the 4.3 minutes of 99.99%. Decided on Day 14: a failover counts against the budget; it takes about 2.6 minutes (ESTIMATE) and moves releases to canary only ([ADR-029](../adr/ADR-029-failover-and-error-budget.md)). The pipeline enforces the policy with [budget_gate.py](../../samples/delivery/budget_gate.py).
 
 ## 6. What is promised to clients (ASSUMED)
 

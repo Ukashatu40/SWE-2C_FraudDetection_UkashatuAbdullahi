@@ -109,5 +109,5 @@ Since Day 10 the whole scope X runs in the [smoke test](../../samples/platform/s
 ## 7. Open items
 
 - Closed on Day 7: feature-store owns the counters and records during the read ([ADR-010](../adr/ADR-010-velocity-counters-at-decision-time.md)). First measurements are in the [rule engine design](../06-rules/rule-engine-design.md).
-- Fail-closed persistence is a policy choice. Whether the issuer uses network stand-in processing during an outage is a business decision reviewed on Day 14.
+- Fail-closed persistence is a policy choice. Whether the issuer uses network stand-in processing during an outage is a business decision; Day 14 recommends keeping stand-in with low limits for the case that a whole cell cannot decide ([ADR-029](../adr/ADR-029-failover-and-error-budget.md)).
 - Closed on Day 9: the graph is updated asynchronously. With a synchronous write (p50 5 ms, p99 15 ms) the same simulation gives X p99 of 54 to 80 ms, and 0.75 to 1.68% of the decisions would miss a deadline ([sync](../08-graph/sync.md)).

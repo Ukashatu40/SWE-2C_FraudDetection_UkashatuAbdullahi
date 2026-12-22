@@ -56,7 +56,7 @@ Do not add partitions to a keyed topic in place. It changes which partition a ke
 
 Notification dispatch assumes 8 concurrent in-flight provider calls per partition. Without that, 100 ms provider calls would demand more partitions than the topic needs.
 
-Cluster load at the design peak: about 56 MB/s produced, about 169 MB/s of broker writes with replication factor 3 (ESTIMATE). Broker count and sizing are Day 14.
+Cluster load at the design peak: about 56 MB/s produced, about 169 MB/s of broker writes with replication factor 3 (ESTIMATE). Day 14: 6 brokers kafka.m7g.xlarge per region, 2 per zone ([dr-plan.md](../13-dr/dr-plan.md), [cost model](../11-infrastructure/cost-model.md)).
 
 ## 4. Storage estimate (24M transactions/day, replication factor 3)
 
@@ -100,6 +100,6 @@ Infinite audit retention on broker disks would need about 158 TB per year at rep
 
 - Schemas and envelope (Day 4 part 2).
 - Closed on Day 10: [permissions](../../configs/kafka/acls.yaml) per service, generated from the topic list.
-- MirrorMaker 2 topic list and offset translation (Day 14).
-- Kafka version, tiered storage support, broker count (Day 14).
+- MirrorMaker 2: decided on Day 14, all `fraud.*` topics with the same names and consumer offsets translated ([regions.yaml](../../configs/delivery/regions.yaml)).
+- Kafka version, tiered storage, broker count: decided on Day 14, Amazon MSK with Kafka 4.1 (KRaft) and tiered storage, 6 brokers ([regions.yaml](../../configs/delivery/regions.yaml)).
 - Client configuration (retry, timeouts) per service (Day 5 with the protos).

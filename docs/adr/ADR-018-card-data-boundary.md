@@ -30,7 +30,7 @@ A plain hash is no protection. The first 8 and the last 4 digits are stored for 
 - A card that was seen only with token A and later only with token B, both without PAR, has two names. The service counts the cases it can see (`cards_with_two_names_total`) and does not merge them.
 - A card that does not pay for more than 400 days around a key change starts a new history.
 - If the card key leaks, card numbers can be recovered. The hashes then have to be replaced in all stores and the case reported. This is why the key is readable by one service, and by no person.
-- The number stays in the memory of the Java process until the garbage collector reuses it. Strings cannot be erased. Memory dumps are therefore switched off in the card zone (Day 14).
+- The number stays in the memory of the Java process until the garbage collector reuses it. Strings cannot be erased. Memory dumps are therefore switched off in the card zone: core and heap dumps by `JDK_JAVA_OPTIONS` in the ConfigMap, attaching tools by `-XX:+DisableAttachMechanism` in every image.
 - `toString()` of a Protobuf message in Java prints every field, also those marked `debug_redact`. Requests are therefore never logged. A test searches the database, Kafka and the log for the number.
 - api-gateway also sees the number, so it is in the scope of PCI DSS too.
 - During the parallel run, the old system gets the original request from memory. It is never read from the outbox, which has no card number.

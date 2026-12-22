@@ -26,5 +26,5 @@ Written by [mesh_test.py](../../samples/security/mesh_test.py). Kubernetes v1.36
 
 - The exit gateway, because the partners do not exist. Its configuration is only checked by `istioctl analyze`.
 - Databases and Kafka in the cluster. Their network policies are checked by the matrix check, not by traffic.
-- Ejection of broken pods and the connection pools: chaos experiments of Day 14.
+- Ejection of broken pods and the connection pools: chaos experiments CH-01 to CH-03 (docs/13-dr/chaos.md); the local cluster test of Day 14 runs without Istio.
 - The tokens come from a test key. The address of the identity provider is replaced, nothing else.

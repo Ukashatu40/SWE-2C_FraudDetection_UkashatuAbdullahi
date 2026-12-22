@@ -28,6 +28,6 @@ The brief requires an audit store that no application, administrator or database
 
 ## Consequences
 
-- About 51 TB compressed over 7 years at design volume (ASSUMED sizes), dominated by decision entries of about 4 KB. The storage cost enters the Day 14 cost model.
+- About 51 TB compressed over 7 years at design volume (ASSUMED sizes), dominated by decision entries of about 4 KB. The [cost model](../11-infrastructure/cost-model.md) prices the archive at its full 7 years.
 - The chain proves order and integrity, not truth: a compromised chain builder could append false entries. Since Day 10 the contract has a signature of the producer ([encryption](../10-security/encryption.md)); a producer that is taken over can still sign false statements. The intake guard catches card numbers and email addresses only.
 - Open: the IN chain is replicated inside India only ([ADR-019](ADR-019-one-cell-per-jurisdiction.md)); legal review of the erasure reading; the PAN lookup operation; the contract for the audit API (part 3c).

@@ -77,10 +77,10 @@ Part D assigns no day to the Part C designs, fallback matrix, chaos experiments 
 - [x] Gate: SLA numbers identical to Day 3 (check_observability.py compares every number of the Day 3 table)
 
 ## Day 14 - Day14_CICD_Deployment
-- [ ] D14-01 to D14-04 CI/CD, topology, failover runbook, two Dockerfile and manifest sets
-- [ ] A-26 per-service deployment strategy, A-28 five chaos experiments (placed)
-- [ ] SIM-04 cost model (placed)
-- [ ] Gate: image size measured and recorded
+- [x] D14-01 to D14-04 CI/CD, topology, failover runbook, eight Dockerfiles and manifests for every service; D14-05 Helm chart of rule-engine
+- [x] A-26 per-service deployment strategy, A-28 eight chaos experiments, three of them run in a local cluster
+- [x] SIM-04 cost model (docs/11-infrastructure/cost-model.xlsx, recalculated by LibreOffice and equal to Python)
+- [x] Gate: image size measured and recorded (78.8 to 98.3 MB compressed, docs/11-infrastructure/images.md, ADR-001, ADR-027)
 
 ## Day 15 - Day15_Final_Assembly
 - [ ] D15-01 master document, D15-02 rubric review, D15-03 consistency check

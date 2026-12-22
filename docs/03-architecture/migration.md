@@ -78,11 +78,11 @@ Schema changes in the new services use expand, migrate, contract [PDF p.17].
 | The two systems disagree during cut-over | One authority per card; daily reconciliation of decisions | Customers with two cards can be treated differently for some weeks |
 | Attackers look for the weaker side | The share is assigned by a keyed hash, so a card's side cannot be predicted | Testing many cards can still reveal a pattern |
 | Counters start empty when a card moves | Shadow traffic fills them before the card moves | None if shadow has run longer than the longest window (24 hours) |
-| Two platforms cost more for a time | Phase gates; the cost is included in the Day 14 model | A slow phase 3 extends the double cost |
+| Two platforms cost more for a time | Phase gates; the one-off cost of the [cost model](../11-infrastructure/cost-model.md) counts the new platform for all 9.2 months beside the monolith | A slow phase 3 extends the double cost |
 | The migration stalls halfway | Phase 5 has an owner and a budget from the start | Needs the Board's commitment |
 
 ## 7. Open items
 
-- Oracle change feed product and licence cost (Day 14 cost model).
+- Oracle change feed: not priced in the [cost model](../11-infrastructure/cost-model.md). Debezium reading with LogMiner needs no licence beyond the database's; its XStream adapter would need a GoldenGate licence. Which one the issuer's Oracle licences allow is open.
 - Whether each channel can accept a step-up response, which the legacy codes do not have.
-- Peak overlap infrastructure (Day 14).
+- Peak overlap infrastructure: the one-off cost counts the full platform at 1x for the whole migration, an upper bound ([cost model](../11-infrastructure/cost-model.md)).

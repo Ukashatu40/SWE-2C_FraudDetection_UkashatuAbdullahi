@@ -1,6 +1,6 @@
 # ADR-016: Neo4j as graph database
 
-Status: Accepted (Day 9). The purchase of the Enterprise Edition needs approval (Day 14)
+Status: Accepted (Day 9). The purchase of the Enterprise Edition needs approval: the cost model of Day 14 assumes 60,000 USD a year per cell, its largest single uncertainty
 Related: ADR-017, brief pp.11, 34. [Persistence](../03-architecture/persistence.md)
 
 ## Context
@@ -43,7 +43,7 @@ JanusGraph wins when one machine cannot take the writes. Our measured capacity i
 | [Algorithms on more than 4 cores](https://neo4j.com/docs/graph-data-science/current/installation/System-requirements/) | no | with a licence |
 | Backup without stopping | no | yes |
 
-The replica that p.34 asks for therefore needs the paid edition. There is no public list price for it, so the cost model on Day 14 uses an assumption and marks it.
+The replica that p.34 asks for therefore needs the paid edition. There is no public list price for it, so the [cost model](../11-infrastructure/cost-model.md) assumes 60,000 USD a year per cell (ASSUMED) until a quote replaces it.
 
 **Without the money:** one Community instance for the decisions, and every night a second one that starts from a dump for the analysis. This loses automatic failover. Until a restart the platform uses the fallback without graph, under which 64.8% instead of 67.1% of the fraud is declined (SIMULATED). It is possible, because the graph is a signal and not a system of record: everything in it can be read again from Kafka and the ledger.
 

@@ -150,10 +150,10 @@ Online means searchable at once in Kibana (PCI DSS 10.5.1: the last 3 months imm
 | Online (90 days) | 247 GB |
 | Kept (365 days) | 1,002 GB |
 
-Inputs and labels: `volume` in logging.yaml. One replica is not counted. Used by the cost model of Day 14.
+Inputs and labels: `volume` in logging.yaml. One replica is not counted. Used by the [cost model](../11-infrastructure/cost-model.md).
 
 ## 9. What is not built
 
 - Fluent Bit, Elasticsearch and Kibana do not run in the smoke test: the services' lines are checked on the laptop, the masking of Fluent Bit in its own container test ([logging_test.py](../../samples/observability/logging_test.py)).
-- The Kubernetes and Vault audit logs come from the cloud provider and Vault, not from container output; their shipping is specified on Day 14.
+- The Kubernetes and Vault audit logs come from the cloud provider and Vault, not from container output, and are not built. Kubernetes: control plane logging of type audit to CloudWatch Logs in the region of the cell, exported to the audit archive. Vault: its file audit device writes to a file that Fluent Bit reads in the Vault pod; the log_to_metrics filter counts `key_access_denied_total` from it.
 - Index templates and lifecycle policies are generated and checked for shape, not loaded into a running Elasticsearch.

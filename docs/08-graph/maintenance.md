@@ -9,7 +9,7 @@ Source: p.34, parts 2, 3 and 5. Diagram: [sync](../../diagrams/graph/sync.md). S
 | GM-03 | Erase a person (GDPR request) | on request, specified only | primary |
 | GQ-04, GQ-05 | Communities and centrality | daily 01:00 | replica, result to primary |
 
-One pod may run them. In the cluster they are CronJobs with the image of the service (Day 14).
+One pod may run them. In the cluster they are CronJobs with the image of the service and the profile `upkeep` ([graph-upkeep.yaml](../../samples/kubernetes/base/graph-upkeep.yaml)), one run per cell at a time.
 
 ## GM-01 Pruning
 

@@ -95,7 +95,7 @@ Every service also reaches DNS, istiod, Vault and the telemetry collector. Prome
 
 ## Limits
 
-Open calls = calls per second x deadline / pods of the caller x 2. No call lives longer than its deadline, so more open calls than this mean an overload, and the caller gets an error at once. Limit per pod = share of the peak x 3. ASSUMED until the load test of Day 14.
+Open calls = calls per second x deadline / pods of the caller x 2. No call lives longer than its deadline, so more open calls than this mean an overload, and the caller gets an error at once. Limit per pod = share of the peak x 3. ASSUMED: the cluster test of Day 14 checks releases and failures on one laptop node, not throughput at production scale.
 
 | Service | Pods | Peak per second | Open calls per client pod | Limit per pod and second | Release |
 |---|---|---|---|---|---|

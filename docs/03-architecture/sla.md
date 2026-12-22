@@ -57,4 +57,4 @@ Why not 99.99% everywhere: the hard serial chain of the decision path is gateway
 | 50% to 100%     | Canary-only releases; reliability work first                                                                  |
 | Above 100%      | Deployment freeze except rollbacks and reliability fixes, until the 30-day window recovers [PDF p.29 example] |
 
-Observation: one Tier 1 failover at the full 5-minute RTO [PDF p.17] would exceed the 4.3-minute monthly budget of 99.99%. Failovers must normally finish faster than the RTO, or the budget must be assessed over a longer window. Decided on Day 14.
+Observation: one Tier 1 failover at the full 5-minute RTO [PDF p.17] would exceed the 4.3-minute monthly budget of 99.99%. Failovers must normally finish faster than the RTO, or the budget must be assessed over a longer window. Decided on Day 14: a failover counts against the budget, takes 155 s (ESTIMATE, about 2.6 minutes) and moves releases to canary only ([ADR-029](../adr/ADR-029-failover-and-error-budget.md)).

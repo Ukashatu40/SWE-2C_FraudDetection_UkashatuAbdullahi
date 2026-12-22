@@ -27,14 +27,14 @@ The platform has latency-critical services (rule evaluation, risk scoring, inges
 ## Consequences
 
 - One backend language reduces cross-service drift in contracts and tooling.
-- Image size, startup time and memory need measurement (Day 14). If under 100 MB is not met, record the measured size and the reason.
+- Image size, startup time and memory: measured on Day 14. All 8 images are below 100 MB compressed (78.8 to 98.3 MB) and 114 to 164 MB unpacked; ready after 5 to 20 s, 214 to 290 MiB of memory (MEASURED on a laptop, [images.md](../11-infrastructure/images.md)). It took a trimmed Java runtime and trimmed jars ([ADR-027](ADR-027-images.md)).
 - SHAP-style explanations are easy in Python and harder in the JVM. Decided on Day 8: in the JVM, checked against LightGBM ([ADR-014](ADR-014-ensemble-and-explanation.md)).
 - The reference implementation, if built, is small and in Java, so it takes longer to write than a TypeScript one. That cost is accepted.
 
 ## How this will be validated
 
 - Spike on Day 7: rule evaluator throughput and p99 under JMH or a load script (MEASURED, with hardware stated).
-- Day 14: image size and startup measured and recorded.
+- Day 14: image size and startup measured and recorded (done, see Consequences).
 
 ## Sources
 

@@ -61,12 +61,12 @@ p.14 lists retries with backoff and circuit breaking as tasks of the mesh. Both 
 
 | Service | Way | Why |
 |---|---|---|
-| rule-engine | blue-green, always 100 and 0 | two rule sets at once would give one customer two answers [p.17] |
+| rule-engine | blue-green: the Service switches all calls at once | two rule sets at once would give one customer two answers [p.17] |
 | anomaly-detection | canary 5, 25, 50, 100% of the calls | for new **software** [p.16] |
 | new **model** | not in the mesh | the share is chosen per card in the service, so one card always gets the same model ([ADR-014](../adr/ADR-014-ensemble-and-explanation.md)) |
 | others | rolling | no second version of a decision |
 
-The weights are 100 and 0 in the files. Who moves them, and on which figures, is part of the delivery design (Day 14).
+The canary weights are 100 and 0 in the files. Argo Rollouts moves them in steps of 5, 25, 50 and 100%, and goes back when the analysis fails; blue-green has no weights, it switches the selector of the rule-engine Service. Figures and steps: [CI/CD](../11-infrastructure/cicd.md) (Day 14).
 
 ## The user behind the call
 
@@ -88,5 +88,5 @@ The cluster test was needed. It found two mistakes that both other tests had pas
 
 - The exit gateway is checked by `istioctl` only, because the partners do not exist.
 - The time that the sidecars add is not measured. The budget has 3 ms per hop (ESTIMATE).
-- Figures for pods, pools and limits are ASSUMED until the load test (Day 14).
+- Figures for pods, pools and limits stay ASSUMED: the cluster test of Day 14 checks releases and failures on one laptop node, not throughput at production scale.
 - The rate limit of a pod uses an EnvoyFilter. Istio does not promise that these stay compatible, so it has to be tested at each upgrade.

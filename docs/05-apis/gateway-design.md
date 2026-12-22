@@ -93,7 +93,7 @@ Designed, **not built**: OWASP Core Rule Set in Coraza, as the first filter in E
 ## Open
 
 - Not tested in the cluster: gateway behind its sidecar, certificates from cert-manager, a real identity provider.
-- Throughput. The sizing of 6 pods is ASSUMED until the load test (Day 14).
+- Throughput. The sizing of 6 pods stays ASSUMED: the cluster test of Day 14 checks releases and failures on one laptop node, not throughput at production scale.
 - Security events are in a log. The way into the audit trail (`fraud.audit.events`) is specified only.
 - The firewall above.
 - Unknown paths get 404 from Envoy without being counted against the address.

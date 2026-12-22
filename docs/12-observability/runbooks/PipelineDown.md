@@ -42,7 +42,7 @@ Was something released in the last hour? Then roll it back now and look for the 
 1. Roll back the newest change, also a change of a policy or a secret.
 2. A single zone is lost: do nothing to the pods, they move by themselves. Check that the other zones have enough pods.
 3. The database of ingestion is gone: fail over to its standby. Do not let ingestion answer without it. It would lose payments and answer repeats twice.
-4. Not repaired after 15 minutes, or a region is lost: the person leading the incident decides about the change to the other region (plan: Day 14).
+4. Not repaired after 15 minutes, or a region is lost: the person leading the incident decides about the change to the other region: [failover runbook](../../13-dr/failover-runbook.md). Tier 1 fails over by itself when the whole region is lost.
 
 ## Escalation
 

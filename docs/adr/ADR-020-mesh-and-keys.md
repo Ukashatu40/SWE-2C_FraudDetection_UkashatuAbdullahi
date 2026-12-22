@@ -18,7 +18,7 @@ The brief asks for Istio and Vault (pp.14, 35). Open were the operating mode, wh
 
 ## Alternatives considered
 
-- **Istio ambient mode.** Less memory and no sidecar restarts. Rules about methods then need a waypoint proxy, one more hop on the decision path. The brief describes sidecars. To be looked at again when the cost of the sidecars is measured (Day 14).
+- **Istio ambient mode.** Less memory and no sidecar restarts. Rules about methods then need a waypoint proxy, one more hop on the decision path. The brief describes sidecars. To be looked at again when the cost of the sidecars is measured: the Day 14 cost model counts them inside 24 vCPU of platform pods per production cluster (ASSUMED), not measured.
 - **Linkerd.** Simpler and lighter. The brief names Istio, and the exit control with identities is stronger there.
 - **Policies by hand.** 13 services x 4 systems. The first difference would be found by an attacker or by an outage.
 - **Retries in the mesh instead of the services.** The mesh does not know how much of the deadline is left, or which call is safe to repeat.

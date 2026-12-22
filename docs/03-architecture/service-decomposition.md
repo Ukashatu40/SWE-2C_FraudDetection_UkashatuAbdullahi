@@ -80,7 +80,7 @@ Total 31 engineers, within the 30-40 range the VP of Engineering lens assumes (p
 
 - The brief names services outside its eight contexts: Card Management (p.7), Feature Store (p.31), Analytics and Reporting and Admin tools (p.17). Mapping: Card Management becomes a module (BD5); Feature Store and Analytics are services; Reporting is part of audit-compliance; Admin tools are the front-ends.
 - At 12 services the upper bound is reached. Adding any service means merging another.
-- The brief's Tier 1 list (p.17) omits services on the critical path. Tier assignment is finished on Day 14.
+- The brief's Tier 1 list (p.17) omits services on the critical path. Day 14 puts every service that answers on the decision path into tier 1 ([dr-plan.md](../13-dr/dr-plan.md), [ADR-029](../adr/ADR-029-failover-and-error-budget.md)).
 
 ## 7. Open items
 

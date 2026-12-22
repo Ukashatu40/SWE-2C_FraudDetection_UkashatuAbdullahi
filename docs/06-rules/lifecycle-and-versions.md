@@ -28,7 +28,7 @@ Every pod receives the next rule set ahead of time and compiles it. A pod that c
 
 The set must reach all pods before its start time. The minimum lead time is 5 minutes (ASSUMED). A pod that missed it fails its readiness check.
 
-This is blue-green for rules (p.17). Blue-green for the service itself is part of Day 14.
+This is blue-green for rules (p.17). Blue-green for the service itself is an Argo Rollouts release with a preview Service and a manual promotion ([deployment.md](../11-infrastructure/deployment.md), [ADR-028](../adr/ADR-028-environments-and-releases.md)).
 
 ## Rollback
 

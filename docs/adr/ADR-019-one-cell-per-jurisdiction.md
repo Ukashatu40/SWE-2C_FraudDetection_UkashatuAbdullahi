@@ -1,6 +1,6 @@
 # ADR-019: One cell per jurisdiction
 
-Status: Accepted (Day 10). The second sites and the failover are detailed on Day 14
+Status: Accepted (Day 10). The second sites and the failover are in [ADR-029](ADR-029-failover-and-error-budget.md) (Day 14)
 Related: ADR-009, ADR-018, brief pp.13, 17. Rules: [compliance.md](../10-security/compliance.md)
 
 ## Context
@@ -24,7 +24,7 @@ These two do not fit together. The RBI requires payment data to be stored only i
 
 ## Consequences
 
-- Three cells cost more than one. Cells can have different sizes. The cost model of Day 14 has the figures.
+- Three cells cost more than one. Cells can have different sizes. The [cost model](../11-infrastructure/cost-model.md) has the figures per cell.
 - A ring that works in India and Germany is seen as two. A shared list of confirmed devices would need a legal basis; it is not part of this design.
 - A model that is trained in one cell may be used in another only if it contains no personal data. The gradient boosting models here store thresholds of features, not cards. Counsel has to confirm this.
 - The wish of p.17 for a site in Singapore for India is not fulfilled on purpose. It is in the [inconsistency log](../02-requirements/PDF_INCONSISTENCY_LOG.md) as E5.

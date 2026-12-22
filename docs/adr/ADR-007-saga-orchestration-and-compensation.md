@@ -28,5 +28,5 @@ The brief requires three sagas with compensation logic (p.31). It says to use or
 ## Consequences
 
 - case-management runs and scales an orchestrator and owns the saga tables.
-- ATTENTION_REQUIRED needs an operations runbook and alert routing (Day 14).
+- ATTENTION_REQUIRED needs an operations runbook and alert routing: done on Day 12 (alerts SagaCustomerAtRisk and SagaNeedsAttention with their runbooks).
 - Open: one case per card at a time (duplicate alerts), reopening a case after saga completion, the 800 threshold.
