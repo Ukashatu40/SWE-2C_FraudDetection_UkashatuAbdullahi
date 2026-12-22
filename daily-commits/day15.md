@@ -29,7 +29,7 @@ Hours worked: [fill]
 
 - `check_consistency.py`: 383 files, 15 services, 13 topics, 10 DLQs, 37 attributes and fields, 18 synchronous calls without a cycle; 0 problems; 6 of 6 planted mistakes found
 - `assemble.py --check`: 18 parts, 247 documents, 28 machine-readable deliverables; 0 problems
-- Consolidated PDF: 524 A4 pages, 76 diagrams (30 turned), 25 wide tables, not encrypted; every one of the 247 documents found in its text
+- Consolidated PDF: 525 A4 pages, 76 diagrams (30 turned), 25 wide tables, not encrypted; every one of the 247 documents found in its text
 - Deck: 16 slides, 13.4 minutes of notes; the file passes the OOXML validation; every slide looked at in the PDF
 - Every number on the slides was compared with the document it comes from. Two slides were wrong and are corrected: the PCI DSS scope includes api-gateway (ADR-018), and the shadow phase influences no outcome (migration, rule 2)
 
@@ -57,6 +57,7 @@ The platform job of CI had failed since Day 10 and the image jobs since Day 14; 
 - The image jobs of the delivery workflow ran the image test without its Python packages (grpc); they now install `samples/requirements.txt`
 - Second CI run: Envoy's spans were missing from the trace. The collector publishes its port on 127.0.0.1, which Docker Desktop reaches through host.docker.internal but Linux does not (there the name is the bridge). Envoy now joins the network of the trace stack and sends to the collector container directly
 - Third CI run: a rule-engine test shut its shadow executor down as soon as the answer arrived; the service starts the shadow rules only after sending the answer, so on a slow machine the work was refused and dropped, as designed. The test now waits up to 5 s for the shadow measurement
+- Fourth CI run: a gateway-guard test gave Redis 1 ns to answer and expected nothing; on a slow machine the answer could come first. It now uses a connection whose calls never complete. Pausing the Redis container instead disturbed the next test, so that was not kept. The tightening test gives its factor 1 s instead of 300 ms, so its 200 calls fit on a slow machine. `mvn install`: 239 tests pass
 - Smoke test after the fixes: 46 of 46 checks pass (MEASURED on the laptop, one run: whole decision path p50 18.4 ms, p99 52.2 ms, 0 of 5,000 unanswered; the Day 14 run gave p99 31.8 ms); again 46 of 46 after the network change, the trace with all 8 services and 38 spans
 
 ## Next

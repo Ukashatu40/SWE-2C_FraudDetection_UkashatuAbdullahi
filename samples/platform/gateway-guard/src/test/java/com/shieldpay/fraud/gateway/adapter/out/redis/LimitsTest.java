@@ -8,10 +8,12 @@ import com.shieldpay.fraud.gateway.application.RateLimiter.Outcome;
 import com.shieldpay.fraud.gateway.application.RateLimiter.Tier;
 import io.lettuce.core.ClientOptions;
 import io.lettuce.core.RedisClient;
+import io.lettuce.core.RedisFuture;
 import io.lettuce.core.api.async.RedisAsyncCommands;
 import io.lettuce.core.codec.ByteArrayCodec;
 import io.lettuce.core.codec.RedisCodec;
 import io.lettuce.core.codec.StringCodec;
+import java.lang.reflect.Proxy;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -22,6 +24,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Random;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
@@ -169,10 +172,11 @@ class LimitsTest {
     @Test
     void tighteningHalvesTheLimitAndEndsByItself() throws Exception {
         Limit l = new Limit(Tier.CLIENT, "attacked", 100, SECOND, true);
-        counters.tighten("attacked", 0.5, Duration.ofMillis(300));
+        // 1 s, so that the 200 calls below fit in it also on a slow machine; then the factor ends by itself.
+        counters.tighten("attacked", 0.5, Duration.ofSeconds(1));
         assertThat(allowed(l, 0, 200)).isEqualTo(50);
         assertThat(at(0, l).quota().limit()).as("the client sees the smaller limit").isEqualTo(50);
-        Thread.sleep(350);
+        Thread.sleep(1100);
         assertThat(allowed(l, 5000, 200)).isEqualTo(100);
         counters.tighten("attacked", 0.5, Duration.ofMinutes(1));
         counters.release("attacked");
@@ -189,7 +193,19 @@ class LimitsTest {
 
     @Test
     void aStoreThatDoesNotAnswerGivesNothing() {
-        var late = new RedisCounters(redis, Duration.ofNanos(1));
+        // A connection whose calls never complete, so the timeout decides. A timeout of 1 ns against a running Redis was a
+        // race (on a slow machine the answer could come first), and pausing the container disturbed the next tests.
+        CompletableFuture<Object> never = new CompletableFuture<>();
+        RedisFuture<?> pending = (RedisFuture<?>) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {RedisFuture.class},
+                (proxy, method, args) -> method.getDeclaringClass() == RedisFuture.class ? null : method.invoke(never, args));
+        @SuppressWarnings("unchecked")
+        RedisAsyncCommands<String, byte[]> silent = (RedisAsyncCommands<String, byte[]>) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] {RedisAsyncCommands.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "digest" -> "sha";
+                    case "evalsha" -> pending;
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+        var late = new RedisCounters(silent, Duration.ofMillis(100));
         assertThat(late.acquire(List.of(limit(Tier.CLIENT, "late", 5, SECOND)))).isEqualTo(Optional.empty());
     }
 }
