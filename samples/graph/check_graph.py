@@ -25,12 +25,17 @@ def load(path):
     return yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8"))
 
 
+def first_document(path):
+    """The settings of the service; documents for profiles (upkeep) follow it."""
+    return next(yaml.safe_load_all(pathlib.Path(path).read_text(encoding="utf-8")))
+
+
 def collect():
     files = {f"{d}/{p.stem}": cypher(f"{d}/{p.stem}") for d in ("queries", "templates", "updates") for p in sorted((GRAPH / d).glob("*.cypher"))}
     app = (SERVICE / "java/com/shieldpay/fraud/graphanalysis/GraphAnalysisApplication.java").read_text(encoding="utf-8")
     metrics = (SERVICE / "java/com/shieldpay/fraud/graphanalysis/adapter/out/metrics/MicrometerGraphObserver.java").read_text(encoding="utf-8")
     return {"schema": load(GRAPH / "schema.yaml"), "policy": load(GRAPH / "policy.yaml"), "files": files, "topics": load("configs/kafka/topics.yaml"), "rpc": load("configs/grpc/service-policies.yaml"),
-            "consumers": set(re.findall(r'new GraphConsumer<>\(servers, "([^"]+)", "([^"]+)"', app)), "settings": load(SERVICE / "resources/application.yaml"), "scoring": load("configs/risk-scoring/policy.yaml"),
+            "consumers": set(re.findall(r'new GraphConsumer<>\(servers, "([^"]+)", "([^"]+)"', app)), "settings": first_document(SERVICE / "resources/application.yaml"), "scoring": load("configs/risk-scoring/policy.yaml"),
             "ids": set(re.findall(r"// (G[QT]-\d\d)", "".join(p.read_text(encoding="utf-8") for p in GRAPH.rglob("*.cypher")))), "metrics": metrics}
 
 

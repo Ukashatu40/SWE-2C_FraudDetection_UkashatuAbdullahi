@@ -264,12 +264,15 @@ try:
     def evaluate(t):
         return engine.Evaluate(ds.EvaluateRequest(transaction=t), timeout=5)
 
+    # The repeat helpers below pause after a degraded answer: a few missed deadlines in a row open a circuit for 5 s
+    # (configs/grpc/service-policies.yaml), and 20 calls without a pause all fall into that window.
     def settled(t):
         """Repeat a call that missed the 10 ms deadline of feature-store. Recording is idempotent, so the answer stays the same."""
         for _ in range(20):
             r = evaluate(t)
             if not r.degraded:
                 return r
+            time.sleep(0.5)
         raise SystemExit("feature-store keeps missing its deadline")
 
     def decide(t):
@@ -281,6 +284,7 @@ try:
             d = decide(t)
             if not d.degraded:
                 return d
+            time.sleep(0.5)
         raise SystemExit(f"decisions stay degraded: {d.degraded_components}")
 
     def complete_enough(t):
@@ -289,6 +293,7 @@ try:
             d = decide(t)
             if not any(c.startswith("graph") for c in d.degraded_components):
                 return d
+            time.sleep(0.5)
         raise SystemExit("the graph keeps missing its deadline")
 
     def metrics_of(port):
@@ -533,7 +538,12 @@ try:
             break
         time.sleep(0.2)
     check("a payment with a card number goes through the gateway", status == 200 and body["action"].startswith("DECISION_ACTION_") and headers["x-ratelimit-limit"] == "1000", body)
-    check("without the certificate of the client it does not", stranger.send("POST", "/api/v1/transactions", token, wanted)[0] == 401)
+    for _ in range(50):  # the refusal goes another way through the guard, which is cold at first as well
+        refused = stranger.send("POST", "/api/v1/transactions", token, wanted)[0]
+        if refused not in (503, 504):
+            break
+        time.sleep(0.2)
+    check("without the certificate of the client it does not", refused == 401, f"status {refused}")
     check("the card number is not in the logs of the gateway", card_number(900010) not in edges[0].logs() + edges[0].log_file.read_text())
     check("decisions are counted per client, for the adaptive limit", f'client_decisions_total{{action="{body["action"].removeprefix("DECISION_ACTION_")}",client_id="acquirer-large-1"}}' in metrics_of(ti_http))
 
@@ -553,16 +563,21 @@ try:
             live.dashboards({"api-gateway": edges[0].stats, **http_ports}, free_port, check)
 
     # After a minute of searches in Jaeger the path is cold: once, rule-engine and anomaly-detection missed their deadlines
-    # on the first call as well. This check is about the graph, so the path is warmed first and the call may be repeated.
-    for i in range(20):
+    # on the first call as well. A few missed calls in a row also open the circuit to feature-store for 5 s
+    # (configs/grpc/service-policies.yaml), and every decision in that time lacks rules. This check is about the graph, so the
+    # path is warmed first, and the circuits get the time to close that the warm-up itself may have opened (20 slow calls of
+    # 20 are enough); then the call is repeated once a second for up to 15 s.
+    for i in range(300):
         decide(enriched(i, "warm"))
+    time.sleep(6)
     processes["graph-analysis"].terminate()
     processes["graph-analysis"].wait(30)
-    for attempt in range(1, 4):
+    for attempt in range(1, 16):
         d = decide(enriched(2, "good"))
         only_graph = "graph" in d.degraded_components and not {"rules", "ml"} & set(d.degraded_components)
         if only_graph:
             break
+        time.sleep(1)
     check("without graph-analysis there is still a decision, marked degraded", only_graph and d.action == pb.DECISION_ACTION_AUTO_APPROVE,
           f"score {d.risk_score}, margin {d.safety_margin_applied}, missing {list(d.degraded_components)}, attempt {attempt}")
 

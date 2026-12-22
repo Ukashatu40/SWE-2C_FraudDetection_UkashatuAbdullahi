@@ -51,7 +51,8 @@ class TraceStack:
     def _get(self, path, **query):
         url = f"http://127.0.0.1:{self.query_port}{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
         try:
-            with urllib.request.urlopen(url, timeout=60) as r:
+            # A search of up to 10,000 traces in the in-memory Jaeger took more than 60 s once on a busy laptop (Day 14)
+            with urllib.request.urlopen(url, timeout=180) as r:
                 return json.loads(r.read())
         except urllib.error.HTTPError as e:
             if e.code == 404:

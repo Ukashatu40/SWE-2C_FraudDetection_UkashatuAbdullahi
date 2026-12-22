@@ -1,0 +1,114 @@
+# Cost model of the platform for the CFO (brief p.19: monthly infrastructure cost, ROI, build vs buy, scaling economics;
+# p.21 Cost Optimizer: compute, storage, network, managed services, cost per transaction, comparison with the legacy cost).
+# Source of samples/delivery/cost_model.py, which writes docs/11-infrastructure/cost-model.xlsx (formulas) and cost-model.md.
+# Every number carries its label. Pods, CPU and stores come from services.yaml and regions.yaml; volumes from Day 4 and Day 13.
+
+prices:
+  source: "AWS price list files, https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/<service>/current/<region>/index.csv, publication 2026-12-07, read 2026-12-21"
+  currency: USD
+  note: "On-demand list prices, no savings plan or reserved capacity: an upper bound. The second region of a cell was downloaded for MSK only; for the other services it is ASSUMED equal to the first region."
+  # first and second region of each cell, in the order of regions.yaml
+  regions:
+    india: [ap-south-1, ap-south-2]
+    singapore: [ap-southeast-1, ap-southeast-5]
+    eu: [eu-central-1, eu-west-1]
+  items:
+    node_hour:          { what: "EC2 m7i.2xlarge (8 vCPU, 32 GiB), Linux, per hour", india: [0.4242], singapore: [0.504], eu: [0.483] }
+    memory_node_hour:   { what: "EC2 r7i.2xlarge (8 vCPU, 64 GiB), Linux, per hour", india: [0.546], singapore: [0.6384], eu: [0.6384] }
+    small_node_hour:    { what: "EC2 r7i.xlarge (4 vCPU, 32 GiB), Linux, per hour", india: [0.273], singapore: [0.3192], eu: [0.3192] }
+    eks_cluster_hour:   { what: "EKS cluster, standard support, per hour", india: [0.10], singapore: [0.10], eu: [0.10] }
+    aurora_hour:        { what: "Aurora PostgreSQL db.r7g.2xlarge, standard storage, per hour", india: [1.254], singapore: [1.331], eu: [1.331] }
+    aurora_gb_month:    { what: "Aurora PostgreSQL storage, per GB-month", india: [0.11], singapore: [0.11], eu: [0.119] }
+    aurora_io_million:  { what: "Aurora PostgreSQL I/O and replicated write I/O, per million", india: [0.22], singapore: [0.22], eu: [0.22] }
+    cache_node_hour:    { what: "ElastiCache Valkey cache.r7g.xlarge, per node hour", india: [0.3592], singapore: [0.42], eu: [0.42] }
+    msk_broker_hour:    { what: "MSK provisioned kafka.m7g.xlarge, per broker hour", india: [0.2915, 0.2915], singapore: [0.51, 0.4335], eu: [0.4888, 0.4548] }
+    msk_gb_month:       { what: "MSK broker storage, per GB-month", india: [0.114], singapore: [0.12], eu: [0.119] }
+    msk_tier_gb_month:  { what: "MSK tiered storage, per GB-month", india: [0.0652], singapore: [0.0652], eu: [0.0639] }
+    s3_gb_month:        { what: "S3 Standard, first 50 TB, per GB-month", india: [0.025], singapore: [0.025], eu: [0.0245] }
+    s3_ir_gb_month:     { what: "S3 Glacier Instant Retrieval, per GB-month", india: [0.005], singapore: [0.005], eu: [0.005] }
+    s3_cold_gb_month:   { what: "S3 Glacier Flexible Retrieval, per GB-month", india: [0.0045], singapore: [0.0045], eu: [0.00405] }
+    transfer_gb:        { what: "Data transfer to the second region of the cell, per GB", india: [0.086], singapore: [0.08], eu: [0.02] }
+    health_check_month: { what: "Route 53 health check of an AWS endpoint with HTTPS and fast interval (2 optional features at 1.00)", india: [2.0], singapore: [2.0], eu: [2.0] }
+  assumed:
+    ebs_gb_month: { value: 0.10, label: ASSUMED, why: "gp3 volume price; not in the downloaded files" }
+    s3_rtc_gb: { value: 0.015, label: ASSUMED, why: "S3 Replication Time Control per GB replicated; not in the downloaded files" }
+    edge_month: { value: 600, label: ASSUMED, why: "network load balancer, NAT gateways and their data per production region and month" }
+
+volume:
+  transactions_per_day: { value: 2400000, label: PDF, why: "p.18: 2.4 million transactions per day" }
+  days_per_month: { value: 30.4, label: ASSUMED, why: "365 / 12" }
+  peak_to_average: { value: 10, label: ASSUMED, why: "sla.md: design peak 3,000 TPS = about 10x peak-to-average x 10x growth" }
+  scenarios: { "1x": 1, "3x": 3, "10x": 10 } # the Board asks about 10x load [PDF p.19]
+  design_transactions_per_day: { value: 24000000, label: ASSUMED, why: "Day 4 sizing volume; Kafka, outbox and audit sizes below are at this volume" }
+
+compute:
+  vcpu_ms_per_payment: { value: 60, label: ASSUMED, why: "CPU of all services for one decision; replace with the load test on cluster nodes" }
+  target_utilisation: { value: 0.6, label: ASSUMED, why: "the autoscaler target of services.yaml (cpu_percent 60)" }
+  node_vcpu: { value: 8, label: ASSUMED, why: "m7i.2xlarge" }
+  allocatable: { value: 0.85, label: ASSUMED, why: "share of a node left for pods after the kubelet, the OS and DaemonSets" }
+  platform_vcpu_production: { value: 24, label: ASSUMED, why: "per production cluster: istiod and sidecars, Prometheus, Grafana, OpenTelemetry collectors, Jaeger, Argo CD and Rollouts, External Secrets, Kyverno, Fluent Bit" }
+  platform_vcpu_nonproduction: { value: 12, label: ASSUMED, why: "the same add-ons, smaller, per development or staging cluster" }
+  clusters_per_cell: { value: 4, label: ASSUMED, why: "production in two regions, staging, development (deployment.md)" }
+  unbuilt_vcpu_per_pod: { value: 1, label: ASSUMED, why: "services designed but not built (customer-profile, reference-data, case-management, notification, analytics, audit-compliance) have no measured size" }
+
+stores:
+  aurora_instances: { value: 3, label: ASSUMED, why: "a writer and two readers in three zones" }
+  aurora_secondary_instances: { value: 1, label: ASSUMED, why: "one reader in the second region, promoted in a failover" }
+  aurora_tps_per_set: { value: 2000, label: ASSUMED, why: "payments a second one set of db.r7g.2xlarge carries; a second set (sharding by card) beyond" }
+  aurora_kb_per_payment: { value: 13.5, label: ESTIMATE, why: "Day 4: 4.5 KB ingestion and 9 KB risk-scoring with outbox per payment" }
+  aurora_days_kept: { value: 400, label: ASSUMED, why: "13 months online; older rows live in the audit archive" }
+  aurora_io_per_payment: { value: 30, label: ASSUMED, why: "reads and writes of ingestion, rules, scoring, outbox relay" }
+  cache_ops_per_payment: { value: { features: 20, gateway: 4 }, label: ESTIMATE, why: "feature-store: windows of five entities read and written (Day 7); gateway: rate-limit counters (Day 11)" }
+  cache_ops_per_shard: { value: 80000, label: ASSUMED, why: "operations a second one cache.r7g.xlarge shard carries at 50% CPU" }
+  cache_min_shards: { value: 3, label: ASSUMED, why: "one primary and one replica per shard, three shards over three zones" }
+  kafka_min_brokers: { value: 6, label: ESTIMATE, why: "regions.yaml: two per zone" }
+  kafka_mb_s_per_tps: { value: 0.018667, label: ESTIMATE, why: "Day 4: 56 MB/s produced at 3,000 TPS" }
+  kafka_mb_s_per_broker: { value: 33.3, label: ESTIMATE, why: "AWS: about 125 MB/s for three m7g.xlarge, kept below 80%" }
+  kafka_broker_tb_at_design: { value: 12.27, label: ESTIMATE, why: "kafka-topology.md: local retention of all topics with three copies at 24M payments a day" }
+  kafka_audit_tb_per_year_at_design: { value: 52.6, label: ESTIMATE, why: "kafka-topology.md: fraud.audit.events kept forever in tiered storage" }
+  kafka_audit_years: { value: 7, label: ASSUMED, why: "the cost after 7 years of the Day 4 design (kept forever); the md shows the cost when it is kept 1 year" }
+  mirrored_gb_per_day_at_design: { value: 461.4, label: ESTIMATE, why: "kafka-topology.md: all topics, MirrorMaker 2 copies them to the second region" }
+  cache_kb_replicated_per_payment: { value: 2, label: ASSUMED, why: "feature windows and counters written per payment, copied by the Global Datastore" }
+  neo4j_nodes: { value: 4, label: ASSUMED, why: "ADR-016: 3 primaries and 1 analytics secondary, r7i.2xlarge" }
+  neo4j_licence_year: { value: 60000, label: ASSUMED, why: "Neo4j Enterprise has no public price; a quote replaces it. The biggest single uncertainty of the model" }
+  search_nodes: { value: 3, label: ASSUMED, why: "Elasticsearch for logs and traces per region of a cell, r7i.2xlarge (logging.md)" }
+  log_gb_kept_at_volume: { value: 1002, label: ESTIMATE, why: "observability_lib.log_volume at 2.4M a day: 365 days kept" }
+  trace_gb_kept_at_volume: { value: 31.3, label: ESTIMATE, why: "observability_lib.trace_volume at 2.4M a day: 7 days kept" }
+  search_replicas: { value: 2, label: ASSUMED, why: "one replica per index" }
+  timescale_nodes: { value: 1, label: ASSUMED, why: "analytics, r7i.xlarge, with 1 TB of EBS" }
+  timescale_gb: { value: 1000, label: ASSUMED, why: "analytics store" }
+  audit_tb_at_design: { value: { hot: 1.8, warm: 5.5, cold: 43.7 }, label: ESTIMATE, why: "audit-service-design.md: 7 years at 24M a day, compressed" }
+  support_share: { value: 0.07, label: ASSUMED, why: "AWS support plan and tools as a share of the bill" }
+
+roi:
+  fx_inr_per_usd: { value: 88, label: ASSUMED, why: "exchange rate; replace with the treasury rate" }
+  loss_per_quarter_before_crore: { value: 12, label: PDF, why: "p.19: fraud losses 12 crore INR per quarter before the crisis" }
+  loss_per_quarter_now_crore: { value: 53, label: PDF, why: "p.19: 53 crore INR in Q3 2025" }
+  loss_after_crore: { value: { conservative: 30, base: 18, optimistic: 12 }, label: ASSUMED, why: "quarterly loss once the platform decides in real time; optimistic = back to the level before the crisis. No measured detection rate exists (the backtests are SIMULATED)" }
+  fp_rate_now: { value: 0.021, label: PDF, why: "p.19: false positive rate 2.1%" }
+  fp_rate_after: { value: 0.003, label: ASSUMED, why: "back to the 0.3% before the crisis [PDF p.19]" }
+  cost_per_false_positive_inr: { value: 15, label: ASSUMED, why: "a step-up message and some lost spend per genuine payment stopped; shown, not counted in the payback" }
+  engineers: { value: 35, label: ASSUMED, why: "p.19 names a team of 30 to 40 engineers" }
+  engineer_year_usd: { value: 40000, label: ASSUMED, why: "loaded cost per engineer in India" }
+  build_months: { value: 9.2, label: ESTIMATE, why: "migration.md: phases of 6, 4, 8, 8, 6 and 8 weeks = 40 weeks" }
+  run_engineers: { value: 20, label: ASSUMED, why: "engineers who keep running and improving the platform after the migration" }
+  data_feeds_month_usd: { value: 15000, label: ASSUMED, why: "device fingerprint and consortium data (build vs buy: buy)" }
+
+legacy:
+  oracle_year_usd: { value: 600000, label: ASSUMED, why: "Oracle 19c licences and support for the 45 TB monolith database [PDF p.18]; the brief gives no cost" }
+  datacentre_month_usd: { value: 45000, label: ASSUMED, why: "co-located bare metal in Mumbai, hardware written off over 5 years, network" }
+  operations_month_usd: { value: 15000, label: ASSUMED, why: "the weekly 4-hour maintenance window and manual deployments [PDF p.18]" }
+
+build_vs_buy:
+  vendor_fee_per_payment_usd: { value: 0.004, label: ASSUMED, why: "a fraud platform sold per transaction; quotes vary widely" }
+  decisions:
+    - { part: "Event log (Kafka)", choice: buy, how: "Amazon MSK", why: "operating brokers, upgrades and storage is not a fraud skill" }
+    - { part: "Transactional database (PostgreSQL)", choice: buy, how: "Aurora PostgreSQL Global Database", why: "failover in about a minute across regions is hard to build" }
+    - { part: "Feature store and counters (Redis)", choice: buy, how: "ElastiCache Valkey Global Datastore", why: "the same; the Lua scripts stay ours" }
+    - { part: "Graph database", choice: "buy software, run it", how: "Neo4j Enterprise on EC2", why: "clustering and online backup need the licence (ADR-016); managed AuraDB is not offered in every region of the cells (verify)" }
+    - { part: "Device fingerprint, consortium and reputation data", choice: buy, how: "vendor feed", why: "data a single issuer cannot collect; the platform consumes it as features" }
+    - { part: "Rule engine", choice: build, how: "own evaluator (ADR-011)", why: "10 ms budget, three-valued logic and the four-eyes lifecycle; a product would need the same work around it" }
+    - { part: "ML scoring and models", choice: build, how: "ONNX Runtime in Java (ADR-013)", why: "the models are the issuer's knowledge; serving them is a small library" }
+    - { part: "Case management screens", choice: "buy (candidate)", how: "case management product or low-code", why: "not a differentiator; the event contract of Day 4 makes it replaceable" }
+    - { part: "Observability", choice: "build on open source", how: "Prometheus, Grafana, OpenTelemetry, Elasticsearch", why: "a SaaS bill per host and per GB grows with the 10x; data stays in the cell (ADR-019)" }
+    - { part: "Whole fraud platform", choice: "build", how: "this design", why: "compared below at the vendor fee per payment; the decision is sensitive to that fee" }

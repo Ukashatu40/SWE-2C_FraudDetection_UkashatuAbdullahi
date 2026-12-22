@@ -1,0 +1,157 @@
+# How every service is built, run, scaled and released (Day 14) [PDF pp.16-17, 36].
+#
+# Not repeated here, read from the files of earlier days:
+#   configs/security/mesh.yaml        zone (= namespace), smallest number of pods in production, ports, release way of the mesh
+#   configs/observability/sla.yaml    availability of each service (the tier must fit it)
+#   configs/kafka/topics.yaml         partitions (a consumer cannot use more pods than partitions)
+#   configs/observability/tracing.yaml  settings of the OpenTelemetry agent
+# samples/delivery/generate_delivery.py turns this file into the Dockerfiles, the Kubernetes files, the Helm values and
+# docs/11-infrastructure/. samples/delivery/check_delivery.py checks it against the files above.
+version: 1
+
+image:
+  # Pinned by tag here; CI resolves and records the digest (docs/11-infrastructure/cicd.md).
+  builder: maven:3.10.3-eclipse-temurin-25-noble
+  # glibc only: no shell, no package manager, nothing to log in with [PDF p.16: distroless or Alpine; PCI DSS 5.2.1]
+  runtime: gcr.io/distroless/base-nossl-debian13:nonroot
+  runtime_native: gcr.io/distroless/cc-debian13:nonroot # with libstdc++, for ONNX Runtime
+  user: 1000 # [PDF p.16]
+  # A Java runtime of these modules only (jlink). java.desktop because Spring needs java.beans; its native parts are removed.
+  modules: [java.base, java.desktop, java.instrument, java.logging, java.management, java.naming, java.net.http,
+    java.security.jgss, java.security.sasl, java.sql, java.xml, jdk.management, jdk.naming.dns, jdk.unsupported]
+  drop_from_runtime: [libawt_xawt.so, libfontmanager.so, libfreetype.so, liblcms.so, libmlib_image.so, libsplashscreen.so, libjavajpeg.so, libjsound.so]
+  jvm: ["-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "-XX:+DisableAttachMechanism"]
+  # Jars of generated protobuf code, cut to the classes the service reaches (TrimJars --shrink, ADR-027). Every kept class is
+  # loaded in the build; a jar an image does not have is skipped.
+  shrink_jars: ['proto-google-common-protos-.*\.jar', 'contracts-.*\.jar']
+  # The limit of p.16, measured on the compressed image: what a registry stores and a node downloads (ADR-027).
+  # The unpacked size is measured and reported next to it.
+  size_limit_mb: 100
+  labels: [org.opencontainers.image.title, org.opencontainers.image.version, org.opencontainers.image.revision,
+    org.opencontainers.image.created, org.opencontainers.image.source]
+  registry: registry.shieldpay.example/fraud # ASSUMED: the registry of each cell (ECR in its region)
+
+# Environments are separate clusters (Day 10, PCI DSS 6.5.3 and 6.5.5): the same files with other values, so what was
+# tested in staging is what runs in production. Pods: the smallest number per service.
+environments:
+  development: { cluster: nonprod, pods: 1, autoscale: false, data: synthetic, deploy: "every merge to main" }
+  staging: { cluster: nonprod-staging, pods: 2, autoscale: true, data: "synthetic and replayed, masked", deploy: "every image that passed development" }
+  production: { cluster: "one per cell (configs/delivery/regions.yaml)", pods: mesh, autoscale: true, data: real, deploy: "after staging, with the release way of the service" }
+
+# [PDF p.17]. RPO: data that may be lost; RTO: time until the service works again.
+tiers:
+  1: { rpo_minutes: 1, rto_minutes: 5, replication: "synchronous in the region, asynchronous to the second region", failover: automated, qos: Guaranteed }
+  2: { rpo_minutes: 15, rto_minutes: 30, replication: asynchronous, failover: semi-automated, qos: Burstable }
+  3: { rpo_minutes: 60, rto_minutes: 240, replication: "backup", failover: manual, qos: Burstable }
+
+# release: rolling | blue-green | canary [PDF p.17]
+# resources: per container. Tier 1 gets requests = limits (QoS Guaranteed: not evicted first, no CPU borrowed from
+#   neighbours). Figures ASSUMED until a load test on cluster nodes; the smoke test measures one pod on a laptop.
+# autoscale: the largest number of pods and what moves the number. lag: Kafka consumer lag per pod (read through the
+#   Prometheus Adapter from kafka_consumergroup_lag of Day 12); the alert of Day 12 starts at 1,000 for the group.
+# disruption: how many pods a drain or an upgrade may take at a time (PodDisruptionBudget).
+# config: values that differ per environment (ConfigMap) [PDF p.16]. secrets: where they come from (ADR-028).
+services:
+  api-gateway:
+    tier: 1
+    built: false # Envoy of Day 11, image envoyproxy/envoy at the version of configs/gateway/edge.yaml
+    release: rolling
+    resources: { cpu: "1", memory: 512Mi } # Envoy
+    autoscale: { max: 18, cpu_percent: 60 }
+    disruption: { max_unavailable: 1 }
+    containers: [gateway-guard] # one pod: Envoy asks the guard on localhost for every request (Day 11)
+    config_files: configs/gateway # Envoy files and the API descriptor: a ConfigMap made by the stage step
+    tls_secret: api-gateway-tls # public certificate of the edge, issued and renewed by cert-manager (ASSUMED)
+  gateway-guard:
+    tier: 1
+    built: true
+    pod_of: api-gateway
+    files: [api-specs/openapi] # copied into the image next to configs/
+    shrink_jars: ['api-[0-9].*\.jar'] # io.envoyproxy.controlplane:api is the whole Envoy API (103 MB unpacked); the guard uses ext_authz and ext_proc
+    resources: { cpu: "500m", memory: 768Mi }
+    config: { REDIS_URI: "rediss://redis-gateway.fraud-data:6380", OPENAPI_FILE: /app/api-specs/openapi/fraud-api.v1.yaml, SIGNING_KEY_FILE: /vault/secrets/client-assertion }
+    secrets: { vault_agent: [gateway/client-assertion], external: [redis-gateway] }
+  transaction-ingestion:
+    tier: 1
+    built: true
+    release: rolling # zero message loss: the outbox keeps every accepted payment until Kafka has it [PDF p.17]
+    resources: { cpu: "1", memory: 1Gi }
+    autoscale: { max: 24, cpu_percent: 60 }
+    disruption: { max_unavailable: 1 }
+    config: { RISK_SCORING_TARGET: "risk-scoring.fraud-decision:9090", CUSTOMER_PROFILE_TARGET: "customer-profile.fraud-business:9090",
+      KAFKA_SERVERS: "kafka.fraud-data:9093", POSTGRES_URI: "jdbc:postgresql://postgres-ingestion.fraud-data:5432/ingestion?sslmode=verify-full", KEY_DIR: /vault/secrets }
+    secrets: { vault_agent: [identity/card, identity/person, pki-kafka, database/creds/transaction-ingestion] }
+  risk-scoring:
+    tier: 1
+    built: true
+    release: rolling
+    resources: { cpu: "1", memory: 1Gi }
+    autoscale: { max: 24, cpu_percent: 60 }
+    disruption: { max_unavailable: 1 }
+    config: { RULE_ENGINE_TARGET: "rule-engine.fraud-decision:9090", ANOMALY_DETECTION_TARGET: "anomaly-detection.fraud-decision:9090", GRAPH_ANALYSIS_TARGET: "graph-analysis.fraud-decision:9090" }
+    secrets: { vault_agent: [database/creds/risk-scoring] }
+  rule-engine:
+    tier: 1
+    built: true
+    release: blue-green # a rule set is all or nothing; two at once would give one card two answers [PDF p.17]
+    resources: { cpu: "1", memory: 1Gi }
+    autoscale: { max: 24, cpu_percent: 60 }
+    disruption: { max_unavailable: 1 }
+    config: { FEATURE_STORE_TARGET: "feature-store.fraud-decision:9090" }
+    secrets: {}
+  anomaly-detection:
+    tier: 1
+    built: true
+    release: canary # new software meets 5% of the calls first [PDF p.17]; new models are chosen per card inside (ADR-014)
+    native: true # ONNX Runtime needs libstdc++: runtime_native
+    # loaded from the image, not unpacked to /tmp at start (a /tmp mounted noexec forbids that)
+    native_libraries: { jar: 'onnxruntime-.*\.jar', property: onnxruntime.native.path }
+    resources: { cpu: "2", memory: 2Gi }
+    autoscale: { max: 24, cpu_percent: 60 }
+    disruption: { max_unavailable: 1 }
+    config: { FEATURE_STORE_TARGET: "feature-store.fraud-decision:9090" }
+    models: true # the model packages are copied into the image: a new model is a new image and goes through the canary
+    secrets: {}
+  graph-analysis:
+    tier: 1
+    built: true
+    release: rolling
+    resources: { cpu: "1", memory: 1536Mi }
+    # Its consumers: more pods than partitions would wait idle, so the lag target only helps up to that number.
+    autoscale: { max: 24, cpu_percent: 60, lag: { group: graph-analysis.graph-updater, topic: fraud.transactions.enriched, per_pod: 500 } }
+    disruption: { max_unavailable: 1 }
+    config: { KAFKA_SERVERS: "kafka.fraud-data:9093", NEO4J_URI: "neo4j+s://neo4j.fraud-data:7687", ARCHIVE_DIR: /archive,
+      GRAPHANALYSIS_UPKEEP_INSERVICE: "false" } # the CronJobs of graph-upkeep.yaml run it once per cell
+    secrets: { vault_agent: [pki-kafka], external: [neo4j] }
+  feature-store:
+    tier: 1
+    built: true
+    release: rolling
+    resources: { cpu: "1", memory: 1Gi }
+    autoscale: { max: 24, cpu_percent: 60 }
+    disruption: { max_unavailable: 1 }
+    config: { REDIS_URI: "rediss://redis-features.fraud-data:6380", REDIS_CLUSTER: "true" }
+    secrets: { external: [redis-features] }
+  customer-profile: { tier: 1, built: false, release: rolling }
+  reference-data: { tier: 2, built: false, release: rolling }
+  case-management: { tier: 2, built: false, release: rolling }
+  notification: { tier: 2, built: false, release: rolling }
+  analytics: { tier: 2, built: false, release: rolling }
+  audit-compliance: { tier: 2, built: false, release: rolling, note: "events wait in Kafka while it is down; nothing is lost, only late" }
+  detection-probe:
+    tier: 3
+    built: true
+    zone_of: monitoring
+    release: rolling
+    resources: { cpu: "250m", memory: 512Mi }
+    autoscale: { max: 1 }
+    disruption: { max_unavailable: 1 }
+    config: { RISK_SCORING_TARGET: "risk-scoring.fraud-decision:9090" }
+    secrets: {}
+
+# Secrets that may sit in a Kubernetes Secret, fetched by the External Secrets Operator with the identity of the
+# service (its own Vault role, so the policies of Day 10 still decide) [PDF p.16].
+external_secrets:
+  neo4j: { vault: "database/static-creds/neo4j", keys: { NEO4J_USER: username, NEO4J_PASSWORD: password }, refresh: 1h }
+  redis-features: { vault: "database/static-creds/redis-features", keys: { REDIS_PASSWORD: password }, refresh: 1h }
+  redis-gateway: { vault: "database/static-creds/redis-gateway", keys: { REDIS_PASSWORD: password }, refresh: 1h }

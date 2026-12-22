@@ -61,6 +61,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
   metric_relabel_configs:
   - source_labels:
     - __name__
@@ -97,6 +101,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: transaction-ingestion
   scrape_interval: 10s
   scrape_timeout: 5s
@@ -128,6 +136,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: risk-scoring
   scrape_interval: 10s
   scrape_timeout: 5s
@@ -159,6 +171,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: rule-engine
   scrape_interval: 10s
   scrape_timeout: 5s
@@ -190,6 +206,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: anomaly-detection
   scrape_interval: 10s
   scrape_timeout: 5s
@@ -221,6 +241,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: graph-analysis
   scrape_interval: 10s
   scrape_timeout: 5s
@@ -252,6 +276,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: feature-store
   scrape_interval: 10s
   scrape_timeout: 5s
@@ -283,6 +311,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: customer-profile
   scrape_interval: 10s
   scrape_timeout: 5s
@@ -314,6 +346,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: reference-data
   scrape_interval: 30s
   scrape_timeout: 10s
@@ -345,6 +381,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: case-management
   scrape_interval: 30s
   scrape_timeout: 10s
@@ -376,6 +416,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: notification
   scrape_interval: 30s
   scrape_timeout: 10s
@@ -407,6 +451,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: analytics
   scrape_interval: 30s
   scrape_timeout: 10s
@@ -438,6 +486,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: audit-compliance
   scrape_interval: 30s
   scrape_timeout: 10s
@@ -469,6 +521,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: detection-probe
   scrape_interval: 30s
   scrape_timeout: 10s
@@ -494,6 +550,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: kafka-exporter
   scrape_interval: 30s
   scrape_timeout: 10s
@@ -519,6 +579,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: kube-state-metrics
   scrape_interval: 30s
   scrape_timeout: 10s
@@ -544,6 +608,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: vault
   scrape_interval: 30s
   scrape_timeout: 10s
@@ -572,6 +640,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: istiod
   scrape_interval: 30s
   scrape_timeout: 10s
@@ -597,6 +669,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: prometheus
   scrape_interval: 30s
   scrape_timeout: 10s
@@ -622,6 +698,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: alertmanager
   scrape_interval: 30s
   scrape_timeout: 10s
@@ -647,6 +727,10 @@ scrape_configs:
   - source_labels:
     - __meta_kubernetes_pod_name
     target_label: instance
+  - source_labels:
+    - __meta_kubernetes_pod_label_rollouts_pod_template_hash
+    regex: (.+)
+    target_label: rollouts_pod_template_hash
 - job_name: kubelet
   scrape_interval: 30s
   scrape_timeout: 10s

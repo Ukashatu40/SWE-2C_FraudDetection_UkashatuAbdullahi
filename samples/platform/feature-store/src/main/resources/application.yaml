@@ -4,6 +4,7 @@ grpc.port: ${GRPC_PORT:9091}
 platform.config-dir: ${CONFIG_DIR:../../configs}
 feature-store:
   redis-uri: ${REDIS_URI:redis://localhost:6379}
+  redis-password: ${REDIS_PASSWORD:} # from Vault in the cluster; empty on a laptop
   redis-cluster: ${REDIS_CLUSTER:false}
   # Below the GetFeatures deadline of 10 ms, so that the features of a slow entity are reported missing in time.
   redis-timeout: 7ms

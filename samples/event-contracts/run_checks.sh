@@ -57,6 +57,11 @@ istio_files() {
   "${tool[@]}" analyze --use-kube=false /c/istio /c/kubernetes && "${tool[@]}" validate -f /c/istio && echo "istioctl: no findings"
 }
 
+kubernetes_files() {
+  docker_runs || { skip "Docker does not run"; return; }
+  python samples/delivery/validate.py
+}
+
 alert_rules() {
   docker_runs || { skip "Docker does not run"; return; }
   python samples/monitoring/rules_test.py
@@ -136,6 +141,11 @@ start "alert rules" alert_rules
 start "observability design" python samples/observability/check_observability.py
 start "Collector and Fluent Bit" telemetry_files
 start "Vault policies" vault_policies
+start "delivery design" python samples/delivery/check_delivery.py
+start "delivery files" python samples/delivery/generate_delivery.py --check
+start "Kubernetes files" kubernetes_files
+start "error budget gate" python samples/delivery/budget_gate_test.py
+start "cost model" python samples/delivery/cost_model.py --check
 start "gRPC contracts" python samples/api-contracts/check_grpc_contracts.py "$DESC" $POLICIES $ROUTES
 start "OpenAPI" python -W ignore samples/api-contracts/check_openapi.py "$DESC" api-specs/openapi/fraud-api.v1.yaml $ROUTES $POLICIES
 start "event round trip" python samples/event-contracts/event_roundtrip.py

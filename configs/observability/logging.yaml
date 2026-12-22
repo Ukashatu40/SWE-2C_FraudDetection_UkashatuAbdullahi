@@ -132,7 +132,7 @@ retention:
   - {class: debug, what: "lines at DEBUG, only outside production", hot_days: 3, online_days: 3, kept_days: 3, basis: "ASSUMED: needed only while a defect is looked at"}
   # The audit trail is not a log: 7 years in audit-compliance (ADR-009). Traces: see tracing.yaml.
 
-# Size of the stored logs (ESTIMATE), for the cost model of Day 14.
+# Size of the stored logs (ESTIMATE), read by the cost model (configs/delivery/cost.yaml).
 volume:
   transactions_per_day: 2400000 # [PDF p.18]
   lines_per_transaction: 0.3 # ESTIMATE, on purpose high: step-ups, reviews, declines, degraded decisions and refusals are far fewer, so storage is not underestimated

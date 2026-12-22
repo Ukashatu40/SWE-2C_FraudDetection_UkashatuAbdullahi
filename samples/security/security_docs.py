@@ -44,7 +44,7 @@ def comm_matrix(m):
     out += ["Every service also reaches DNS, istiod, Vault and the telemetry collector. Prometheus may read `/actuator/prometheus` of every service. The detection probe may call `ComputeScore` of risk-scoring and nothing else ([ADR-024](../adr/ADR-024-detection-rate-alert.md)).", "",
             "## Limits", "",
             "Open calls = calls per second x deadline / pods of the caller x 2. No call lives longer than its deadline, so more open calls than this mean an overload, and the caller gets an error at once. "
-            "Limit per pod = share of the peak x 3. ASSUMED until the load test of Day 14.", ""]
+            "Limit per pod = share of the peak x 3. ASSUMED: the cluster test of Day 14 checks releases and failures on one laptop node, not throughput at production scale.", ""]
     out += table(["Service", "Pods", "Peak per second", "Open calls per client pod", "Limit per pod and second", "Release"],
                  [[s, v["replicas"], v["peak_rps"], m.pool(s) if m.calls_to(s) else "-", m.rate_limit(s), v.get("release", "rolling")] for s, v in m.services.items() if s != "api-gateway"])
     return "\n".join(out)

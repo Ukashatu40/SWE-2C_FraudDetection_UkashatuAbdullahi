@@ -1,0 +1,204 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rule-engine-preview
+  namespace: fraud-decision
+  labels:
+    app: rule-engine
+spec:
+  type: ClusterIP
+  selector:
+    app: rule-engine
+  ports:
+  - name: grpc
+    port: 9090
+    targetPort: 9090
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rule-engine-config
+  namespace: fraud-decision
+  labels:
+    app: rule-engine
+data:
+  {{- range $k, $v := .Values.config }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: rule-engine
+  namespace: fraud-decision
+  labels:
+    app: rule-engine
+spec:
+  replicas: {{ .Values.replicas }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: rule-engine
+  template:
+    metadata:
+      labels:
+        app: rule-engine
+        tier: '1'
+      annotations:
+        instrumentation.opentelemetry.io/inject-java: monitoring/java
+        instrumentation.opentelemetry.io/container-names: rule-engine
+    spec:
+      serviceAccountName: rule-engine
+      automountServiceAccountToken: false
+      priorityClassName: fraud-tier-1
+      terminationGracePeriodSeconds: 40
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app: rule-engine
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app: rule-engine
+      containers:
+      - name: rule-engine
+        image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+        ports:
+        - name: grpc
+          containerPort: 9090
+        - name: http
+          containerPort: 8080
+        envFrom:
+        - configMapRef:
+            name: rule-engine-config
+        resources:
+          {{- toYaml .Values.resources | nindent 10 }}
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 2
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          periodSeconds: 5
+          failureThreshold: 2
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 10
+          failureThreshold: 3
+          timeoutSeconds: 2
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        lifecycle:
+          preStop:
+            sleep:
+              seconds: 10
+      volumes:
+      - name: tmp
+        emptyDir:
+          medium: Memory
+          sizeLimit: 64Mi
+  strategy:
+    blueGreen:
+      activeService: rule-engine
+      previewService: rule-engine-preview
+      autoPromotionEnabled: {{ .Values.blueGreen.autoPromotion }}
+      scaleDownDelaySeconds: {{ .Values.blueGreen.scaleDownDelaySeconds }}
+      prePromotionAnalysis:
+        templates:
+        - templateName: preview-answers
+        - templateName: rule-set-loaded
+        args:
+        - name: service
+          value: rule-engine
+        - name: hash
+          valueFrom:
+            podTemplateHashValue: Latest
+        - name: stable
+          valueFrom:
+            podTemplateHashValue: Stable
+      postPromotionAnalysis:
+        templates:
+        - templateName: errors
+        - templateName: latency
+        args:
+        - name: service
+          value: rule-engine
+        - name: hash
+          valueFrom:
+            podTemplateHashValue: Stable
+        - name: stable
+          valueFrom:
+            podTemplateHashValue: Stable
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: rule-engine
+  namespace: fraud-decision
+spec:
+  scaleTargetRef:
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
+    name: rule-engine
+  minReplicas: {{ .Values.autoscale.min }}
+  maxReplicas: {{ .Values.autoscale.max }}
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: {{ .Values.autoscale.cpuPercent }}
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+      - type: Percent
+        value: 100
+        periodSeconds: 30
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Pods
+        value: 1
+        periodSeconds: 60
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: rule-engine
+  namespace: fraud-decision
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: rule-engine

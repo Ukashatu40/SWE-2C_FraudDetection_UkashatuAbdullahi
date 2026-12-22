@@ -111,7 +111,7 @@ exclusions:
   - {what: "4xx answers caused by the client: schema, authentication, its own rate limit", why: "the platform worked as designed"}
   - {what: "429 from the global limit of 50,000 TPS [PDF p.15]", counts: true, why: "a capacity limit of ours, not of the client"}
   - {what: "payments of the detection probe", why: "synthetic; they are measured on their own (DetectionProbeFailed)"}
-  - {what: "planned maintenance", counts: true, why: "99.99% leaves 4.3 minutes a month: there is no maintenance window. Changes are rolling or blue-green (Day 14)"}
+  - {what: "planned maintenance", counts: true, why: "99.99% leaves 4.3 minutes a month: there is no maintenance window. Changes are rolling, blue-green or canary (configs/delivery/services.yaml)"}
   - {what: "a market that is cut off by its acquirer or network", why: "outside the platform; reported separately"}
 
 # Error budget policy [PDF p.29 example: freeze deployments until the budget recovers]. Per service, evaluated every hour by the pipeline (Day 14).
@@ -121,7 +121,7 @@ budget_policy:
   - {consumed: "above 100%", releases: "frozen, except rollbacks, security fixes and fixes of the cause", other: "the team works on reliability until the 30-day window is back under 100%"}
 budget_rules:
   - "One incident that takes more than 20% of a monthly budget needs a written postmortem within 5 working days (blameless, with actions and owners)."
-  - "The freeze is enforced by the pipeline: a deployment step asks Prometheus for the budget and stops above 100% (Day 14)."
+  - "The freeze is enforced by the pipeline: a deployment step asks Prometheus for the budget and stops above 100% (samples/delivery/budget_gate.py)."
   - "An exception to the freeze needs the Head of Fraud Operations and the CTO, and is written to the audit trail."
   - "A budget is not saved up: an unused budget is no reason for riskier releases."
   - "Burn-rate alerts (Day 12): 14.4 times the allowed rate over 1 hour, or 6 times over 6 hours, is P2 (ErrorBudgetBurnsFast): the budget is gone in 2 to 5 days. The allowed rate over 3 days is P3 (ErrorBudgetBurnsSlowly). A pipeline that is down is P1 on its own (PipelineDown)."

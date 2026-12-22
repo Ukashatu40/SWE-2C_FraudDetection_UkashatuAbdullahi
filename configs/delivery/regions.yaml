@@ -1,0 +1,144 @@
+# Where the platform runs and how it survives the loss of a zone or a region (Day 14) [PDF p.17].
+# One cell per jurisdiction (ADR-019): each cell is a complete installation with two regions of its own jurisdiction.
+# Facts of AWS marked [AWS] are from the AWS documentation, read 2026-12-21 (links in docs/13-dr/dr-plan.md).
+# Times marked ESTIMATE are sums of those facts and of our own settings; none was measured in a real region.
+version: 1
+
+cells:
+  india:
+    markets: [IN]
+    primary: { region: ap-south-1, city: Mumbai, zones: 3 }
+    secondary: { region: ap-south-2, city: Hyderabad, zones: 3 } # not Singapore: RBI storage in India (ADR-019, inconsistency E5)
+    share_of_volume: 1.0 # the design peak of 3,000 TPS [PDF p.3] belongs to this cell
+  singapore:
+    markets: [SG, MY, TH, ID, PH, VN]
+    primary: { region: ap-southeast-1, city: Singapore, zones: 3 }
+    secondary: { region: ap-southeast-5, city: Malaysia, zones: 3 } # ASSUMED allowed for the markets served; counsel confirms per market
+    share_of_volume: 0.25 # ASSUMED
+  eu:
+    markets: [EU]
+    primary: { region: eu-central-1, city: Frankfurt, zones: 3 }
+    secondary: { region: eu-west-1, city: Ireland, zones: 3 } # inside the EU: no transfer under GDPR chapter V
+    share_of_volume: 0.25 # ASSUMED
+
+# The second region of a cell is a warm standby: all services run there at the smallest number of pods, databases
+# receive the data, nothing decides. Not active-active: velocity counters and limits of a card must be counted in one
+# place, or two regions would each allow the card its limit.
+standby:
+  mode: warm
+  pods_share: 0.5 # of the production minimum; the HPA adds the rest after a failover (ESTIMATE 2 minutes for nodes)
+  scale_up_before_switch: true
+
+# How each store keeps its data. in_region: across the 3 zones of one region; across: to the second region.
+stores:
+  postgres:
+    product: Aurora PostgreSQL with Global Database
+    in_region: "synchronous: 6 copies in 3 zones, a write needs 4 [AWS]"
+    across: "asynchronous storage replication, lag typically below 1 s [AWS]; managed RPO stops writes when the lag exceeds 20 s"
+    zone_loss: "automatic, no failover of the region"
+    region_failover: "promote the secondary cluster: about 1 minute [AWS]"
+    rpo_seconds: 20 # bounded by the managed RPO setting, not by the typical lag
+    tier: 1
+  redis-features:
+    product: ElastiCache (Valkey) cluster mode with Global Datastore
+    in_region: "asynchronous replica in another zone, automatic failover in the region"
+    across: "asynchronous, typically below 1 s [AWS]"
+    zone_loss: "replica promoted in the region"
+    region_failover: "manual in AWS, below 1 minute [AWS]: our failover job calls it"
+    rpo_seconds: 1 # typical, no AWS commitment: counters can lose the last second; rules see a slightly lower count
+    tier: 1
+  redis-gateway:
+    product: ElastiCache (Valkey) cluster mode with Global Datastore
+    in_region: "asynchronous replica in another zone"
+    across: "asynchronous, typically below 1 s [AWS]"
+    zone_loss: "replica promoted in the region"
+    region_failover: "promoted with redis-features"
+    rpo_seconds: 1 # rate-limit counters and cached scores; a loss lets a client a few more calls for one window
+    tier: 1
+  kafka:
+    product: Amazon MSK, Apache Kafka 4.1 (KRaft), tiered storage
+    brokers: 6 # 2 per zone, kafka.m7g.xlarge (ESTIMATE below)
+    in_region: "replication factor 3 over 3 zones, min.insync.replicas 2, acks=all: synchronous"
+    across: "MirrorMaker 2 to the second region, same topic names, consumer offsets translated (below)"
+    zone_loss: "leaders move to the other zones in seconds"
+    region_failover: "consumers start in the second region from translated offsets"
+    rpo_seconds: 60 # replication lag of MirrorMaker 2, alert above 30 s; outbox rows replicated with PostgreSQL send what is missing
+    tier: 1
+  neo4j:
+    product: Neo4j Enterprise cluster, 3 primaries and 1 analytics secondary (ADR-016)
+    in_region: "synchronous: Raft over 3 primaries in 3 zones"
+    across: "none live; online backup every hour copied to the second region (S3 replication)"
+    zone_loss: "a primary in another zone leads"
+    region_failover: "restore the last backup, then replay fraud.transactions.enriched from the translated offset"
+    rpo_seconds: 0 # the graph is derived from Kafka: nothing is lost, it is stale until the replay ends
+    rto_minutes: 45 # ESTIMATE: restore 15, replay of 1 hour at 10x speed 6, start and checks; graph fallback meanwhile
+    tier: 2 # the store; graph-analysis answers with its fallback (Day 9), so decisions go on without it
+  object-storage:
+    product: S3 with Replication Time Control
+    in_region: "3 zones"
+    across: "replication, 99.99% of objects within 15 minutes [AWS RTC]"
+    zone_loss: "none visible"
+    region_failover: "read the replica bucket"
+    rpo_seconds: 900
+    tier: 2
+  timescaledb:
+    product: TimescaleDB, self-managed on EBS (analytics; TimescaleDB is not offered by Aurora)
+    in_region: "streaming replica in another zone"
+    across: "backup every hour to the second region"
+    zone_loss: "replica promoted"
+    region_failover: "restore; dashboards of analytics wait"
+    rpo_seconds: 3600
+    tier: 3
+
+# MirrorMaker 2 [PDF p.17]. IdentityReplicationPolicy keeps the names, so services need no other configuration after a
+# failover. Offsets are translated by the checkpoint connector and written to the groups of the second region; this works
+# only for groups that are not active there, which is true for a warm standby that does not consume.
+mirrormaker:
+  direction: primary-to-secondary # reversed after a failover, when the first region is back (failback)
+  replication_policy: org.apache.kafka.connect.mirror.IdentityReplicationPolicy
+  topics: "fraud\\..*" # all topics of the platform; compacted topics included
+  exclude: ["fraud\\..*\\.dlq"] # dead letters are worked in the region where they arose
+  groups: ".*"
+  settings:
+    emit.checkpoints.enabled: true
+    emit.checkpoints.interval.seconds: 10
+    sync.group.offsets.enabled: true
+    sync.group.offsets.interval.seconds: 10
+    replication.factor: 3
+    offset-syncs.topic.location: target
+  duplicates: "Consumers may see messages a second time after a failover: offsets lag behind by up to one interval. Every consumer is idempotent by event id (Day 4, dlq-strategy.md)."
+
+# DNS failover [PDF p.17]. One name per cell; the record of the primary carries a health check.
+dns:
+  record: api.<cell>.shieldpay.example
+  routing: failover
+  ttl_seconds: 30
+  health_check: { path: /healthz/decision, interval_seconds: 10, failure_threshold: 3, regions: 3 } # 10 s fast checks [AWS]
+  health_meaning: "the gateway answers and a probe payment reaches a decision in this region (not only: the process runs)"
+
+# The failover of a region, step by step, with the time of each step (ESTIMATE from the facts above).
+failover:
+  automatic_for_tiers: [1]
+  trigger: "the health check of the region fails from 3 checker regions for 30 s AND the PipelineDown alert is firing, OR the incident lead decides"
+  steps:
+    - { step: detect, seconds: 30, what: "3 failed checks of 10 s" }
+    - { step: confirm, seconds: 30, what: "the failover job waits one more cycle and checks PipelineDown; a short glitch does not move the cell" }
+    - { step: fence, seconds: 5, what: "the old region is told to stop taking payments (gateway answers 503) if it can still be reached" }
+    - { step: promote, seconds: 60, what: "Aurora secondary promoted; ElastiCache secondary promoted; in parallel" }
+    - { step: scale, seconds: 0, what: "pods of the standby already scaled from 50% while the confirm step ran" }
+    - { step: route, seconds: 30, what: "Route 53 answers with the second region; clients that respect the TTL follow" }
+  target_seconds: 155
+  rto_seconds: 300 # [PDF p.17]
+
+# The error budget of 99.99% is 4.3 minutes in 30 days (docs/12-observability/sla.md). The decision of ADR-029.
+budget:
+  minutes_per_30_days: 4.32
+  failover_minutes: 2.6 # target_seconds / 60
+  decision: "A region failover is not excluded from the budget. It uses about 60% of a month, so the error budget policy moves to canary-only releases; a second large outage in the same 30 days starts the freeze. Zone losses, the usual failure, cause no region failover."
+  expected_region_failovers_per_year: 0.5 # ASSUMED
+
+# What decides when the whole decision path of a cell is down, in both regions (latency-budget.md, service-policies.yaml).
+stand_in:
+  platform: "transaction-ingestion answers UNAVAILABLE (fail closed); the platform never approves without a decision"
+  recommendation: "The issuer keeps network stand-in processing enabled, with low limits per card, as its last fallback. Payments approved in stand-in arrive later as advice messages and are scored afterwards; a fraud found there opens a case."
+  owner: "head of fraud risk of the issuer (a business decision, not a design decision)"

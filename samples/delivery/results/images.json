@@ -1,0 +1,94 @@
+{
+ "measured": "2026-12-21",
+ "host": "Darwin x86_64, Docker 29.7.2",
+ "note": "MEASURED on a laptop under other load; start time and memory change with the load",
+ "images": {
+  "gateway-guard": {
+   "build_s": 51,
+   "compressed_mb": 87.1,
+   "unpacked_mb": 123.7,
+   "ready_s": 11.8,
+   "grpc_probe": "OK",
+   "memory_mib": 257.0,
+   "hadolint": [],
+   "findings": [],
+   "sbom_packages": 107
+  },
+  "transaction-ingestion": {
+   "build_s": 59,
+   "compressed_mb": 92.2,
+   "unpacked_mb": 128.7,
+   "ready_s": 6.1,
+   "grpc_probe": "UNAUTHENTICATED",
+   "memory_mib": 258.0,
+   "hadolint": [],
+   "findings": [],
+   "sbom_packages": 104
+  },
+  "risk-scoring": {
+   "build_s": 47,
+   "compressed_mb": 79.0,
+   "unpacked_mb": 114.2,
+   "ready_s": 5.9,
+   "grpc_probe": "INVALID_ARGUMENT",
+   "memory_mib": 222.0,
+   "hadolint": [],
+   "findings": [],
+   "sbom_packages": 94
+  },
+  "rule-engine": {
+   "build_s": 51,
+   "compressed_mb": 79.5,
+   "unpacked_mb": 114.9,
+   "ready_s": 7.1,
+   "grpc_probe": "INVALID_ARGUMENT",
+   "memory_mib": 228.0,
+   "hadolint": [],
+   "findings": [],
+   "sbom_packages": 97
+  },
+  "anomaly-detection": {
+   "build_s": 65,
+   "compressed_mb": 98.3,
+   "unpacked_mb": 164.0,
+   "ready_s": 17.2,
+   "grpc_probe": "INVALID_ARGUMENT",
+   "memory_mib": 254.0,
+   "hadolint": [],
+   "findings": [],
+   "sbom_packages": 107
+  },
+  "graph-analysis": {
+   "build_s": 74,
+   "compressed_mb": 95.0,
+   "unpacked_mb": 131.7,
+   "ready_s": 19.8,
+   "grpc_probe": "INVALID_ARGUMENT",
+   "memory_mib": 277.0,
+   "hadolint": [],
+   "findings": [],
+   "sbom_packages": 114
+  },
+  "feature-store": {
+   "build_s": 51,
+   "compressed_mb": 85.5,
+   "unpacked_mb": 121.5,
+   "ready_s": 6.2,
+   "grpc_probe": "OK",
+   "memory_mib": 252.0,
+   "hadolint": [],
+   "findings": [],
+   "sbom_packages": 105
+  },
+  "detection-probe": {
+   "build_s": 40,
+   "compressed_mb": 78.8,
+   "unpacked_mb": 114.1,
+   "ready_s": 5.1,
+   "memory_mib": 214.0,
+   "hadolint": [],
+   "findings": [],
+   "sbom_packages": 93
+  }
+ }
+}

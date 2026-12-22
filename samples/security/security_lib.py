@@ -200,9 +200,10 @@ def service_file(m, name):
             "outlierDetection": {"consecutiveGatewayErrors": o["consecutive_gateway_errors"], "consecutive5xxErrors": 0, "interval": f"{o['interval_s']}s", "baseEjectionTime": f"{o['base_ejection_s']}s",
                                  "maxEjectionPercent": o["max_ejection_percent"]}}}
     weights = None
-    if svc.get("release"):
-        weights = {k: v for k, v in t["release"][svc["release"]].items() if isinstance(v, int)}
-        destination["subsets"] = [{"name": s, "labels": {"track": s}} for s in weights]
+    if svc.get("release") == "canary":  # blue-green switches the selector of the Service instead (Argo Rollouts, Day 14)
+        weights = {k: v for k, v in t["release"]["canary"].items() if isinstance(v, int)}
+        # Argo Rollouts adds the pod template hash of each version to these labels (configs/delivery/pipeline.yaml)
+        destination["subsets"] = [{"name": s, "labels": {"app": name}} for s in weights]
     docs.append(obj(NET, "DestinationRule", meta(name, ns), destination))
     http = []
     for c in sorted({(c["path"], c["deadline_ms"], c["port"]) for c in calls}):
@@ -313,7 +314,7 @@ def foundation(m):
         docs.append(obj("v1", "Service", meta(s, m.namespace(s), labels={"app": s}), {"selector": {"app": s}, "ports": ports}))
         if s == "api-gateway":  # an own name, so that the load balancer never publishes this port
             docs.append(obj("v1", "Service", meta("gateway-guard", m.namespace(s), labels={"app": s}), {"selector": {"app": s}, "ports": [{"name": "http", "port": m.edge["ports"]["guard_http"], "targetPort": m.edge["ports"]["guard_http"]}]}))
-    return dump(docs, "Zones, identities and addresses. An identity of the mesh is the service account. Deployments: Day 14.\nThe level restricted also applies to the sidecar: set seccompProfile RuntimeDefault for the pod, not for the container (found by mesh_test.py).")
+    return dump(docs, "Zones, identities and addresses. An identity of the mesh is the service account. Deployments: samples/kubernetes.\nThe level restricted also applies to the sidecar: set seccompProfile RuntimeDefault for the pod, not for the container (found by mesh_test.py).")
 
 
 def network_policies(m, zone):

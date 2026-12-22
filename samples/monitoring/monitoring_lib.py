@@ -155,7 +155,9 @@ def prometheus(m):
         j["relabel_configs"] = [
             {"source_labels": ["__meta_kubernetes_pod_phase"], "regex": "Pending|Succeeded|Failed", "action": "drop"},
             {"source_labels": ["__meta_kubernetes_pod_ip"], "regex": "(.+)", "target_label": "__address__", "replacement": f"$1:{port}"},
-            {"source_labels": ["__meta_kubernetes_pod_name"], "target_label": "instance"}]
+            {"source_labels": ["__meta_kubernetes_pod_name"], "target_label": "instance"},
+            # Day 14: Argo Rollouts marks the pods of a new version; the canary analysis compares them with the stable ones.
+            {"source_labels": ["__meta_kubernetes_pod_label_rollouts_pod_template_hash"], "regex": "(.+)", "target_label": "rollouts_pod_template_hash"}]
         if s.get("keep_listed"):
             names = sorted({n for n, x in m.catalogue.items() if x["from"] == name})
             j["metric_relabel_configs"] = [{"source_labels": ["__name__"], "regex": "|".join(names), "action": "keep"}]
@@ -342,7 +344,7 @@ def metric_document(m):
             samples = s["series"] * pods * 86400 // seconds(sc["classes"][s["class"]]["interval"])
             total += samples
             rows.append([name, s["series"], pods, sc["classes"][s["class"]]["interval"], f"{samples / 1e6:.1f}"])
-    out += ["## Size", "", "Series per pod are MEASURED after the smoke test; for Envoy only those that are kept. Pods are ASSUMED until the load test of Day 14.", ""] + table(["Service", "Series per pod", "Pods", "Read every", "Million samples per day"], rows)
+    out += ["## Size", "", "Series per pod are MEASURED after the smoke test; for Envoy only those that are kept. Pods are ASSUMED: the cluster test of Day 14 checks releases and failures on one laptop node, not throughput at production scale.", ""] + table(["Service", "Series per pod", "Pods", "Read every", "Million samples per day"], rows)
     out += [f"Together {total / 1e6:.0f} million samples per day. At {sc['bytes_per_sample']} bytes each, {sc['retention_days']} days need about {total * sc['bytes_per_sample'] * sc['retention_days'] / 1e9:.0f} GB per server (ESTIMATE), without exporters and services that are not built. With those, plan twice as much.", ""]
     return "\n".join(out)
 

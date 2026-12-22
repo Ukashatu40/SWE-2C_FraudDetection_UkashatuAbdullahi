@@ -105,9 +105,9 @@ metrics:
   - { name: audit_chain_lag_seconds, state: planned, from: audit-compliance, labels: [], meaning: "distance between the topic and the newest chain entry" }
   - { name: audit_chain_broken_total, state: planned, from: audit-compliance, labels: [], meaning: "failed verifications of the chain. Starts at 0" }
   - { name: audit_card_data_found_total, state: planned, from: audit-compliance, labels: [producer], meaning: "card numbers where they do not belong" }
-  - { name: key_access_denied_total, state: planned, from: vault, labels: [role], meaning: "refused reads of keys, counted from the audit log of Vault by the log_to_metrics filter of Fluent Bit; comes with the Vault deployment (Day 14)" }
-  - { name: gitops_out_of_sync, state: planned, from: platform, labels: [app], meaning: "1 when the cluster differs from Git (Day 14)" }
+  - { name: key_access_denied_total, state: planned, from: vault, labels: [role], meaning: "refused reads of keys, counted from the audit log of Vault by the log_to_metrics filter of Fluent Bit; Vault is not deployed here (logging.md, what is not built)" }
+  - { name: gitops_out_of_sync, state: planned, from: platform, labels: [app], meaning: "1 when the cluster differs from Git: a recording rule over argocd_app_info{sync_status='OutOfSync'} of Argo CD (ADR-028), which does not run here" }
   - { name: terminal_incident_stores, state: planned, from: terminal-correlation, labels: [incident, signature], meaning: "stores in an open incident (Target case)" }
   - { name: terminal_incident_terminals, state: planned, from: terminal-correlation, labels: [incident, signature], meaning: "terminals in an open incident (Target case)" }
-  - { name: platform_cost_month_to_date, state: planned, from: platform, labels: [], meaning: "cost of this month (Day 14)" }
-  - { name: platform_cost_budget, state: planned, from: platform, labels: [], meaning: "budget of a month (Day 14)" }
+  - { name: platform_cost_month_to_date, state: planned, from: platform, labels: [], meaning: "cost of this month, from the AWS Cost Explorer API by an exporter (not built)" }
+  - { name: platform_cost_budget, state: planned, from: platform, labels: [], meaning: "budget of a month: the total of the cost model for the cell (docs/11-infrastructure/cost-model.md)" }

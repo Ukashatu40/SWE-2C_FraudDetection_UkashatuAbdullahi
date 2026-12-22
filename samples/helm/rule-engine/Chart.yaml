@@ -1,0 +1,7 @@
+apiVersion: v2
+name: rule-engine
+description: 'rule-engine of the fraud platform: blue-green with Argo Rollouts (Day
+  14)'
+type: application
+version: 0.1.0
+appVersion: 0.1.0

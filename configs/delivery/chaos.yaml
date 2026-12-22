@@ -1,0 +1,123 @@
+# Chaos experiments (Day 14) [PDF p.17: at least pod termination, network partition, latency injection, Kafka broker
+# failure, database failover; each with expected behaviour, validation criteria and the dashboards that show it].
+#
+# Every experiment starts in staging with the load test running; production game days follow once it passed twice.
+# inject: the Chaos Mesh resource that samples/delivery/generate_delivery.py writes to samples/kubernetes/chaos/.
+#   kind none: done with the tool named in how (cloud provider, AWS Fault Injection Service).
+# validate: PromQL that must hold during and after the run; every metric is in configs/monitoring/metrics.yaml.
+# alerts: must fire (fire) or must stay quiet (quiet); names from configs/monitoring/alerts.yaml.
+# dashboards: uid of configs/grafana/<uid>.json and the title of its panel.
+# executed: what samples/delivery/cluster_test.py runs in a local k3s cluster; the rest is specified only.
+version: 1
+
+defaults:
+  environment: staging
+  abort_when: "payments without an answer above 0.1% for 1 minute, or a P1 alert that the experiment does not expect"
+  duration: 5m
+
+experiments:
+  - id: CH-01
+    name: Pod termination
+    hypothesis: "Killing one rule-engine pod without warning changes no payment's answer: risk-scoring retries on another pod or decides without rules within its deadline."
+    inject:
+      kind: PodChaos
+      spec: { action: pod-kill, mode: one, selector: { namespaces: [fraud-decision], labelSelectors: { app: rule-engine } } }
+    expected: "Calls in flight to the killed pod fail and are answered degraded (RuleEngineFallback is about whole outages and stays quiet). Kubernetes starts a new pod; it takes calls only after /readyz."
+    validate:
+      - { query: 'sum(rate(grpc_server_processing_duration_seconds_count{job="risk-scoring",statusCode=~"UNAVAILABLE|INTERNAL|UNKNOWN|DATA_LOSS|RESOURCE_EXHAUSTED|DEADLINE_EXCEEDED"}[5m]))', must: "== 0" }
+      - { query: 'sum(rate(decision_degraded_total[5m])) / sum(rate(decision_seconds_count[5m]))', must: "< 0.01" }
+    alerts: { fire: [], quiet: [NoEngineAnswers, RuleEngineFallback, PipelineDown] }
+    dashboards: [{ uid: fraud-infrastructure, panel: Pods ready and wanted }, { uid: fraud-detection, panel: Decisions without an engine }]
+    executed: true
+  - id: CH-02
+    name: Network partition
+    hypothesis: "When rule-engine cannot reach feature-store, rules that need windows answer undecided, the rest decide, and no call waits beyond its deadline."
+    inject:
+      kind: NetworkChaos
+      spec: { action: partition, mode: all, selector: { namespaces: [fraud-decision], labelSelectors: { app: rule-engine } }, direction: to,
+        target: { mode: all, selector: { namespaces: [fraud-decision], labelSelectors: { app: feature-store } } } }
+    expected: "rule_engine_degraded_total rises; decisions are marked degraded; p99 of risk-scoring stays below its deadline; the circuit to feature-store opens."
+    validate:
+      - { query: 'sum(rate(rule_engine_degraded_total[2m]))', must: "> 0" }
+      - { query: 'histogram_quantile(0.99, sum by (le) (rate(decision_seconds_bucket[2m])))', must: "< 0.1" }
+    alerts: { fire: [CircuitOpen], quiet: [PipelineDown, NoEngineAnswers] }
+    dashboards: [{ uid: fraud-infrastructure, panel: Open circuits }, { uid: fraud-detection, panel: Decisions with all signals }]
+    executed: true
+  - id: CH-03
+    name: Latency injection
+    hypothesis: "200 ms more on every reply of anomaly-detection makes risk-scoring decide without the model after its deadline; the payment is answered within the SLA."
+    inject:
+      kind: NetworkChaos
+      spec: { action: delay, mode: all, selector: { namespaces: [fraud-decision], labelSelectors: { app: anomaly-detection } }, delay: { latency: 200ms, jitter: 20ms } }
+    expected: "Model calls time out at their deadline; decisions are degraded with reason model; p99 of the decision stays below 100 ms; ModelFallback fires after its 2 minutes."
+    validate:
+      - { query: 'histogram_quantile(0.99, sum by (le) (rate(decision_seconds_bucket[2m])))', must: "< 0.1" }
+      - { query: 'sum(rate(decision_degraded_total[2m]))', must: "> 0" }
+    alerts: { fire: [ModelFallback], quiet: [PipelineDown, LatencySlaBreached] }
+    dashboards: [{ uid: fraud-transactions, panel: p99 per service }, { uid: fraud-detection, panel: Decisions without an engine }]
+    executed: false
+  - id: CH-04
+    name: Kafka broker failure
+    hypothesis: "Losing one of six brokers loses no message and stops no producer: acks=all with min.insync.replicas 2 still has 2 copies."
+    inject:
+      kind: none
+      how: "MSK: reboot one broker (aws kafka reboot-broker). Self-managed in staging: PodChaos pod-kill on one broker pod."
+    expected: "Leaders move within seconds; producers retry; outbox_oldest_seconds rises for seconds, then falls; consumer lag rises and returns below its target; under-replicated partitions until the broker is back."
+    validate:
+      - { query: 'max(outbox_oldest_seconds)', must: "< 60" }
+      - { query: 'max(kafka_consumergroup_lag)', must: "returns below its value before the run within 10 minutes" }
+      - { query: 'count(kafka_topic_partition_under_replicated_partition == 1)', must: "== 0 after the broker is back" }
+    alerts: { fire: [KafkaReplicaBehind], quiet: [PipelineDown, OutboxGrowing] }
+    dashboards: [{ uid: fraud-infrastructure, panel: Largest backlog in Kafka }, { uid: fraud-transactions, panel: Oldest event not in Kafka }]
+    executed: false
+  - id: CH-05
+    name: Database failover
+    hypothesis: "A failover of the Aurora cluster of transaction-ingestion within the region loses no accepted payment; payments during the switch are refused (fail closed), not lost."
+    inject:
+      kind: none
+      how: "aws rds failover-db-cluster on the ingestion cluster in staging; AWS Fault Injection Service for repeated runs."
+    expected: "About 30 s of refused submissions (UNAVAILABLE, the client retries with the same idempotency key); no accepted payment missing from PostgreSQL or Kafka; HikariCP reconnects."
+    validate:
+      - { query: 'sum(increase(enrichment_missing_total[10m]))', must: "== 0" }
+      - { query: 'max(hikaricp_connections_pending)', must: "returns to 0 within 2 minutes" }
+    alerts: { fire: [IngestionUnavailable], quiet: [] }
+    dashboards: [{ uid: fraud-infrastructure, panel: Database connections of ingestion }, { uid: fraud-transactions, panel: Payments without an answer }]
+    reconcile: "count of accepted payments (client side) = rows in PostgreSQL = events in fraud.transactions.raw"
+    executed: false
+  - id: CH-06
+    name: Redis loss
+    hypothesis: "Without Redis, feature-store answers without windows; rules on velocity answer undecided; decisions go on, degraded."
+    inject:
+      kind: PodChaos
+      spec: { action: pod-failure, mode: all, selector: { namespaces: [fraud-data], labelSelectors: { app: redis-features } } }
+    expected: "features_unavailable_total rises; FeatureStoreFallback fires after its time; no payment without an answer."
+    validate:
+      - { query: 'sum(rate(features_unavailable_total[2m]))', must: "> 0" }
+      - { query: 'sum(rate(grpc_server_processing_duration_seconds_count{job="risk-scoring",statusCode=~"UNAVAILABLE|INTERNAL|UNKNOWN|DATA_LOSS|RESOURCE_EXHAUSTED|DEADLINE_EXCEEDED"}[2m]))', must: "== 0" }
+    alerts: { fire: [FeatureStoreFallback], quiet: [PipelineDown] }
+    dashboards: [{ uid: fraud-detection, panel: Decisions with all signals }, { uid: fraud-infrastructure, panel: Sources that do not answer }]
+    executed: true
+  - id: CH-07
+    name: Zone loss
+    hypothesis: "Losing one of three zones costs one third of the pods and no payment: pods are spread over zones, databases have a copy in each."
+    inject:
+      kind: none
+      how: "AWS Fault Injection Service, scenario AZ Availability: Power Interruption, in staging."
+    expected: "Pods of the lost zone are replaced in the others within minutes; the HPA adds pods; Aurora and ElastiCache switch within the region; no region failover starts."
+    validate:
+      - { query: 'sum(rate(grpc_server_processing_duration_seconds_count{job="risk-scoring",statusCode=~"UNAVAILABLE|INTERNAL|UNKNOWN|DATA_LOSS|RESOURCE_EXHAUSTED|DEADLINE_EXCEEDED"}[5m])) / sum(rate(grpc_server_processing_duration_seconds_count{job="risk-scoring"}[5m]))', must: "< 0.001" }
+    alerts: { fire: [], quiet: [PipelineDown] }
+    dashboards: [{ uid: fraud-infrastructure, panel: Pods ready and wanted }, { uid: fraud-transactions, panel: Payments per second }]
+    executed: false
+  - id: CH-08
+    name: Region failover (game day)
+    hypothesis: "The India cell moves from Mumbai to Hyderabad within the RTO of 5 minutes, losing no accepted payment beyond the RPO of 1 minute."
+    inject:
+      kind: none
+      how: "Game day, twice a year, announced to the issuer: block the gateway of Mumbai for the Route 53 checkers; run the failover runbook."
+    expected: "Steps and times of configs/delivery/regions.yaml failover; payments resume in Hyderabad; reconciliation finds no gap beyond the RPO."
+    validate:
+      - { query: 'sum(payments:requests:rate1m)', must: "back above 90% of before within 300 s" }
+    alerts: { fire: [PipelineDown], quiet: [] }
+    dashboards: [{ uid: fraud-transactions, panel: Payments per second }, { uid: fraud-transactions, panel: Error budget left }]
+    executed: false

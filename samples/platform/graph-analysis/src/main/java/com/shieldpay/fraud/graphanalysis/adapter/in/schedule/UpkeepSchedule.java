@@ -3,7 +3,8 @@ package com.shieldpay.fraud.graphanalysis.adapter.in.schedule;
 import com.shieldpay.fraud.graphanalysis.application.GraphUpkeep;
 import org.springframework.scheduling.annotation.Scheduled;
 
-/** Only one pod may run these jobs: in production they are Kubernetes CronJobs with the same image (Day 14). */
+/** Only one pod may run these jobs, so this schedule is for a single local process. In a cluster they are CronJobs that start the
+ * same image with the profile upkeep ({@link UpkeepJob}, samples/kubernetes/base/graph-upkeep.yaml). */
 public final class UpkeepSchedule {
 
     private final GraphUpkeep upkeep;

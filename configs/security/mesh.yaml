@@ -42,7 +42,7 @@ platform:
   kafka_exporter: { namespace: monitoring, app: kafka-exporter } # measures the lag (Day 12). Sees names and numbers of messages, never a message
   egress_gateway: { namespace: istio-egress, app: egress-gateway, ports: [8443] }
 
-# replicas: smallest number of pods in production (ASSUMED until the load test of Day 14). It sizes the pools.
+# replicas: smallest number of pods in production (ASSUMED: no load test at production scale). It sizes the pools.
 # peak_rps: from docs/03-architecture/sla.md. Rate limit of one pod = peak_rps / replicas * headroom.
 services:
   api-gateway: { zone: edge, replicas: 6, peak_rps: 3000, stores: [redis-gateway], external: [identity-provider], mesh_role: gateway }
@@ -101,4 +101,4 @@ traffic:
     max_ejection_percent: 50 # never take out more than half: if all pods fail, the cause is elsewhere
   release:
     canary: { stable: 100, canary: 0, steps: [5, 25, 50, 100] } # [PDF p.16]
-    blue-green: { blue: 100, green: 0 } # always 100 and 0, never a mix of two rule sets [PDF p.17]
+    blue-green: {} # no weights: Argo Rollouts switches the selector of the Service at once, never a mix of two rule sets [PDF p.17] (Day 14)

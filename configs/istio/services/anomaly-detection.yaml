@@ -65,10 +65,10 @@ spec:
   subsets:
   - name: stable
     labels:
-      track: stable
+      app: anomaly-detection
   - name: canary
     labels:
-      track: canary
+      app: anomaly-detection
 ---
 apiVersion: networking.istio.io/v1
 kind: VirtualService

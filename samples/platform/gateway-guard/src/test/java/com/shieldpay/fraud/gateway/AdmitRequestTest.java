@@ -165,6 +165,14 @@ class AdmitRequestTest {
         assertThat(admit.admit(post(PAYMENT.formatted("networkToken", "t"), machine("not-registered-yet", "transactions:submit"), null)).quota().orElseThrow().limit()).as("smallest contract").isEqualTo(100);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "not-an-address", "203.0.113.7:443"})
+    void aRequestWithoutAReadableAddressIsRefusedNotAnError(String address) {
+        Inbound none = new Inbound("GET", "/api/v1/cases", "", address, "c-1", false, Map.of(), Optional.empty(), Optional.empty(), new byte[0]);
+        assertThat(reason(admit.admit(none))).isEqualTo(Refusal.UNAUTHENTICATED);
+        assertThat(reason(admit.admit(withKey(KEY, address)))).as("a key bound to a network").isEqualTo(Refusal.UNAUTHENTICATED);
+    }
+
     @Test
     void guessingIsStoppedAtFiftyPerMinuteAndValidCallersAreNotCounted() {
         Inbound good = post(PAYMENT.formatted("networkToken", "t"), machine("large", "transactions:submit"), null);

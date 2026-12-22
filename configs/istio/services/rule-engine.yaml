@@ -119,13 +119,6 @@ spec:
       interval: 5s
       baseEjectionTime: 30s
       maxEjectionPercent: 50
-  subsets:
-  - name: blue
-    labels:
-      track: blue
-  - name: green
-    labels:
-      track: green
 ---
 apiVersion: networking.istio.io/v1
 kind: VirtualService
@@ -148,14 +141,6 @@ spec:
         host: rule-engine.fraud-decision.svc.cluster.local
         port:
           number: 9090
-        subset: blue
-      weight: 100
-    - destination:
-        host: rule-engine.fraud-decision.svc.cluster.local
-        port:
-          number: 9090
-        subset: green
-      weight: 0
   - name: CreateRule
     match:
     - uri:
@@ -168,14 +153,6 @@ spec:
         host: rule-engine.fraud-decision.svc.cluster.local
         port:
           number: 9090
-        subset: blue
-      weight: 100
-    - destination:
-        host: rule-engine.fraud-decision.svc.cluster.local
-        port:
-          number: 9090
-        subset: green
-      weight: 0
   - name: ListRules
     match:
     - uri:
@@ -188,14 +165,6 @@ spec:
         host: rule-engine.fraud-decision.svc.cluster.local
         port:
           number: 9090
-        subset: blue
-      weight: 100
-    - destination:
-        host: rule-engine.fraud-decision.svc.cluster.local
-        port:
-          number: 9090
-        subset: green
-      weight: 0
 ---
 apiVersion: networking.istio.io/v1
 kind: Sidecar

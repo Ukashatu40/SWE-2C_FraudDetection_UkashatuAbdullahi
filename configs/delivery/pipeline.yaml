@@ -1,0 +1,116 @@
+# The way of a change from a commit to production, the same for every service (Day 14) [PDF p.36: source, build, test,
+# scan, stage, canary, production]. Only the last two stages differ, by the release way of configs/delivery/services.yaml.
+#
+# Built here: .github/workflows/delivery.yml runs source to scan for every built service; samples/delivery/image_test.py
+# runs the image checks on the laptop; samples/delivery/cluster_test.py runs releases in a cluster.
+# Designed: stage, canary, production run in Argo CD and Argo Rollouts, which need a real cluster per environment.
+version: 1
+
+tools: # pinned; a new version is a change like any other. Latest releases on GitHub, read 2026-12-21
+  ci: GitHub Actions
+  gitops: Argo CD 3.6.7 # the clusters pull their state from the environment repository; nobody runs kubectl apply in production
+  rollouts: Argo Rollouts 1.11.0
+  sbom: syft 1.58.0
+  image_scan: trivy 0.77.0
+  dockerfile_lint: hadolint 2.17.0
+  sign: cosign 3.1.7
+  admission: Kyverno 1.20.0 # only signed images of our registry start [PCI DSS 5.2.1, 6.3.2]
+  secrets_scan: gitleaks 8.30.1
+  chaos: Chaos Mesh 2.8.10
+  secrets: External Secrets Operator (chart 3.0.0)
+
+stages:
+  - id: source
+    runs: "every pull request and every push to main"
+    does: ["main is protected: a pull request, one review by someone else, all checks green [PCI DSS 6.5.1 change control]",
+      "card zone (transaction-ingestion, gateway): a second review from the security owner (CODEOWNERS)",
+      "secret scan of the change"]
+    gate: "review approved, no secret found"
+  - id: build
+    does: ["Maven compiles once; the same image goes to every environment, only configuration differs",
+      "Docker multi-stage: builder, Java runtime made with jlink, distroless runtime (samples/platform/<service>/Dockerfile)",
+      "labels: version, commit, build date [PDF p.16]", "SBOM per image (SPDX) [PCI DSS 6.3.2]"]
+    gate: "builds; compressed image below the size limit of configs/delivery/services.yaml"
+  - id: test
+    does: ["unit and architecture tests of every module (mvn verify, the containers of Testcontainers)",
+      "design checks: bash samples/event-contracts/run_checks.sh (contracts, policies, alerts, SLA numbers, generated files)",
+      "smoke test: all services, Kafka, PostgreSQL, Redis, Neo4j, the gateway, traces (samples/platform/smoke.sh)",
+      "the image starts read-only as user 1000 and answers /healthz (samples/delivery/image_test.py)"]
+    gate: "all green"
+  - id: scan
+    does: ["image scan: no CRITICAL or HIGH finding with a fix available", "Dockerfile lint",
+      "dependency scan against the SBOM; a critical patch is released within one month [PCI DSS 6.3.3]"]
+    gate: "no finding above the limit, or an exception with an end date approved by the security owner"
+  - id: stage
+    does: ["sign the image (cosign, key in the KMS of the cell) and push it with its digest",
+      "the pipeline writes the digest into the environment repository; Argo CD applies it to staging",
+      "in staging: smoke test, the detection probe (ADR-024), a replay of a recorded day through the new version, the load test of the latency budget"]
+    gate: "probe correct, replay decisions equal or explained, p99 within the SLA of docs/12-observability/sla.md"
+  - id: canary
+    does: ["production, with the release way of the service (below)", "only when the error budget allows it (budget_gate)"]
+    gate: "the analysis of the release way passes; otherwise Argo Rollouts goes back by itself"
+  - id: production
+    does: ["the new version takes all traffic", "the old one stays ready to take over for the rollback window"]
+    gate: "none: the decision was made in the canary stage"
+
+# The freeze of the SLA policy, enforced (docs/12-observability/sla.md): before any change to production the pipeline
+# asks Prometheus how much of the 30-day budget is used. Fixes of the incident that uses the budget may pass with the
+# approval of the incident lead.
+budget_gate:
+  # share of the 30-day budget used; the panel "Error budget left" of Day 12 shows 1 minus this. Every hour counts the same,
+  # whatever its traffic: an approximation that Day 12 accepted for the panel too.
+  query: "avg_over_time(payments:errors:ratio_rate1h[30d]) / (1 - {objective})"
+  objective_from: availability-critical # configs/observability/sla.yaml
+  stop_above: 1.0 # freeze, except rollbacks and fixes (budget_policy of configs/observability/sla.yaml)
+  warn_above: 0.5 # canary only, at most one change a day
+
+# How the new version reaches production, by release way [PDF p.17].
+releases:
+  rolling:
+    max_surge: "25%"
+    max_unavailable: 0 # never below the capacity that runs now
+    min_ready_seconds: 10
+    pre_stop_seconds: 10 # endpoints are removed before the process stops; calls in flight finish (ContainerDefaults)
+    termination_grace_seconds: 40
+    note: "transaction-ingestion: a payment is answered only after its row and its outbox row are committed; a pod that stops leaves its outbox rows to the others. No message is lost."
+  blue-green:
+    preview_service_suffix: -preview
+    auto_promotion: false # rules change behaviour: a person promotes after the analysis [PDF p.17]
+    scale_down_delay_seconds: 1800 # the old colour stays ready for 30 minutes: the rollback is a switch, not a deployment
+    pre_promotion: [preview-answers, rule-set-loaded]
+    post_promotion: [errors, latency]
+  canary:
+    steps: [5, 25, 50, 100] # per cent of the calls [PDF p.17]
+    pause_minutes: [30, 30, 30] # after each step but the last, with the analysis running
+    traffic: "Istio VirtualService of Day 10 (subsets stable and canary), weights moved by Argo Rollouts"
+    analysis: [errors, latency, model-time, high-scores]
+
+# The measurements of the analyses. {hash} is the pod template hash of the new version, {stable} of the old one;
+# Prometheus keeps it as the label rollouts_pod_template_hash. Every metric must exist in configs/monitoring/metrics.yaml.
+analyses:
+  errors:
+    query: 'sum(rate(grpc_server_processing_duration_seconds_count{job="{service}",rollouts_pod_template_hash="{hash}",statusCode=~"UNAVAILABLE|INTERNAL|UNKNOWN|DATA_LOSS|RESOURCE_EXHAUSTED|DEADLINE_EXCEEDED"}[5m])) / sum(rate(grpc_server_processing_duration_seconds_count{job="{service}",rollouts_pod_template_hash="{hash}"}[5m]))'
+    fail_above: 0.001 # server errors; the 5xx target of p.15
+    metrics: [grpc_server_processing_duration_seconds_count]
+  latency:
+    query: 'histogram_quantile(0.99, sum by (le) (rate(grpc_server_processing_duration_seconds_bucket{job="{service}",rollouts_pod_template_hash="{hash}"}[5m])))'
+    fail_above: 0.05 # seconds; above the p99 of any engine in the latency budget of Day 3
+    metrics: [grpc_server_processing_duration_seconds_bucket]
+  model-time:
+    query: 'histogram_quantile(0.99, sum by (le) (rate(model_inference_seconds_bucket{rollouts_pod_template_hash="{hash}",mode="champion"}[5m])))'
+    fail_above: 0.01 # model p99 below 10 ms [PDF p.15]
+    metrics: [model_inference_seconds_bucket]
+  high-scores:
+    # Business check [PDF p.16]: the new software must not change how many payments the model finds suspicious.
+    # Share of scores of 600 and more, new pods against old pods; more than 20% apart stops the canary.
+    query: '(sum(rate(model_score_points_bucket{rollouts_pod_template_hash="{hash}",mode="champion",le="+Inf"}[30m])) - sum(rate(model_score_points_bucket{rollouts_pod_template_hash="{hash}",mode="champion",le="600"}[30m]))) / sum(rate(model_score_points_bucket{rollouts_pod_template_hash="{hash}",mode="champion",le="+Inf"}[30m])) / ((sum(rate(model_score_points_bucket{rollouts_pod_template_hash="{stable}",mode="champion",le="+Inf"}[30m])) - sum(rate(model_score_points_bucket{rollouts_pod_template_hash="{stable}",mode="champion",le="600"}[30m]))) / sum(rate(model_score_points_bucket{rollouts_pod_template_hash="{stable}",mode="champion",le="+Inf"}[30m])))'
+    fail_outside: [0.8, 1.2]
+    metrics: [model_score_points_bucket]
+  preview-answers:
+    query: 'sum(up{job="{service}",rollouts_pod_template_hash="{hash}"}) / count(up{job="{service}",rollouts_pod_template_hash="{hash}"})'
+    fail_below: 1 # every new pod is scraped and up
+    metrics: []
+  rule-set-loaded:
+    query: 'count(count by (rule) (rule_evaluation_seconds_count{rollouts_pod_template_hash="{hash}"})) > 0'
+    fail_below: 1 # the new pods evaluate rules
+    metrics: [rule_evaluation_seconds_count]

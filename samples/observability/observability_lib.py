@@ -187,7 +187,7 @@ def elasticsearch(o):
     return files
 
 
-# ---- sizes (ESTIMATE), for the cost model of Day 14
+# ---- sizes (ESTIMATE), read by the cost model (configs/delivery/cost.yaml)
 
 def log_volume(o):
     v = o.logging["volume"]
@@ -300,10 +300,11 @@ def logging_md(o):
             ["Stored a day, with index", f"{v['gb_per_day']:.1f} GB"],
             ["Online (90 days)", f"{v['gb_online']:,.0f} GB"],
             ["Kept (365 days)", f"{v['gb_kept']:,.0f} GB"]]), "",
-        "Inputs and labels: `volume` in logging.yaml. One replica is not counted. Used by the cost model of Day 14.", "",
+        "Inputs and labels: `volume` in logging.yaml. One replica is not counted. Used by the [cost model](../11-infrastructure/cost-model.md).", "",
         "## 9. What is not built", "",
         "- Fluent Bit, Elasticsearch and Kibana do not run in the smoke test: the services' lines are checked on the laptop, the masking of Fluent Bit in its own container test ([logging_test.py](../../samples/observability/logging_test.py)).",
-        "- The Kubernetes and Vault audit logs come from the cloud provider and Vault, not from container output; their shipping is specified on Day 14.",
+        "- The Kubernetes and Vault audit logs come from the cloud provider and Vault, not from container output, and are not built. Kubernetes: control plane logging of type audit to CloudWatch Logs in the region of the cell, exported to the audit archive. "
+        "Vault: its file audit device writes to a file that Fluent Bit reads in the Vault pod; the log_to_metrics filter counts `key_access_denied_total` from it.",
         "- Index templates and lifecycle policies are generated and checked for shape, not loaded into a running Elasticsearch.", "",
     ]
     return "\n".join(parts)
@@ -412,7 +413,8 @@ def sla_md(o):
                [[f"{a}%", f"{budget_minutes(a)} minutes", f"{(100 - a) / 100 * 2_400_000 * 30:,.0f} of {2_400_000 * 30:,}"] for a in availabilities if a in (99.99, 99.95, 99.9)]), "",
         _table(["Budget consumed", "Releases", "Other"], [[x["consumed"], x["releases"], x["other"]] for x in s["budget_policy"]]), "",
         *[f"- {r}" for r in s["budget_rules"]], "",
-        "Open from Day 3: one failover at the full RTO of 5 minutes [PDF p.17] would use more than the 4.3 minutes of 99.99%. Decided on Day 14.", "",
+        "Open from Day 3: one failover at the full RTO of 5 minutes [PDF p.17] would use more than the 4.3 minutes of 99.99%. Decided on Day 14: a failover counts against the budget; it takes about 2.6 minutes (ESTIMATE) and moves releases to canary only "
+        "([ADR-029](../adr/ADR-029-failover-and-error-budget.md)). The pipeline enforces the policy with [budget_gate.py](../../samples/delivery/budget_gate.py).", "",
         "## 6. What is promised to clients (ASSUMED)", "",
         _table(["What", "Promise", "Internal objective", "Consequence"], [[x["what"], x["promise"], x["slo"], x["consequence"]] for x in s["client_sla"]]), "",
         "The promise is looser than the objective, so that a missed objective is seen and fixed before a promise is broken.", "",

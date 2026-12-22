@@ -19,6 +19,7 @@ import com.shieldpay.fraud.gateway.application.TightenLimits;
 import com.shieldpay.fraud.grpc.GrpcServerLifecycle;
 import io.lettuce.core.ClientOptions;
 import io.lettuce.core.RedisClient;
+import io.lettuce.core.RedisURI;
 import io.lettuce.core.api.async.RedisAsyncCommands;
 import io.lettuce.core.codec.ByteArrayCodec;
 import io.lettuce.core.codec.RedisCodec;
@@ -65,9 +66,18 @@ public class GatewayGuardApplication {
         return new MetricsAndSecurityLog(metrics);
     }
 
+    /** The password is a setting of its own (REDIS_PASSWORD from Vault), so the address can be logged. Empty: no AUTH, as on a laptop. */
+    static RedisURI redisUri(String uri, String password) {
+        RedisURI address = RedisURI.create(uri);
+        if (!password.isEmpty()) {
+            address.setAuthentication(password.toCharArray());
+        }
+        return address;
+    }
+
     @Bean(destroyMethod = "shutdown")
-    RedisClient redisClient(@Value("${gateway-guard.redis-uri}") String uri) {
-        RedisClient client = RedisClient.create(uri);
+    RedisClient redisClient(@Value("${gateway-guard.redis-uri}") String uri, @Value("${gateway-guard.redis-password}") String password) {
+        RedisClient client = RedisClient.create(redisUri(uri, password));
         // Without a connection a command must fail at once, so that the local counters take over.
         client.setOptions(ClientOptions.builder().disconnectedBehavior(ClientOptions.DisconnectedBehavior.REJECT_COMMANDS).build());
         return client;

@@ -36,7 +36,8 @@ sampling:
     - {id: probe, policy: string_attribute, key: fraud.scenario, values: [".+"], regex: true, why: "the replayed attacks of the detection probe: 7 traces every 5 minutes"}
     - {id: sample, policy: probabilistic, percent: 2, why: "a share of the normal approvals, to compare with the kept ones"}
 
-# Settings of the agent in every Java pod (environment). The smoke test starts the services with these; Day 14 puts them in the manifests.
+# Settings of the agent in every Java pod (environment). The smoke test starts the services with these; in the cluster the Instrumentation of
+# the OpenTelemetry operator carries them (samples/kubernetes/base/common.yaml).
 agent:
   env:
     OTEL_TRACES_SAMPLER: parentbased_always_on
@@ -99,7 +100,7 @@ storage:
   backend: "Jaeger v2 on Elasticsearch, its own indices next to the logs of the cell"
   retention_days: 7 # ASSUMED: a trace explains a slow or wrong decision of the last days. The decision itself stays 7 years in the audit trail
   why_not_longer: "the audit trail holds every decision with its explanation; a trace holds timings, which are worth little after a week"
-  # Size (ESTIMATE), for the cost model of Day 14.
+  # Size (ESTIMATE), read by the cost model (configs/delivery/cost.yaml).
   # MEASURED in the smoke test, 2026-12-21: one payment through the gateway, the whole trace with the Kafka consumer.
   # gateway 3, guard 2, ingestion 11 (database, outbox, Kafka), risk-scoring 4, feature-store 12, each engine 2, graph consumer 2.
   spans_per_payment: 38

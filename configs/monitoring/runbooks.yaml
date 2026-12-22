@@ -16,7 +16,7 @@ alerts:
       - "Roll back the newest change, also a change of a policy or a secret."
       - "A single zone is lost: do nothing to the pods, they move by themselves. Check that the other zones have enough pods."
       - "The database of ingestion is gone: fail over to its standby. Do not let ingestion answer without it. It would lose payments and answer repeats twice."
-      - "Not repaired after 15 minutes, or a region is lost: the person leading the incident decides about the change to the other region (plan: Day 14)."
+      - "Not repaired after 15 minutes, or a region is lost: the person leading the incident decides about the change to the other region: [failover runbook](../../13-dr/failover-runbook.md). Tier 1 fails over by itself when the whole region is lost."
     escalation: ["At once: tell the acquirers through the status page. Payments that stand-in approves are not screened.", "After the repair: let analysts look at the large payments of this time."]
     over: "Payments without an answer stay below 0.1% for 15 minutes, and the detection probe has finished a round."
   PaymentsStopped:

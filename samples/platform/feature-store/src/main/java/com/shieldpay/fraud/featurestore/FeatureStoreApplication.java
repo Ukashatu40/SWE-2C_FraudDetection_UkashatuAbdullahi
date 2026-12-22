@@ -7,6 +7,7 @@ import com.shieldpay.fraud.featurestore.application.ReadFeatures;
 import com.shieldpay.fraud.grpc.GrpcServerLifecycle;
 import io.lettuce.core.ClientOptions;
 import io.lettuce.core.RedisClient;
+import io.lettuce.core.RedisURI;
 import io.lettuce.core.cluster.ClusterClientOptions;
 import io.lettuce.core.cluster.ClusterTopologyRefreshOptions;
 import io.lettuce.core.cluster.RedisClusterClient;
@@ -30,6 +31,15 @@ public class FeatureStoreApplication {
         SpringApplication.run(FeatureStoreApplication.class, args);
     }
 
+    /** The password is a setting of its own (REDIS_PASSWORD from Vault), so the address can be logged. Empty: no AUTH, as on a laptop. */
+    static RedisURI redisUri(String uri, String password) {
+        RedisURI address = RedisURI.create(uri);
+        if (!password.isEmpty()) {
+            address.setAuthentication(password.toCharArray());
+        }
+        return address;
+    }
+
     @Bean
     FeatureRegistry featureRegistry(@Value("${platform.config-dir}") Path configDir) {
         return FeatureRegistry.load(configDir.resolve("features/windows.yaml"));
@@ -37,16 +47,16 @@ public class FeatureStoreApplication {
 
     @Bean(destroyMethod = "shutdown")
     @ConditionalOnProperty(name = "feature-store.redis-cluster", havingValue = "false")
-    RedisClient redisClient(@Value("${feature-store.redis-uri}") String uri) {
-        RedisClient client = RedisClient.create(uri);
+    RedisClient redisClient(@Value("${feature-store.redis-uri}") String uri, @Value("${feature-store.redis-password}") String password) {
+        RedisClient client = RedisClient.create(redisUri(uri, password));
         client.setOptions(ClientOptions.builder().disconnectedBehavior(FAIL_FAST).build());
         return client;
     }
 
     @Bean(destroyMethod = "shutdown")
     @ConditionalOnProperty(name = "feature-store.redis-cluster", havingValue = "true")
-    RedisClusterClient redisClusterClient(@Value("${feature-store.redis-uri}") String uri) {
-        RedisClusterClient client = RedisClusterClient.create(uri);
+    RedisClusterClient redisClusterClient(@Value("${feature-store.redis-uri}") String uri, @Value("${feature-store.redis-password}") String password) {
+        RedisClusterClient client = RedisClusterClient.create(redisUri(uri, password));
         ClusterTopologyRefreshOptions refresh = ClusterTopologyRefreshOptions.builder().enablePeriodicRefresh(Duration.ofSeconds(30)).enableAllAdaptiveRefreshTriggers().build();
         client.setOptions(ClusterClientOptions.builder().disconnectedBehavior(FAIL_FAST).topologyRefreshOptions(refresh).build());
         return client;

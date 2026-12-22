@@ -199,8 +199,8 @@ def findings(m, files):
                 errors.append(f"timeout: the mesh stops {path} before the application does")
             if sum(r.get("weight", 100) for r in route["route"]) != 100:
                 errors.append(f"release: the shares of {path} do not add up to 100")
-            if "rule-engine" in v["metadata"]["name"] and {r["weight"] for r in route["route"]} != {0, 100}:
-                errors.append(f"release: {path} mixes two rule sets, blue-green is all or nothing [PDF p.17]")
+            if "rule-engine" in v["metadata"]["name"] and len(route["route"]) != 1:
+                errors.append(f"release: {path} splits calls between two rule sets, blue-green is all or nothing [PDF p.17]")
     if seen != set(deadlines):
         errors.append(f"routes: differ from the contracts: {sorted(seen ^ set(deadlines))}")
     for s in services:
@@ -279,7 +279,7 @@ def mistakes():
         ("nothing denied by default", "configs/istio/01-mesh-security.yaml", "spec: {}", "spec:\n  rules:\n  - {}"),
         ("mesh retries", re_file, "attempts: 0", "attempts: 2"),
         ("mesh stops before the application", re_file, "timeout: 33ms", "timeout: 30ms"),
-        ("two rule sets at once", re_file, "weight: 100", "weight: 50"),
+        ("two rule sets at once", re_file, "          number: 9090\n  - name: CreateRule", "          number: 9090\n      weight: 50\n    - destination:\n        host: rule-engine-preview.fraud-decision.svc.cluster.local\n      weight: 50\n  - name: CreateRule"),
         ("no mutual TLS towards a service", re_file, "mode: ISTIO_MUTUAL", "mode: DISABLE"),
         ("database open for another service", ns + "fraud-data.yaml", "app: risk-scoring", "app: rule-engine"),
         ("network closed for a real call", ns + "fraud-decision.yaml", "app: feature-store\n    ports", "app: nobody\n    ports"),

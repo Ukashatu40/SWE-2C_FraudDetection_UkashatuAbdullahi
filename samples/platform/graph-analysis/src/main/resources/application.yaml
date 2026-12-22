@@ -14,6 +14,11 @@ graph-analysis:
   archive-dir: ${ARCHIVE_DIR:graph-archive}
   communities-schedule: "0 0 1 * * *"
   prune-schedule: "0 0 3 * * *"
+  upkeep.in-service: true # false in a cluster: the CronJobs of samples/kubernetes/base/graph-upkeep.yaml run the upkeep
 management.metrics.distribution.slo.graph_update_lag: 500ms,1s,2s,5s,10s,60s
 management.endpoints.web.exposure.include: health,prometheus
 management.endpoint.health.probes.enabled: true
+---
+# One task of the upkeep, then the process ends: --spring.profiles.active=upkeep --graph-analysis.run-once=communities|prune
+spring.config.activate.on-profile: upkeep
+spring.main.web-application-type: none

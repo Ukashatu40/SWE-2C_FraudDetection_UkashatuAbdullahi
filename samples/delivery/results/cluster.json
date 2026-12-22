@@ -1,0 +1,94 @@
+{
+ "measured": "2026-12-21",
+ "host": "k3s v1.36.8+k3s1 in Docker on Darwin x86_64, one node, Argo Rollouts 1.11.0",
+ "steps": {
+  "warm-up": "4454 calls (877 on new connections), 0 without an answer, 1678 decided without rules, 2743 with some rules undecided, p99 38.1 ms. first 30 s after start: the JVMs compile, windows miss their 10 ms deadline",
+  "baseline": "2923 calls (577 on new connections), 0 without an answer, 3 decided without rules, 1245 with some rules undecided, p99 29.3 ms. no change",
+  "release-rolling": "5882 calls (1160 on new connections), 0 without an answer, 6 decided without rules, 970 with some rules undecided, p99 19.5 ms. feature-store 0.1.0 to 0.1.1: new pod ready before the old one stopped",
+  "release-blue-green": "7825 calls (1538 on new connections), 0 without an answer, 10 decided without rules, 3508 with some rules undecided, p99 42.3 ms. active 75b4d5d5c -> preview 97cc8c8b6; the preview answered rule set 2026-12-28.1 (5 rules) while the active stayed 75b4d5d5c; promoted by the test; the Service now selects 97cc8c8b6"
+ },
+ "chaos": {
+  "CH-01": "4829 calls (954 on new connections), 0 without an answer, 139 decided without rules, 3213 with some rules undecided, p99 33.6 ms. rule-engine-97cc8c8b6-dmjtr killed without warning; a replacement took calls only after /readyz",
+  "CH-02": "5839 calls (1156 on new connections), 0 without an answer, 34 decided without rules, 3743 with some rules undecided, p99 32.5 ms. rule-engine egress to feature-store removed from its NetworkPolicy for 25 s, then restored",
+  "CH-06": "7426 calls (1482 on new connections), 0 without an answer, 0 decided without rules, 7417 with some rules undecided, p99 12.5 ms. Redis stopped for 25 s, then started empty"
+ },
+ "raw": {
+  "warm-up": {
+   "calls": 4454,
+   "new_connection_calls": 877,
+   "without_answer": 0,
+   "codes": [],
+   "decided_without_rules": 1678,
+   "rules_partial": 2743,
+   "p50_ms": 5.2,
+   "p99_ms": 38.1,
+   "note": "first 30 s after start: the JVMs compile, windows miss their 10 ms deadline"
+  },
+  "baseline": {
+   "calls": 2923,
+   "new_connection_calls": 577,
+   "without_answer": 0,
+   "codes": [],
+   "decided_without_rules": 3,
+   "rules_partial": 1245,
+   "p50_ms": 7.7,
+   "p99_ms": 29.3,
+   "note": "no change"
+  },
+  "release-rolling": {
+   "calls": 5882,
+   "new_connection_calls": 1160,
+   "without_answer": 0,
+   "codes": [],
+   "decided_without_rules": 6,
+   "rules_partial": 970,
+   "p50_ms": 9.7,
+   "p99_ms": 19.5,
+   "note": "feature-store 0.1.0 to 0.1.1: new pod ready before the old one stopped"
+  },
+  "release-blue-green": {
+   "calls": 7825,
+   "new_connection_calls": 1538,
+   "without_answer": 0,
+   "codes": [],
+   "decided_without_rules": 10,
+   "rules_partial": 3508,
+   "p50_ms": 11.8,
+   "p99_ms": 42.3,
+   "note": "active 75b4d5d5c -> preview 97cc8c8b6; the preview answered rule set 2026-12-28.1 (5 rules) while the active stayed 75b4d5d5c; promoted by the test; the Service now selects 97cc8c8b6"
+  },
+  "CH-01": {
+   "calls": 4829,
+   "new_connection_calls": 954,
+   "without_answer": 0,
+   "codes": [],
+   "decided_without_rules": 139,
+   "rules_partial": 3213,
+   "p50_ms": 11.4,
+   "p99_ms": 33.6,
+   "note": "rule-engine-97cc8c8b6-dmjtr killed without warning; a replacement took calls only after /readyz"
+  },
+  "CH-02": {
+   "calls": 5839,
+   "new_connection_calls": 1156,
+   "without_answer": 0,
+   "codes": [],
+   "decided_without_rules": 34,
+   "rules_partial": 3743,
+   "p50_ms": 11.7,
+   "p99_ms": 32.5,
+   "note": "rule-engine egress to feature-store removed from its NetworkPolicy for 25 s, then restored"
+  },
+  "CH-06": {
+   "calls": 7426,
+   "new_connection_calls": 1482,
+   "without_answer": 0,
+   "codes": [],
+   "decided_without_rules": 0,
+   "rules_partial": 7417,
+   "p50_ms": 5.9,
+   "p99_ms": 12.5,
+   "note": "Redis stopped for 25 s, then started empty"
+  }
+ }
+}

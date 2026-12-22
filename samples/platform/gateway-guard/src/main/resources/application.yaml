@@ -6,6 +6,7 @@ gateway-guard:
   openapi: ${OPENAPI_FILE:../../api-specs/openapi/fraud-api.v1.yaml}
   clients: ${CLIENTS_FILE:${platform.config-dir}/gateway/clients.yaml}
   redis-uri: ${REDIS_URI:redis://localhost:6379}
+  redis-password: ${REDIS_PASSWORD:} # from Vault in the cluster; empty on a laptop
   token-endpoint: ${TOKEN_ENDPOINT:https://id.shieldpay.example/oauth2/token}
   signing-key: ${SIGNING_KEY_FILE:} # PKCS 8, written by the Vault agent. Empty: clients with an API key get no token
 management.endpoints.web.exposure.include: health,prometheus
