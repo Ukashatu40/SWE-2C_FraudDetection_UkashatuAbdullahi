@@ -155,9 +155,14 @@ class RuleEngineServiceTest {
         EvaluateResponse r = evaluate(tx("c"));
         assertThat(r.getResultsList()).isEmpty();
         assertThat(r.getRuleScore()).isZero();
-        shadow.shutdown();
-        assertThat(shadow.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
-        assertThat(metrics.timer("rule_evaluation", "rule", "BEH-002", "version", "1", "mode", "shadow", "result", "TRUE").count()).isEqualTo(1);
+        // The service starts the shadow rules after it has sent the answer, so the answer can arrive first. Shutting the
+        // executor down here could refuse the shadow work, which the service then drops by design: wait for it instead.
+        var measured = metrics.timer("rule_evaluation", "rule", "BEH-002", "version", "1", "mode", "shadow", "result", "TRUE");
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (measured.count() == 0 && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        assertThat(measured.count()).isEqualTo(1);
     }
 
     @Test

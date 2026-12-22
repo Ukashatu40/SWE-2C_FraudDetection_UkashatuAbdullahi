@@ -56,6 +56,7 @@ The platform job of CI had failed since Day 10 and the image jobs since Day 14; 
 - The graph check of the smoke test took "rules:partial" for "nothing but the graph missing"; it now waits until only the graph is missing
 - The image jobs of the delivery workflow ran the image test without its Python packages (grpc); they now install `samples/requirements.txt`
 - Second CI run: Envoy's spans were missing from the trace. The collector publishes its port on 127.0.0.1, which Docker Desktop reaches through host.docker.internal but Linux does not (there the name is the bridge). Envoy now joins the network of the trace stack and sends to the collector container directly
+- Third CI run: a rule-engine test shut its shadow executor down as soon as the answer arrived; the service starts the shadow rules only after sending the answer, so on a slow machine the work was refused and dropped, as designed. The test now waits up to 5 s for the shadow measurement
 - Smoke test after the fixes: 46 of 46 checks pass (MEASURED on the laptop, one run: whole decision path p50 18.4 ms, p99 52.2 ms, 0 of 5,000 unanswered; the Day 14 run gave p99 31.8 ms); again 46 of 46 after the network change, the trace with all 8 services and 38 spans
 
 ## Next
