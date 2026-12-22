@@ -530,8 +530,8 @@ try:
     tls, model = Certificates(work), Gateway(ROOT)
     idp = IdentityProvider(tls, model.mesh.mesh["istio"]["jwt"])
     guard_options, guard_env = stack.java("gateway-guard") if stack else ([], {})
-    edges.append(Edge(work, "smoke", tls, idp, address, {**{service: ti_rpc for service, _ in model.upstreams()}, **({"otel-collector": stack.otlp_port} if stack else {})},
-                      java_options=guard_options, guard_env=guard_env))
+    edges.append(Edge(work, "smoke", tls, idp, address, {**{service: ti_rpc for service, _ in model.upstreams()}, **({"otel-collector": stack.collector} if stack else {})},
+                      java_options=guard_options, guard_env=guard_env, network=stack.network if stack else None))
     edges[0].wait()
     partner, stranger = Client(edges[0], tls, "acquirer"), Client(edges[0], tls)
     token = idp.token("acquirer-large-1", "transactions:submit cards:pan risk:read", certificate=tls.thumbprint("acquirer"))

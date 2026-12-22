@@ -30,6 +30,7 @@ class TraceStack:
         self.query_port = self._start(f"jaegertracing/jaeger:{versions['jaeger']}", f"{name}-jaeger", 16686, "--network-alias", "jaeger")
         self.otlp_port = self._start(f"otel/opentelemetry-collector-contrib:{versions['collector']}", f"{name}-collector", 4317,
                                      "-v", f"{root}/configs/otel/laptop-collector.yaml:/etc/otel.yaml:ro", command=["--config=/etc/otel.yaml"])
+        self.collector = (f"{name}-collector", 4317)  # for containers on self.network; processes use 127.0.0.1:otlp_port
         self.agent = next((root / "samples/platform/observability/target/otel").glob("opentelemetry-javaagent.jar"))
 
     def _start(self, image, name, port, *options, command=()):
