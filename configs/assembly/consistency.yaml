@@ -1,0 +1,58 @@
+# Names that may appear in documents, diagrams and configuration, beyond the registries (Day 15, brief p.36:
+# "service names, data flows match across all documents"). samples/assembly/check_consistency.py reads it.
+# Every exception has a reason. The registries themselves are not repeated here:
+#   services       configs/delivery/services.yaml (15 deployable units) and configs/observability/sla.yaml (12 business services)
+#   topics         configs/kafka/topics.yaml (topics and DLQs)
+#   attributes     configs/observability/tracing.yaml (span attributes), configs/observability/logging.yaml (log fields)
+version: 1
+
+# Every registry of services and which part of the 15 it must hold.
+registries:
+  - { file: configs/observability/sla.yaml, path: services, holds: business }
+  - { file: configs/resilience/fallbacks.yaml, path: services, key: service, holds: business }
+  - { file: configs/security/mesh.yaml, path: services, holds: business, plus: [api-gateway] }
+  - { file: configs/events/event-model.yaml, path: services, holds: business, plus: [api-gateway] }
+  - { file: configs/monitoring/scrape.yaml, path: services, holds: business, plus: [api-gateway, gateway-guard] }
+
+# The business services are those with an SLA; the rest of the 15 are named here with the reason.
+platform_units:
+  api-gateway: Envoy at the edge (Day 11); in the mesh, no business logic
+  gateway-guard: decides for the gateway (keys, limits); runs beside Envoy (Day 11)
+  detection-probe: replays known attacks every 5 minutes (Day 12, ADR-024)
+
+# Hyphenated words that look like services but are something else.
+not_services:
+  card-management: module of case-management (BD5), the brief's Card Management Service (p.7)
+  fraud-analysis: rejected option of one shared service (BD1)
+  fraud-detection: Grafana dashboard and the system's name
+  fraud-data: namespace (zone) of the stores
+  contact-data: data class of customer contact details
+  payment-data: RBI term
+  redis-gateway: store of api-gateway (configs/security/mesh.yaml)
+  audit-api: Vault role of the audit service
+  audit-store: the PostgreSQL store of audit-compliance
+  key-service: Vault role that may destroy a key early, with two people
+  key-management: practice, PCI DSS 3.6
+  stale-profile: a fallback state of customer-profile
+  postgres-<service>: database of a service (docs/13-dr/dr-plan.md); written with the service's name
+  per-service: adjective
+  cross-service: adjective
+  fraud-api: OpenAPI file name
+  rule-engine-preview: Service of the blue-green release (Day 14)
+  graph-upkeep: CronJob of graph-analysis (Day 14)
+  graph-analysis-upkeep: name of that CronJob's pods
+  egress-gateway: Istio egress gateway, the only way out of the mesh (Day 10)
+  card-data: label of the namespaces inside the card data environment (Day 10)
+
+# Title-case names of services that are not ours, allowed in text.
+display_names_allowed:
+  Card Management Service: the brief's term (p.7), see not_services
+  AWS Fault Injection Service: AWS product
+
+# Words of the form fraud.x.y that are not topics.
+not_topics:
+  patterns:
+    - '^fraud\.[a-z]+\.v[0-9]+$' # Protobuf packages
+    - '^fraud\.[a-z.]+-(value|key)$' # schema registry subjects of a topic
+    - '\.example$' # host names (example domain, RFC 2606)
+  names: {}

@@ -1,0 +1,8 @@
+{
+  "name": "assembly",
+  "private": true,
+  "description": "Board presentation generator (samples/assembly/build_deck.cjs). The PDF builder uses the packages of samples/event-model.",
+  "dependencies": {
+    "pptxgenjs": "4.0.1"
+  }
+}

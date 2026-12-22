@@ -1,0 +1,57 @@
+/* Print style of the consolidated PDF (samples/assembly/build_pdf.mjs). A4, one document per page break. */
+@page { size: A4; margin: 18mm 14mm 16mm 14mm; }
+html { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 9.5pt; line-height: 1.42; color: #1d1d1f; }
+body { margin: 0; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.25; break-after: avoid; page-break-after: avoid; color: #111; }
+h1 { font-size: 20pt; margin: 0 0 6mm; }
+h2 { font-size: 15pt; margin: 6mm 0 3mm; border-bottom: 1px solid #d0d0d6; padding-bottom: 1.5mm; }
+h3 { font-size: 12pt; margin: 5mm 0 2mm; }
+h4, h5, h6 { font-size: 10.5pt; margin: 4mm 0 1.5mm; }
+p, ul, ol { margin: 0 0 2.2mm; }
+li { margin: 0.4mm 0; }
+a { color: #1f4e9c; text-decoration: none; }
+code { font-family: Menlo, Consolas, monospace; font-size: 8.3pt; background: #f2f2f5; padding: 0 2px; border-radius: 2px; word-break: break-word; }
+pre { font-family: Menlo, Consolas, monospace; font-size: 7.6pt; background: #f6f6f8; border: 1px solid #e2e2e8; padding: 2mm;
+      white-space: pre-wrap; word-break: break-word; break-inside: auto; }
+pre code { background: none; padding: 0; }
+table { border-collapse: collapse; width: 100%; margin: 1.5mm 0 3mm; font-size: 8pt; break-inside: auto; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; page-break-inside: avoid; }
+/* Whole words in cells; only code (paths, identifiers) may break anywhere, so a narrow column never splits a word. */
+th, td { border: 1px solid #d5d5dc; padding: 1mm 1.4mm; vertical-align: top; text-align: left; word-break: normal; overflow-wrap: break-word; }
+td code, th code { overflow-wrap: anywhere; word-break: normal; }
+/* Set by build_pdf.mjs on a table that would be wider than the page: then a long name may break anywhere. Chrome
+   would otherwise shrink every page of the PDF to fit the widest table. */
+table.tight th, table.tight td { overflow-wrap: anywhere; }
+th { background: #eef0f5; font-weight: 600; }
+blockquote { margin: 2mm 0; padding: 1mm 3mm; border-left: 3px solid #c5cbe0; color: #333; }
+img, svg { max-width: 100%; height: auto; }
+figure { margin: 3mm 0; break-inside: avoid; text-align: center; }
+figure img { max-height: 225mm; border: 1px solid #e5e5ea; }
+figcaption { font-size: 8pt; color: #555; margin-top: 1mm; }
+pre.mermaid { background: none; border: none; text-align: center; white-space: normal; break-inside: avoid; }
+pre.mermaid svg { max-height: 230mm; }
+.repo code { background: #eef4ea; }
+.doc { break-before: page; page-break-before: always; }
+.doc-label { font-size: 7.8pt; color: #6b6b75; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 2mm;
+             border-bottom: 1px solid #e5e5ea; padding-bottom: 1mm; }
+.part { break-before: page; page-break-before: always; padding-top: 70mm; }
+.part .day { font-size: 13pt; color: #1f4e9c; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.part h1 { font-size: 26pt; margin-top: 3mm; }
+.part .pages { color: #555; }
+.part ol { margin-top: 8mm; font-size: 10pt; }
+.cover { padding-top: 45mm; }
+.cover .code { font-size: 12pt; letter-spacing: 0.1em; color: #1f4e9c; font-weight: 600; }
+.cover h1 { font-size: 30pt; margin: 4mm 0 2mm; }
+.cover .subtitle { font-size: 15pt; color: #333; margin-bottom: 14mm; }
+.cover table { width: auto; font-size: 9.5pt; }
+.cover td { border: none; padding: 0.8mm 6mm 0.8mm 0; }
+.toc { break-before: page; page-break-before: always; }
+.toc ol { padding-left: 6mm; }
+.toc > ol > li { margin-top: 2.5mm; font-weight: 600; }
+.toc > ol > li ol { font-weight: 400; font-size: 8.6pt; columns: 2; column-gap: 8mm; }
+.mermaid-error { color: #a00; font-size: 8pt; }
+/* A very wide diagram is turned a quarter on its page (sizes set by build_pdf.mjs). Chrome lays out a PDF at one page
+   width, so landscape pages would shrink the text of every other page. */
+pre.mermaid.turned { display: block; margin: 0 auto; position: relative; }
+pre.mermaid.turned svg { position: absolute; top: 0; left: 0; transform-origin: top left; max-width: none; max-height: none; }

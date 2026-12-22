@@ -25,6 +25,7 @@ jobs:
           setup_only: true
       - run: pip install -r samples/requirements.txt
       - run: npm ci --omit=dev --prefix samples/event-model
+      - run: npm ci --omit=dev --prefix samples/assembly
       # CI=true is set by GitHub, so a missing tool fails instead of being skipped.
       - run: bash samples/event-contracts/run_checks.sh
 

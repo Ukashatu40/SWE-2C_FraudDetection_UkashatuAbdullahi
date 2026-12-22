@@ -68,6 +68,7 @@ def cicd(d):
             f"minReadySeconds {r['min_ready_seconds']}. A stopping pod first leaves the endpoints (preStop sleep {r['pre_stop_seconds']} s), then answers "
             "NOT_SERVING, sends GOAWAY and finishes the calls it has (25 s, ContainerDefaults); Kubernetes kills it after "
             f"{r['termination_grace_seconds']} s.", "", r["note"], "",
+            "Proof that no accepted payment is lost:", "", *[f"{i}. {step}" for i, step in enumerate(r["zero_loss_proof"], 1)], "",
             "### Schema migrations: expand and contract [p.17]", "",
             "A database change is split over two releases so that the old and the new version of a service always work on the same schema:", "",
             "1. **Expand** (release N): add tables, nullable columns, new indexes. Version N-1 ignores them. Flyway runs the migration when the first new pod starts; "

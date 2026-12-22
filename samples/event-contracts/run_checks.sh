@@ -95,6 +95,11 @@ envoy_config() {
 }
 
 # Regenerate into a copy and compare, so a check never changes the working tree.
+board_deck() {
+  [ -d samples/assembly/node_modules/pptxgenjs ] || { skip "run: npm ci --prefix samples/assembly"; return; }
+  node samples/assembly/build_deck.cjs --check
+}
+
 generated_docs() {
   local copy="$WORK/copy" rc=0 dir gen
   mkdir -p "$copy"
@@ -154,6 +159,9 @@ start "C4 level 2" python samples/event-model/check_c4.py diagrams/c4/c4-l2-cont
 start "diagram exports" node samples/event-model/export_diagrams.mjs --check
 start "generated docs" generated_docs
 start "relative links" python samples/event-contracts/check_links.py
+start "names across documents" python samples/assembly/check_consistency.py
+start "Board presentation" board_deck
+start "master document and submission" python samples/assembly/assemble.py --check
 
 failed=0
 skipped=0

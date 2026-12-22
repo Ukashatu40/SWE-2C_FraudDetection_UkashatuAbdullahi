@@ -1,0 +1,183 @@
+# Outline of the consolidated submission (Day 15) [PDF pp.36-37]:
+#   "combine their work into one or two PDFs and/or one Excel file ... Clearly label each section within the
+#    consolidated document by its respective day and topic"; "ProjectCode_YourName_DeliverableName".
+# samples/assembly/assemble.py checks that every Markdown file under docs/ and diagrams/ is in exactly one part
+# (or excluded with a reason), fills the generated sections of docs/MASTER_ARCHITECTURE.md and writes the plan
+# that samples/assembly/build_pdf.mjs prints.
+version: 1
+
+submission:
+  project_code: 463549C
+  author: Ukashatu Abdullahi
+  file_name_author: UkashatuAbdullahi # p.37: ProjectCode_YourName_DeliverableName
+  title: Real-Time Fraud Detection Microservices Architecture
+  documents:
+    - { deliverable: MasterArchitectureDocument, output: docs/463549C_UkashatuAbdullahi_MasterArchitectureDocument.pdf, parts: all }
+  workbook: { deliverable: CostModel, source: docs/11-infrastructure/cost-model.xlsx, output: docs/463549C_UkashatuAbdullahi_CostModel.xlsx }
+  # p.36 (D15-05) and p.40 (/presentation): written by samples/assembly/build_deck.cjs, which checks the 15 minutes.
+  presentation:
+    deliverable: BoardPresentation
+    files: [presentation/463549C_UkashatuAbdullahi_BoardPresentation.pptx, presentation/463549C_UkashatuAbdullahi_BoardPresentation.pdf]
+    notes: presentation/speaker-notes.md
+
+parts:
+  - id: front
+    title: Master Architecture Document and review
+    day: 15
+    pages: "pp.36-37"
+    files: [docs/MASTER_ARCHITECTURE.md, docs/ERROR_DETECTION.md, docs/RUBRIC_SELF_REVIEW.md]
+
+  - id: day01
+    title: Domain immersion and monolith analysis
+    day: 1
+    pages: "pp.2-4, 18-19, 27-28"
+    files: [docs/01-domain/glossary.md, docs/01-domain/monolith-analysis.md, diagrams/event-storming/day01-as-is.md]
+
+  - id: day02
+    title: Service decomposition
+    day: 2
+    pages: "pp.4-5, 28-29"
+    files: [docs/03-architecture/bounded-contexts.md, docs/03-architecture/service-decomposition.md, docs/03-architecture/migration.md,
+      diagrams/ddd/context-map.md, diagrams/c4/c4-l1-system-context.md]
+
+  - id: day03
+    title: C4 diagrams, SLAs and persistence
+    day: 3
+    pages: "pp.5-6, 29"
+    files: [diagrams/c4/c4-l2-container.md, diagrams/c4/c4-l3-transaction-ingestion.md, diagrams/c4/c4-l3-rule-engine.md,
+      diagrams/c4/c4-l3-anomaly-detection.md, diagrams/c4/c4-l3-graph-analysis.md, diagrams/c4/c4-l3-risk-scoring.md,
+      docs/03-architecture/sla.md, docs/03-architecture/latency-budget.md, docs/03-architecture/persistence.md]
+
+  - id: day04
+    title: Kafka design
+    day: 4
+    pages: "pp.6-7, 30"
+    files: [docs/04-events/kafka-topology.md, docs/04-events/event-schemas.md, docs/04-events/schema-registry.md, docs/04-events/dlq-strategy.md]
+
+  - id: day05
+    title: API contracts
+    day: 5
+    pages: "pp.6, 30"
+    files: [docs/05-apis/grpc-contracts.md, docs/05-apis/gateway-routing.md, docs/05-apis/contact-resolution.md]
+
+  - id: day06
+    title: Event-driven architecture, sagas, read models and audit
+    day: 6
+    pages: "pp.7-8, 26, 31"
+    files: [docs/04-events/event-catalogue.md, docs/04-events/sagas.md, docs/04-events/cqrs-read-models.md, docs/04-events/consistency-register.md,
+      docs/06-compliance/audit-service-design.md, "diagrams/event-storming/*.md", "diagrams/sequence/*.md", "diagrams/cqrs/*.md", "diagrams/audit/*.md"]
+
+  - id: day07
+    title: Rule engine design and the Cosmos Bank case
+    day: 7
+    pages: "pp.9, 24, 32"
+    files: [docs/06-rules/rule-engine-design.md, docs/06-rules/rule-catalogue.md, docs/06-rules/lifecycle-and-versions.md, docs/06-rules/simulation.md,
+      docs/06-rules/backtest-report.md, docs/06-rules/shadow-mode.md, docs/06-rules/monitoring.md, diagrams/rules/lifecycle.md, docs/14-case-studies/cosmos.md]
+
+  - id: day08
+    title: ML architecture, risk scoring, fallbacks and the Netflix case
+    day: 8
+    pages: "pp.10, 12-13, 25, 33"
+    files: [docs/07-ml/serving.md, docs/07-ml/registry.md, docs/07-ml/feature-store.md, docs/07-ml/feature-list.md, docs/07-ml/monitoring.md,
+      docs/07-ml/champion-challenger.md, docs/07-ml/model-report.md, "diagrams/ml/*.md", docs/09-risk-scoring/risk-scoring-design.md,
+      docs/09-risk-scoring/decision-study.md, docs/14-case-studies/fallbacks.md, docs/14-case-studies/netflix.md]
+
+  - id: day09
+    title: Graph analysis
+    day: 9
+    pages: "pp.11, 33-34"
+    files: [docs/08-graph/graph-design.md, docs/08-graph/schema.md, docs/08-graph/queries.md, docs/08-graph/templates.md, docs/08-graph/sync.md,
+      docs/08-graph/maintenance.md, docs/08-graph/graph-study.md, docs/08-graph/graph-latency.md, "diagrams/graph/*.md"]
+
+  - id: day10
+    title: Security design
+    day: 10
+    pages: "pp.13-14, 35"
+    files: [docs/10-security/service-mesh.md, docs/10-security/comm-matrix.md, docs/10-security/encryption.md, docs/10-security/vault.md,
+      docs/10-security/key-register.md, docs/10-security/pci-dss-mapping.md, docs/10-security/compliance.md, docs/10-security/mesh-test-report.md,
+      diagrams/security/01-zones.md, diagrams/security/02-card-data-flow.md]
+
+  - id: day11
+    title: API gateway
+    day: 11
+    pages: "pp.14-15, 35"
+    files: [docs/05-apis/gateway-design.md, docs/05-apis/rate-limiting.md, docs/05-apis/auth.md, docs/05-apis/gateway-reference.md,
+      docs/05-apis/gateway-test-report.md, diagrams/security/03-auth-machine.md, diagrams/security/04-auth-person.md,
+      diagrams/security/05-auth-api-key.md, diagrams/security/06-gateway-decisions.md]
+
+  - id: day12
+    title: Monitoring, alerting and the Target case
+    day: 12
+    pages: "pp.15, 22-23, 35"
+    files: [docs/12-observability/monitoring-design.md, docs/12-observability/alerting.md, docs/12-observability/alerts.md,
+      docs/12-observability/dashboards.md, docs/12-observability/metrics.md, docs/12-observability/alerting-test-report.md,
+      diagrams/observability/alert-path.md, diagrams/observability/target-correlation.md, docs/14-case-studies/target.md,
+      docs/12-observability/runbooks/README.md, "docs/12-observability/runbooks/*.md"]
+
+  - id: day13
+    title: Logging, tracing and SLAs
+    day: 13
+    pages: "pp.15, 36"
+    files: [docs/12-observability/logging.md, docs/12-observability/tracing.md, docs/12-observability/sla.md, diagrams/observability/trace-path.md]
+
+  - id: day14
+    title: CI/CD, deployment, disaster recovery and cost
+    day: 14
+    pages: "pp.16-17, 36"
+    files: [docs/11-infrastructure/cicd.md, docs/11-infrastructure/images.md, docs/11-infrastructure/deployment.md, docs/11-infrastructure/cost-model.md,
+      docs/13-dr/dr-plan.md, docs/13-dr/failover-runbook.md, docs/13-dr/chaos.md, "diagrams/deployment/*.md"]
+
+  - id: decisions
+    title: Architecture decision records
+    day: 1-15
+    pages: "p.41"
+    files: ["docs/adr/ADR-0[0-9][0-9]-*.md"]
+
+  - id: tracing
+    title: Requirements, inconsistencies and AI use
+    day: 1-15
+    pages: "pp.36-41"
+    files: [docs/02-requirements/REQUIREMENTS_TRACEABILITY.md, docs/02-requirements/DAY_CHECKLIST.md, docs/02-requirements/PDF_INCONSISTENCY_LOG.md,
+      docs/AI_USAGE.md]
+
+  - id: logs
+    title: Daily logs
+    day: 1-15
+    pages: "pp.28, 40"
+    files: ["daily-commits/day*.md"]
+
+# Not printed, with the reason.
+excluded:
+  docs/adr/ADR-000-template.md: template for new decisions
+  docs/12-observability/runbooks/TEMPLATE.md: template for new runbooks
+
+# Files outside docs/ and diagrams/ that are listed, not printed, in the appendix of machine-readable deliverables.
+machine_readable:
+  - { day: 4, what: Kafka topics, path: configs/kafka/topics.yaml }
+  - { day: 4, what: Event schemas (Protobuf), path: api-specs/protobuf/fraud/events/v1 }
+  - { day: 5, what: OpenAPI 3.0, path: api-specs/openapi/fraud-api.v1.yaml }
+  - { day: 5, what: gRPC services (Protobuf), path: api-specs/protobuf/fraud/services/v1 }
+  - { day: 5, what: gRPC deadlines, retries, circuit breakers, path: configs/grpc/service-policies.yaml }
+  - { day: 6, what: Event model (single source of the Event Storming), path: configs/events/event-model.yaml }
+  - { day: 6, what: Sagas and read models, path: configs/events }
+  - { day: 6, what: Audit design, path: configs/audit/audit-design.yaml }
+  - { day: 7, what: Rule schema, path: configs/rules/rule.schema.json }
+  - { day: 7, what: 20 rules, path: configs/rules/catalogue }
+  - { day: 8, what: ML settings, path: configs/ml }
+  - { day: 8, what: Scoring policy, path: configs/risk-scoring/policy.yaml }
+  - { day: 8, what: Fallback of every service, path: configs/resilience/fallbacks.yaml }
+  - { day: 9, what: Graph schema, Cypher queries and policy, path: configs/graph }
+  - { day: 10, what: Istio policies, path: configs/istio }
+  - { day: 10, what: Kubernetes NetworkPolicies and foundation, path: configs/kubernetes }
+  - { day: 10, what: Vault policies, path: configs/vault }
+  - { day: 11, what: Gateway sources and Envoy configuration, path: configs/gateway }
+  - { day: 12, what: Prometheus rules and Alertmanager, path: configs/prometheus }
+  - { day: 12, what: Grafana dashboards (JSON), path: configs/grafana }
+  - { day: 13, what: OpenTelemetry Collector, path: configs/otel }
+  - { day: 13, what: Fluent Bit and Elasticsearch, path: configs/logging }
+  - { day: 14, what: Dockerfiles, path: samples/platform }
+  - { day: 14, what: Kubernetes files (Kustomize), path: samples/kubernetes }
+  - { day: 14, what: Helm chart, path: samples/helm/rule-engine }
+  - { day: 14, what: Pipeline, path: .github/workflows/delivery.yml }
+  - { day: 14, what: Cost model, path: docs/11-infrastructure/cost-model.xlsx }
+  - { day: 7-14, what: Running services and their tests, path: samples/platform }
