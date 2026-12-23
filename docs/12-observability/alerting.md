@@ -26,7 +26,7 @@ P1 of the area *security* goes to the security team, everything else to operatio
 
 | Measure | How |
 |---|---|
-| Hide consequences | Some alerts hide others ([list](alerts.md#follow-up-alerts-that-are-hidden)). Example: if risk-scoring is gone, ingestion refuses payments, the error budget burns and the service is down. That is one page, not four |
+| Hide consequences | Some alerts hide others ([list](alerts.md#follow-up-alerts-that-are-hidden)). Example: if risk-scoring is gone, ingestion refuses payments, the error budget burns and the service is down. That is one page, not four. A hidden alert waits one evaluation longer than the alert that hides it (15 s on the decision path, 30 s elsewhere), so the cause reaches Alertmanager first; with equal waits the order would be chance and the consequence could page as well |
 | Group | a P1 per alert name; P2 per alert name and area; P3 and P4 as a whole |
 | Wait | `for` of 1 to 15 minutes, except where one event is enough (card number found, refused key) |
 | Different limits for on and off | `ClientFraudRateHigh` begins above 5% and ends below 3%, so the limit of the client does not jump |
@@ -63,7 +63,7 @@ Labels arrive after 30 to 90 days, so there are two alerts ([ADR-024](../adr/ADR
 | ErrorBudgetBurnsFast (P2) | 1 h and 5 min, or 6 h and 30 min | 14.4 times, or 6 times | 2% of the month in one hour, or 5% in six |
 | ErrorBudgetBurnsSlowly (P3) | 3 days and 6 h | 1 time | the month will not be enough |
 
-It is P2 and not P1, because `IngestionUnavailable` (more than 1% for 1 minute) already pages for everything fast.
+It is P2 and not P1, because `IngestionUnavailable` (more than 1% for 90 seconds) already pages for everything fast.
 
 ## Is the monitoring alive?
 
@@ -79,7 +79,7 @@ It is P2 and not P1, because `IngestionUnavailable` (more than 1% for 1 minute) 
 
 | Test | Shows |
 |---|---|
-| [check_monitoring.py](../../samples/monitoring/check_monitoring.py) | numbers of the brief, promises of earlier days, metrics and labels, runbooks, inhibition without circles |
+| [check_monitoring.py](../../samples/monitoring/check_monitoring.py) | numbers of the brief, promises of earlier days, metrics and labels, runbooks, inhibition without circles and with the cause first |
 | [rules_test.py](../../samples/monitoring/rules_test.py) | every alert with `promtool`: fires and stays silent. Then every limit is moved down by 40% and up by 60%, and the tests have to notice. They do for all limits of the brief and the fallbacks; `-v` lists the others |
 | [alerting_test.py](../../samples/monitoring/alerting_test.py) | real Prometheus and Alertmanager: who is told what. [Report](alerting-test-report.md) |
 | [smoke_test.py](../../samples/platform/smoke_test.py) | every metric marked *built* exists in the running services, with its labels |

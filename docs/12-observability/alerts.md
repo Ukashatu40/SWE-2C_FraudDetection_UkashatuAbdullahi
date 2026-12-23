@@ -10,8 +10,8 @@ Reasons and routing: [alerting.md](alerting.md). An alert that is not loaded is 
 |---|---|---|---|---|---|
 | [PipelineDown](runbooks/PipelineDown.md) | decision-path | 1m | Payments are not screened any more: more than half fail, or a service without a fallback has no pod left | PDF p.15 | yes |
 | [PaymentsStopped](runbooks/PaymentsStopped.md) | decision-path | 5m | Less than a tenth of the payments of the same time last week. No error is visible, because nothing arrives | ASSUMED | yes |
-| [IngestionUnavailable](runbooks/IngestionUnavailable.md) | decision-path | 1m | N of the payments get no answer | FALLBACKS | yes |
-| [RiskScoringUnavailable](runbooks/RiskScoringUnavailable.md) | decision-path | 1m | N of the calls to risk-scoring fail. These payments are refused | FALLBACKS | yes |
+| [IngestionUnavailable](runbooks/IngestionUnavailable.md) | decision-path | 1m30s | N of the payments get no answer | FALLBACKS | yes |
+| [RiskScoringUnavailable](runbooks/RiskScoringUnavailable.md) | decision-path | 1m15s | N of the calls to risk-scoring fail. These payments are refused | FALLBACKS | yes |
 | [NoEngineAnswers](runbooks/NoEngineAnswers.md) | decision-path | 1m | Rules and model are both missing. Every customer gets a step-up | FALLBACKS | yes |
 | [RuleEngineFallback](runbooks/RuleEngineFallback.md) | decision-path | 2m | N of the decisions have no rules. Watchlists and blocks do not work for them | FALLBACKS | yes |
 | [ModelFallback](runbooks/ModelFallback.md) | decision-path | 2m | N of the decisions have no model. New patterns pass | FALLBACKS | yes |
@@ -24,7 +24,7 @@ Reasons and routing: [alerting.md](alerting.md). An alert that is not loaded is 
 | [VaultUnavailable](runbooks/VaultUnavailable.md) | security | 2m | Vault is sealed or gone. Running pods work for at most one hour, new pods do not start | docs/10-security/vault.md, PCI DSS 10.7.2 | yes, needs its exporter |
 | [AuditChainBroken](runbooks/AuditChainBroken.md) | security | at once | The hourly verification found a changed or missing entry in the audit chain | PDF p.15 (data breach indicator), PCI DSS 10.7.2 | no, service not built |
 | [AuditLag](runbooks/AuditLag.md) | security | 1m | The audit chain is N behind its topic | FALLBACKS | no, service not built |
-| [TerminalIncidentOpen](runbooks/TerminalIncidentOpen.md) | security | at once | The same malware was found on N terminals of one store within an hour. A case is open, the terminals are blocked | PDF p.22 (Target case) | no, service not built |
+| [TerminalIncidentOpen](runbooks/TerminalIncidentOpen.md) | security | 30s | The same malware was found on N terminals of one store within an hour. A case is open, the terminals are blocked | PDF p.22 (Target case) | no, service not built |
 | [TerminalIncidentSpreads](runbooks/TerminalIncidentSpreads.md) | security | at once | The malware incident is in more than 3 stores or on more than 50 terminals (N) | PDF p.23 (Target case) | no, service not built |
 | [SagaCustomerAtRisk](runbooks/SagaCustomerAtRisk.md) | cases | 1m | N cards wait for a person: kind | configs/events/sagas.yaml attention_severity | no, service not built |
 
@@ -41,10 +41,10 @@ Reasons and routing: [alerting.md](alerting.md). An alert that is not loaded is 
 | [DetectionProbeSilent](runbooks/DetectionProbeSilent.md) | detection | 10m | Nobody checks at the moment whether attacks are still caught | ASSUMED | yes |
 | [HonestPaymentNotApproved](runbooks/HonestPaymentNotApproved.md) | detection | 6m | The ordinary payment of the probe is not approved. Real customers probably have the same problem | ADR-024 | yes |
 | [DecisionMixChanged](runbooks/DecisionMixChanged.md) | detection | 15m | N of the payments are stopped, a third or three times of the same time last week | ASSUMED | yes |
-| [ModelMissesFraud](runbooks/ModelMissesFraud.md) | detection | at once | The detection rate of the newest labelled week is N. The pipeline retrains below 90% | ML | no, service not built |
+| [ModelMissesFraud](runbooks/ModelMissesFraud.md) | detection | 30s | The detection rate of the newest labelled week is N. The pipeline retrains below 90% | ML | no, service not built |
 | [ModelSlow](runbooks/ModelSlow.md) | detection | 5m | p99 of the model is N, the limit of the brief is 10 ms | ML | yes |
 | [GraphQuerySlow](runbooks/GraphQuerySlow.md) | detection | 5m | p99 of the graph lookup is N, the limit of the brief is 50 ms | PDF p.15 | yes |
-| [ModelInputsMissing](runbooks/ModelInputsMissing.md) | detection | 5m | N of the scores used a default for an input | ML | yes |
+| [ModelInputsMissing](runbooks/ModelInputsMissing.md) | detection | 5m30s | N of the scores used a default for an input | ML | yes |
 | [RuleTriggersFarMoreThanUsual](runbooks/RuleTriggersFarMoreThanUsual.md) | detection | 15m | rule triggers for N of the payments, more than three times as often as at this hour of the last 7 days | RULES | yes |
 | [RuleEngineDegraded](runbooks/RuleEngineDegraded.md) | detection | 5m | N of the rule evaluations had to work without some features | RULES | yes |
 | [ClientFraudRateHigh](runbooks/ClientFraudRateHigh.md) | security | at once | N of the payments of client_id are declined. Its limit is halved until this ends | PDF p.15 (5%), GATEWAY | yes |
@@ -72,7 +72,7 @@ Reasons and routing: [alerting.md](alerting.md). An alert that is not loaded is 
 | ServiceErrorRateAboveTarget | decision-path | 30m | job is above its target of 0.1% errors | PDF p.15 | yes |
 | FullSignalRatioLow | decision-path | 30m | Only N of the decisions had rules, model and graph | TARGET, docs/03-architecture/sla.md | yes |
 | CircuitOpen | decision-path | 5m | Callers have stopped calling call | PDF p.25 (pattern) | yes |
-| DetectionRateBelowTarget | detection | at once | The monthly reconciliation shows a detection rate of N, the target is 95% | PDF p.15 | no, service not built |
+| DetectionRateBelowTarget | detection | 1m | The monthly reconciliation shows a detection rate of N, the target is 95% | PDF p.15 | no, service not built |
 | FalsePositiveRateUp | detection | 1h | N of the genuine payments are stopped: 20% above the last 7 days, or above the target of 0.5% | PDF p.15 | no, service not built |
 | ModelInputDrift | detection | 1h | feature has moved away from the training data (PSI N) | ML, PDF p.33 (0.25) | yes |
 | ModelScoreDrift | detection | 1h | The scores are distributed differently from the validation data (KS N) | ML | yes |
@@ -85,7 +85,7 @@ Reasons and routing: [alerting.md](alerting.md). An alert that is not loaded is 
 | CredentialGuessing | security | 10m | N requests per second without valid credentials. The limit per address holds | ASSUMED | yes |
 | SecurityPolicyDrift | security | 15m | app in the cluster differs from the approved version in Git | PCI DSS 10.7.2 | no, service not built |
 | ConsumerLagAboveTarget | events | 15m | consumergroup has more than 1,000 unread messages in one partition of topic | PDF p.15 | yes, needs its exporter |
-| DeadLetterPresent | events | at once | New messages in topic wait for a decision | docs/04-events/dlq-strategy.md | yes, needs its exporter |
+| DeadLetterPresent | events | 30s | New messages in topic wait for a decision | docs/04-events/dlq-strategy.md | yes, needs its exporter |
 | KafkaReplicaBehind | events | 15m | topic has fewer copies than it should | ASSUMED | yes, needs its exporter |
 | AnalyticsStale | cases | 5m | The view view is N old | FALLBACKS | no, service not built |
 | TargetDown | platform | 10m | instance of job does not answer | ASSUMED | yes |

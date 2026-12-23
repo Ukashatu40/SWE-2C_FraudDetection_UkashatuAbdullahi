@@ -25,7 +25,7 @@ groups:
       runbook_url: https://runbooks.shieldpay.example/PaymentsStopped
   - alert: IngestionUnavailable
     expr: payments:errors:ratio_rate1m > 0.01
-    for: 1m
+    for: 1m30s
     labels:
       severity: P1
       area: decision-path
@@ -35,7 +35,7 @@ groups:
       runbook_url: https://runbooks.shieldpay.example/IngestionUnavailable
   - alert: RiskScoringUnavailable
     expr: sum(rate(service_calls_failed_total{call="ComputeScore"}[1m])) / (sum(rate(submission_seconds_count{result!~"INVALID|NOT_ALLOWED|REPLAY"}[1m])) > 0) > 0.01
-    for: 1m
+    for: 1m15s
     labels:
       severity: P1
       area: decision-path
@@ -244,7 +244,7 @@ groups:
       runbook_url: https://runbooks.shieldpay.example/GraphQuerySlow
   - alert: ModelInputsMissing
     expr: sum(rate(model_inputs_defaulted_total[5m])) / (sum(rate(model_inference_seconds_count{mode="active"}[5m])) > 0) > 0.01
-    for: 5m
+    for: 5m30s
     labels:
       severity: P2
       area: detection
@@ -438,6 +438,7 @@ groups:
       runbook_url: https://runbooks.shieldpay.example/DeadLetters
   - alert: DeadLetterPresent
     expr: sum by (topic) (increase(kafka_topic_partition_current_offset{topic=~"fraud[.]dlq[.].+"}[1d])) > 0 or sum by (topic) (increase(graph_events_rejected_total[1d])) > 0
+    for: 30s
     labels:
       severity: P3
       area: events

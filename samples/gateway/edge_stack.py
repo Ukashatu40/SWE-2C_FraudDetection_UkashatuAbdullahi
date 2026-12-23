@@ -161,7 +161,7 @@ class Edge:
             (folder / f"{file}.yaml").write_text(yaml.dump(content, Dumper=Dumper, sort_keys=False))
         sh(sys.executable, "-m", "grpc_tools.protoc", f"-I{ROOT / 'api-specs/protobuf'}", "--include_imports", f"--descriptor_set_out={folder / 'api.desc'}", *(ROOT / "api-specs/protobuf/fraud").rglob("*.proto"))
         jar = next((ROOT / "samples/platform/gateway-guard/target").glob("gateway-guard-*.jar"))
-        self.guard = subprocess.Popen([os.environ.get("JAVA", "java"), *java_options, "-jar", str(jar)], stdout=open(self.log_file, "w"), stderr=subprocess.STDOUT, env={
+        self.guard = subprocess.Popen([os.environ.get("JAVA", "java"), "--enable-native-access=ALL-UNNAMED", *java_options, "-jar", str(jar)], stdout=open(self.log_file, "w"), stderr=subprocess.STDOUT, env={
             **os.environ, "HTTP_PORT": str(self.http), "GRPC_PORT": str(self.grpc), "CONFIG_DIR": str(ROOT / "configs"), "OPENAPI_FILE": str(ROOT / "api-specs/openapi/fraud-api.v1.yaml"), "REDIS_URI": f"redis://{redis}",
             "TOKEN_ENDPOINT": f"http://127.0.0.1:{idp.port}/oauth2/token", "SIGNING_KEY_FILE": str(certificates.dir / "gateway-signing.key"), **({"CLIENTS_FILE": str(clients)} if clients else {}), **(guard_env or {})})
         self.container = sh("docker", "run", "-d", "--rm", *(("--network", network) if network else ()), "--add-host", "host.docker.internal:host-gateway", "-p", f"127.0.0.1:{self.port}:8443", "-p", f"127.0.0.1:{self.stats}:8082",

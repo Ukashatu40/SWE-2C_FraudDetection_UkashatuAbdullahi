@@ -22,7 +22,7 @@ alerts:
   - {name: ModelInputDrift, severity: P3, metric: input_drift, condition: "PSI above 0.25 in two checks in a row", action: "check the source of the feature first; only then retrain"}
   - {name: ModelScoreDrift, severity: P3, metric: score_drift, condition: "KS distance above 0.10 in two checks in a row", action: "compare with input drift and with alert_share; tell the analysts if reviews will increase"}
   - {name: ModelSlow, severity: P2, metric: inference_p99, condition: "above 8 ms for 5 minutes", action: "remove challengers, then roll back the model"}
-  - {name: ModelInputsMissing, severity: P2, metric: defaulted_share, condition: "more than 1% of scores for 5 minutes", action: "check feature-store, customer-profile and the device lookup"}
+  - {name: ModelInputsMissing, severity: P2, metric: defaulted_share, condition: "more than 1% of scores for 5 minutes 30 seconds", action: "check feature-store, customer-profile and the device lookup"}
   - {name: ModelPrecisionDropped, severity: P3, metric: case_precision, condition: "below half of its four-week average for 3 days", action: "early sign of a weaker model; look at the cases"}
   - {name: ModelMissesFraud, severity: P2, metric: weekly_detection_rate, condition: "below 90% [PDF]", action: "retrain; add rules for the missed pattern in the meantime"}
 retraining: # [PDF p.33]; starts the pipeline, never a deployment

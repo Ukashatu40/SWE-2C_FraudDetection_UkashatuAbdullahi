@@ -34,4 +34,4 @@ ENV HTTP_PORT=8080 GRPC_PORT=9090 CONFIG_DIR=/app/configs
 USER 1000:1000
 EXPOSE 9090 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s CMD ["/opt/java/bin/java", "-Xmx16m", "-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-cp", "/opt/healthz", "Healthz"]
-ENTRYPOINT ["/opt/java/bin/java", "-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "-XX:+DisableAttachMechanism", "org.springframework.boot.loader.launch.JarLauncher"]
+ENTRYPOINT ["/opt/java/bin/java", "-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "-XX:+DisableAttachMechanism", "--enable-native-access=ALL-UNNAMED", "org.springframework.boot.loader.launch.JarLauncher"]

@@ -16,7 +16,7 @@ import sys
 
 import yaml
 
-from monitoring_lib import SERIES, Monitoring, alertmanager, metrics_in, prometheus, seconds
+from monitoring_lib import SERIES, Monitoring, alertmanager, evaluation, metrics_in, prometheus, seconds
 
 ALWAYS = {"job", "instance", "le", "alertname", "alertstate", "severity", "area", "team"}
 # [PDF p.15, 22, 23]: alert, severity, what the query contains, time
@@ -82,7 +82,7 @@ def check(m):
             errors.append(f"{source} promises {name}, which does not exist")
         elif severity and a["severity"] != severity:
             errors.append(f"{name} is {a['severity']}, {source} says {severity}")
-        elif (t := re.search(r"for (\d+) (minute|day)s?", condition)) and seconds(a["for"]) != int(t[1]) * {"minute": 60, "day": 86400}[t[2]]:
+        elif (t := re.search(r"for (\d+) (minute|day)s?(?: (\d+) seconds)?", condition)) and seconds(a["for"]) != int(t[1]) * {"minute": 60, "day": 86400}[t[2]] + int(t[3] or 0):
             errors.append(f"{name} waits {a['for']}, {source} says {t[0]}")
 
     # 4. runbooks
@@ -114,6 +114,12 @@ def check(m):
                 errors.append(f"{a['name']} hides {target}, which does not exist")
             elif URGENCY[alerts[target]["severity"]] < URGENCY[a["severity"]]:
                 errors.append(f"{a['name']} ({a['severity']}) hides the more urgent {target}")
+            else:
+                # The cause has to reach Alertmanager first. If both become true in the same evaluation and the consequence does
+                # not wait longer, the order is chance, and a consequence that comes first is sent: a second page.
+                t, step = alerts[target], max(seconds(evaluation(a["area"])), seconds(evaluation(alerts[target]["area"])))
+                if seconds(t["for"]) < seconds(a["for"]) + step:
+                    errors.append(f"{target} waits {t['for']}, not one evaluation ({step} s) longer than {a['name']} ({a['for']}), which hides it")
 
     def circle(name, path):
         return name in path or any(circle(t, [*path, name]) for t in alerts.get(name, {"hides": []})["hides"])
@@ -213,6 +219,7 @@ def mistakes():
         ("a runbook sends to a panel that does not exist", lambda m: m.runbooks["alerts"]["ModelSlow"]["diagnosis"].append("Panel *Model queue*")),
         ("a P2 hides a P1", lambda m: alert(m, "LatencySlaBreached").update(hides=["IngestionUnavailable"])),
         ("two alerts hide each other", lambda m: alert(m, "IngestionUnavailable").update(hides=["PipelineDown"])),
+        ("a hidden alert can come before its cause", lambda m: alert(m, "IngestionUnavailable").update({"for": alert(m, "RiskScoringUnavailable")["for"]})),
         ("ingestion is read every 30 seconds", lambda m: m.scrape["services"]["transaction-ingestion"].update({"class": "background"})),
         ("a service is not read", lambda m: m.scrape["services"].pop("feature-store")),
         ("Prometheus forgets after 15 days", lambda m: m.scrape.update(retention_days=15)),

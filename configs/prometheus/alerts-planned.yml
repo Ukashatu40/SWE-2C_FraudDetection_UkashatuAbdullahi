@@ -16,6 +16,7 @@ groups:
       runbook_url: https://runbooks.shieldpay.example/DetectionRateBelow80
   - alert: ModelMissesFraud
     expr: detection_rate{cohort="week_30d"} < 0.9
+    for: 30s
     labels:
       severity: P2
       area: detection
@@ -25,6 +26,7 @@ groups:
       runbook_url: https://runbooks.shieldpay.example/ModelMissesFraud
   - alert: DetectionRateBelowTarget
     expr: detection_rate{cohort="month_90d"} < 0.95
+    for: 1m
     labels:
       severity: P3
       area: detection
@@ -100,6 +102,7 @@ groups:
       runbook_url: https://runbooks.shieldpay.example/AuditLag
   - alert: TerminalIncidentOpen
     expr: terminal_incident_terminals > 0
+    for: 30s
     labels:
       severity: P1
       area: security

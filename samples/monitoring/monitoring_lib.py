@@ -130,12 +130,17 @@ def alert_rule(m, a):
             "annotations": {"summary": a["summary"], **({"runbook_url": f"{m.routing['runbooks_url']}/{a['name']}"} if a["severity"] in ("P1", "P2") else {})}}
 
 
+def evaluation(area):
+    """How often Prometheus evaluates the alerts of an area."""
+    return "15s" if area == "decision-path" else "30s"
+
+
 def alert_groups(m, planned):
     areas = {}
     for a in m.alerts:
         if (m.state(a["expr"]) == "planned") == planned:
             areas.setdefault(a["area"], []).append(alert_rule(m, a))
-    return {"groups": [{"name": area, "interval": "15s" if area == "decision-path" else "30s", "rules": rules} for area, rules in areas.items()]}
+    return {"groups": [{"name": area, "interval": evaluation(area), "rules": rules} for area, rules in areas.items()]}
 
 
 # ---------------------------------------------------------------- Prometheus

@@ -20,7 +20,8 @@ image:
   modules: [java.base, java.desktop, java.instrument, java.logging, java.management, java.naming, java.net.http,
     java.security.jgss, java.security.sasl, java.sql, java.xml, jdk.management, jdk.naming.dns, jdk.unsupported]
   drop_from_runtime: [libawt_xawt.so, libfontmanager.so, libfreetype.so, liblcms.so, libmlib_image.so, libsplashscreen.so, libjavajpeg.so, libjsound.so]
-  jvm: ["-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "-XX:+DisableAttachMechanism"]
+  # Native access for gRPC's Netty and ONNX Runtime; without it Java 25 prints a warning that is not JSON (logging.yaml).
+  jvm: ["-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "-XX:+DisableAttachMechanism", "--enable-native-access=ALL-UNNAMED"]
   # Jars of generated protobuf code, cut to the classes the service reaches (TrimJars --shrink, ADR-027). Every kept class is
   # loaded in the build; a jar an image does not have is skipped.
   shrink_jars: ['proto-google-common-protos-.*\.jar', 'contracts-.*\.jar']

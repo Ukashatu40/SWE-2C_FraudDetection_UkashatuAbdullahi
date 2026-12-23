@@ -135,6 +135,16 @@ def prometheus_files(m, folder, web, am):
         for r in g["rules"]:
             if "for" in r:
                 r["for"] = patience(r["for"])
+    # Shortened, 1m and 1m15s both become 10 s. A hidden alert still waits one evaluation (2 s) longer than its cause, as
+    # check_monitoring.py demands of the real values; otherwise the order of the two would be chance again.
+    waits = {r["alert"]: r for g in rules["groups"] for r in g["rules"] if "alert" in r}
+    for _ in m.alerts:  # enough rounds for the longest chain; inhibition has no circle (check_monitoring.py)
+        for a in m.alerts:
+            for t in a["hides"]:
+                if a["name"] in waits and t in waits:
+                    least = seconds(waits[a["name"]].get("for", "0s")) + 2
+                    if seconds(waits[t].get("for", "0s")) < least:
+                        waits[t]["for"] = f"{least}s"
     (folder / "rules.yml").write_text(yaml.safe_dump(rules, width=100000))
     jobs = sorted({j for j, _ in [*rates, *values]} - {"nobody"})
     (folder / "prometheus.yml").write_text(yaml.safe_dump({"global": {"scrape_interval": "2s", "evaluation_interval": "2s"}, "rule_files": ["rules.yml"], "alerting": {"alertmanagers": [{"static_configs": [{"targets": [f"{HOST}:{am}"]}]}]},
@@ -148,9 +158,8 @@ def alertmanager_file(m, folder, web, smtp):
         for k in ("group_wait", "group_interval", "repeat_interval"):
             if k in r:
                 r[k] = faster(r[k])
-        # Inhibition needs the cause in Alertmanager before its consequence is sent. Divided by 30, group_wait (1 s) would
-        # be shorter than one evaluation (2 s), so a consequence that fires one evaluation before its cause would page:
-        # a gap that production, with 10 s for both, does not have to this degree. At least two evaluations here.
+        # Inhibition needs the cause in Alertmanager before its consequence is sent. Divided by 30, group_wait (1 s) would be
+        # shorter than one evaluation (2 s); production waits 10 s against 15 s evaluations. At least two evaluations here.
         if wait > 0:
             r["group_wait"] = f"{max(4, wait // FASTER)}s"
     c["global"] = {"smtp_from": c["global"]["smtp_from"], "smtp_smarthost": f"{HOST}:{smtp}", "smtp_require_tls": False}
@@ -251,7 +260,9 @@ def main():
         values[("risk-scoring", 'circuit_breaker_open{call="Score"}')] = 1
         rates[("gateway-guard", 'gateway_check_seconds_count{route="submit-transaction",outcome="UNAUTHENTICATED"}')] = 50
         values[("platform", "platform_cost_month_to_date")] = 2e9
-        mail = wait_for(lambda: [c for c in got("mail") if "CircuitOpen" in c and "CredentialGuessing" in c], 120)
+        # CredentialGuessing reads rate(...[5m]), which divides by the whole 5 minutes: a counter that has just started needs
+        # about 60 s at 50 per second to pass 10, then its wait and one group_interval. About 100 s on a quiet laptop.
+        mail = wait_for(lambda: [c for c in got("mail") if "CircuitOpen" in c and "CredentialGuessing" in c], 240)
         check("P3 alerts arrive together in one mail", mail, mail and re.search(r"Subject: (.*)", mail[-1])[1].strip())
         waiting = lambda: json.loads(subprocess.run(["curl", "-s", "-G", f"http://127.0.0.1:{am_port}/api/v2/alerts", "--data-urlencode", 'filter=alertname="CostOverBudget"'], capture_output=True, text=True).stdout)  # noqa: E731
         check("the weekly P4 alert reaches Alertmanager", wait_for(waiting, 60))

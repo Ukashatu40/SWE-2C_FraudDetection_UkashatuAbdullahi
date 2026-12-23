@@ -7,13 +7,13 @@ services:
     path: decision
     behaviour: "Fail closed. The gateway answers 503 and the channel may repeat the request with the same channel_reference. Other pods and availability zones take over. If the whole platform is down, the card network or the issuer decides with stand-in limits"
     accuracy: "No screening at all for transactions that the stand-in process approves"
-    alert: {name: IngestionUnavailable, severity: P1, condition: "more than 1% of requests fail for 1 minute"}
+    alert: {name: IngestionUnavailable, severity: P1, condition: "more than 1% of requests fail for 1 minute 30 seconds"}
     built: false
   - service: risk-scoring
     path: decision
     behaviour: "Fail closed. Ingestion returns UNAVAILABLE after one retry. No other service may decide, because thresholds and margins would then exist twice"
     accuracy: "As for transaction-ingestion"
-    alert: {name: RiskScoringUnavailable, severity: P1, condition: "more than 1% of ComputeScore calls fail for 1 minute"}
+    alert: {name: RiskScoringUnavailable, severity: P1, condition: "more than 1% of ComputeScore calls fail for 1 minute 15 seconds"}
     built: false
   - service: rule-engine
     path: decision
