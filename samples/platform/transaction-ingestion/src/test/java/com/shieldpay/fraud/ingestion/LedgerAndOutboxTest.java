@@ -157,11 +157,28 @@ class LedgerAndOutboxTest {
         assertThat(service.submit(order("r-1").build(), other).transactionId()).as("references are separate per client").isNotEqualTo(first.transactionId());
     }
 
+    /**
+     * What a channel does with UNAVAILABLE: the same request again, as the refusal asks. Many payments at once can find the pool
+     * still opening its connections (7 of 20 on a GitHub runner); a payment that waits 250 ms for one is refused by design.
+     */
+    private static Answer asAChannelDoes(Callable<Answer> call) throws Exception {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return call.call();
+            } catch (Refused e) {
+                if (e.reason() != Refused.Reason.UNAVAILABLE || attempt == 10) {
+                    throw e;
+                }
+                Thread.sleep(50L * attempt);
+            }
+        }
+    }
+
     @Test
     void twentyEqualRequestsAtTheSameTimeAreOnePayment() throws Exception {
         SubmitTransaction service = service(keys(1));
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            Callable<Answer> call = () -> service.submit(order("same").build(), ACQUIRER);
+            Callable<Answer> call = () -> asAChannelDoes(() -> service.submit(order("same").build(), ACQUIRER));
             List<Answer> answers = new ArrayList<>();
             for (var f : pool.invokeAll(java.util.Collections.nCopies(20, call))) {
                 answers.add(f.get());
@@ -180,7 +197,7 @@ class LedgerAndOutboxTest {
             List<Callable<Answer>> calls = new ArrayList<>();
             for (int i = 0; i < 40; i++) {
                 String reference = "many-" + i;
-                calls.add(() -> service.submit(order(reference).setPaymentAccountReference(PAR).build(), ACQUIRER));
+                calls.add(() -> asAChannelDoes(() -> service.submit(order(reference).setPaymentAccountReference(PAR).build(), ACQUIRER)));
             }
             for (var f : pool.invokeAll(calls)) {
                 f.get();
