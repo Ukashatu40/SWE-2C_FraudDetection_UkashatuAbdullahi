@@ -8,6 +8,7 @@ Usage (repository root): JAVA=/path/to/java25 python samples/gateway/gateway_tes
 import collections
 import concurrent.futures
 import hashlib
+import itertools
 import json
 import os
 import pathlib
@@ -307,8 +308,11 @@ try:
             statuses.append(call(client, i)[0])
         return collections.Counter(statuses), (time.monotonic() - begin) / n * 1000
 
-    people = [idp.token(f"viewer-{i}", "dashboard:read", roles=["dashboard-viewer"]) for i in range(40)]
-    board = lambda c, i: c.send("GET", "/api/v1/dashboard/metrics", people[i % 40])  # noqa: E731
+    # A person may ask the dashboard 60 times a minute. The circuit is judged every 10 s, so opening and closing take up to
+    # 20 s, and one person asking all the time would meet the rate limit first (seen on GitHub). Each call takes the next one.
+    people = [idp.token(f"viewer-{i}", "dashboard:read", roles=["dashboard-viewer"]) for i in range(200)]
+    turn = itertools.count()
+    board = lambda c, _: c.send("GET", "/api/v1/dashboard/metrics", people[next(turn) % len(people)])  # noqa: E731
     analytics.error = grpc.StatusCode.INTERNAL
     ingestion.error = lambda n: grpc.StatusCode.INTERNAL if n % 10 < 7 else None  # 70% of the payments fail
     open_after, begin = None, time.monotonic()

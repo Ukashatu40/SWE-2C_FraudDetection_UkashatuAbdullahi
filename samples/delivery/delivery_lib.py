@@ -165,7 +165,7 @@ def dockerfile(d, name):
         "WORKDIR /src",
         "COPY api-specs/ api-specs/",
         "COPY samples/platform/ samples/platform/",
-        f"RUN --mount=type=cache,target=/root/.m2 mvn -B -q -f samples/platform/pom.xml -pl {name} -am -DskipTests package",
+        f"RUN --mount=type=cache,target=/root/.m2 mvn -B -q {' '.join(img['maven'])} -f samples/platform/pom.xml -pl {name} -am -DskipTests package",
         f"RUN java -Djarmode=tools -jar samples/platform/{name}/target/{name}-*.jar extract --layers --launcher --destination /app \\",
         f" && java samples/platform/container/TrimJars.java /app{trim} \\",
         " && javac -d /healthz samples/platform/container/Healthz.java",

@@ -239,9 +239,22 @@ def check_image(d, name, tag, deps, errors):
         time.sleep(5)
         stats = sh("docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", cid).split("/")[0].strip()
         out["memory_mib"] = round(float(stats[:-3]) * (1024 if stats.endswith("GiB") else 1), 0)
+        # Everything the image writes is JSON (configs/observability/logging.yaml). A JVM or a native library that writes
+        # its own warning breaks the log pipeline; such lines were found on Linux only (native access, ONNX Runtime).
+        lines = subprocess.run(["docker", "logs", cid], capture_output=True, text=True)
+        foreign = [x for x in (lines.stdout + lines.stderr).splitlines() if x.strip() and not is_json_object(x)]
+        if foreign:
+            errors.append(f"{name}: {len(foreign)} log lines are not JSON, first: {foreign[0][:200]}")
     finally:
         sh("docker", "rm", "-f", cid, check=False)
     return out
+
+
+def is_json_object(line):
+    try:
+        return isinstance(json.loads(line), dict)
+    except ValueError:
+        return False
 
 
 def scans(d, name, tag, errors):

@@ -12,7 +12,7 @@ FROM maven:3.10.3-eclipse-temurin-25-noble AS build
 WORKDIR /src
 COPY api-specs/ api-specs/
 COPY samples/platform/ samples/platform/
-RUN --mount=type=cache,target=/root/.m2 mvn -B -q -f samples/platform/pom.xml -pl risk-scoring -am -DskipTests package
+RUN --mount=type=cache,target=/root/.m2 mvn -B -q -Daether.transport.http.retryHandler.count=10 -f samples/platform/pom.xml -pl risk-scoring -am -DskipTests package
 RUN java -Djarmode=tools -jar samples/platform/risk-scoring/target/risk-scoring-*.jar extract --layers --launcher --destination /app \
  && java samples/platform/container/TrimJars.java /app --shrink 'proto-google-common-protos-.*\.jar' --shrink 'contracts-.*\.jar' \
  && javac -d /healthz samples/platform/container/Healthz.java

@@ -12,6 +12,9 @@ version: 1
 image:
   # Pinned by tag here; CI resolves and records the digest (docs/11-infrastructure/cicd.md).
   builder: maven:3.10.3-eclipse-temurin-25-noble
+  # Options of the Maven build inside the image. Every image job downloads its dependencies from Maven Central at the same
+  # time, and Central answers 429 to too many; the resolver then waits 5 s, doubling, up to 10 times (3 by default).
+  maven: ["-Daether.transport.http.retryHandler.count=10"]
   # glibc only: no shell, no package manager, nothing to log in with [PDF p.16: distroless or Alpine; PCI DSS 5.2.1]
   runtime: gcr.io/distroless/base-nossl-debian13:nonroot
   runtime_native: gcr.io/distroless/cc-debian13:nonroot # with libstdc++, for ONNX Runtime
