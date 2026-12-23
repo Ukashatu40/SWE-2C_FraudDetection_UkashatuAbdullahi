@@ -144,9 +144,15 @@ def prometheus_files(m, folder, web, am):
 def alertmanager_file(m, folder, web, smtp):
     c = yaml.safe_load(alertmanager(m))
     for r in [c["route"], *c["route"]["routes"]]:
+        wait = seconds(r.get("group_wait", "0s"))  # as in production
         for k in ("group_wait", "group_interval", "repeat_interval"):
             if k in r:
                 r[k] = faster(r[k])
+        # Inhibition needs the cause in Alertmanager before its consequence is sent. Divided by 30, group_wait (1 s) would
+        # be shorter than one evaluation (2 s), so a consequence that fires one evaluation before its cause would page:
+        # a gap that production, with 10 s for both, does not have to this degree. At least two evaluations here.
+        if wait > 0:
+            r["group_wait"] = f"{max(4, wait // FASTER)}s"
     c["global"] = {"smtp_from": c["global"]["smtp_from"], "smtp_smarthost": f"{HOST}:{smtp}", "smtp_require_tls": False}
     (folder / "secrets").mkdir()
     for r in c["receivers"]:

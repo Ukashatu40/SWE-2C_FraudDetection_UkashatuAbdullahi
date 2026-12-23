@@ -47,7 +47,9 @@ class TraceStack:
         """(JVM options, environment) for one service."""
         env = {**self.settings["agent"]["env"], "OTEL_SERVICE_NAME": service, "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{self.otlp_port}",
                "OTEL_RESOURCE_ATTRIBUTES": "deployment.environment.name=laptop"}
-        return [f"-javaagent:{self.agent}"], env
+        # -Xshare:off as in the images: their jlink runtime has no CDS archive. A full JDK has one, and with the agent on
+        # the boot class path it prints a VM warning that is not JSON (seen on the Linux machines of GitHub).
+        return ["-Xshare:off", f"-javaagent:{self.agent}"], env
 
     def _get(self, path, **query):
         url = f"http://127.0.0.1:{self.query_port}{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
